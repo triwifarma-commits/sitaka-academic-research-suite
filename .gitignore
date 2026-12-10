@@ -1,0 +1,29 @@
+# Environment & Secrets (NEVER commit real API keys)
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Output & Runtime
+output/
+logs/
+*.log
+*.bak
+*.bak.*
+mcp/sitaka-mcp-bundle.json
+.sitaka/
+.DS_Store
+Thumbs.db

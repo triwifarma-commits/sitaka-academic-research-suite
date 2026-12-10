@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "arxiv-mcp-server": {
+      "command": "uvx",
+      "args": [
+        "arxiv-mcp-server",
+        "--storage-path",
+        "${SITAKA_ARXIV_STORAGE_PATH}"
+      ]
+    }
+  }
+}

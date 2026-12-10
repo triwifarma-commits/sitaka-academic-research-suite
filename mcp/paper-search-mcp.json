@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "paper-search-mcp": {
+      "command": "uvx",
+      "args": [
+        "--with",
+        "mcp<2",
+        "paper-search-mcp"
+      ],
+      "env": {
+        "SEMANTIC_SCHOLAR_API_KEY": "${SEMANTIC_SCHOLAR_API_KEY}",
+        "CORE_API_KEY": "${CORE_API_KEY}",
+        "IEEE_API_KEY": "${IEEE_API_KEY}"
+      }
+    }
+  }
+}

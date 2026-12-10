@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "pubmed-mcp": {
+      "command": "${SITAKA_PUBMED_MCP_PYTHON}",
+      "args": [
+        "${SITAKA_PUBMED_MCP_SERVER}"
+      ],
+      "env": {
+        "NCBI_API_KEY": "${NCBI_API_KEY}",
+        "NCBI_EMAIL": "${NCBI_EMAIL}"
+      }
+    }
+  }
+}
