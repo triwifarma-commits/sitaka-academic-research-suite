@@ -29,9 +29,9 @@ Enam provider lagi gratis cukup mengisi **1 shared email** di Stage 1 wizard (at
 
 ---
 
-## 4. Key Wajib Email Institusi / Organisasi (Email Pribadi Ditolak)
+## 4. Key Wajib / Prioritas Email Institusi atau Organisasi
 1. **IEEE Xplore (`IEEE_API_KEY`)**: Daftar di https://developer.ieee.org/ dengan **email institusi/kampus/perusahaan** (*Chargeable Full-Text* terpisah).
-2. **Semantic Scholar Dedicated Key (`SEMANTIC_SCHOLAR_API_KEY`)**: Pengajuan key di https://www.semanticscholar.org/product/api mewajibkan **email institusi/afiliasi** (bila tidak punya, tetap pakai `SEMANTIC_SCHOLAR_MODE=public`).
+2. **Semantic Scholar Dedicated Key (`SEMANTIC_SCHOLAR_API_KEY`)**: Pengajuan key via formulir di https://www.semanticscholar.org/product/api#api-key memberikan rate limit awal **1 RPS** terdedikasi (`x-api-key`) dan memprioritaskan institusi akademik/riset, nirlaba, atau pemerintah (bila tidak punya key, tetap pakai `SEMANTIC_SCHOLAR_MODE=public` pada shared pool `1000 req/s` global).
 
 ---
 
@@ -41,5 +41,6 @@ Enam provider lagi gratis cukup mengisi **1 shared email** di Stage 1 wizard (at
 
 ---
 
-## 5. Integrasi MCP Server
-Template siap pakai tersedia di `mcp/`: `pubmed-mcp.json` (`aeghnnsw/pubmed-mcp`), `arxiv-mcp.json` (`arxiv-mcp-server`), `paper-search-mcp.json` (`paper-search-mcp`), dan `serpapi-mcp.json` (`serpapi-mcp` Remote HTTP). Lihat `mcp/README.md`.
+## 6. Modul Biomedis & Integrasi MCP Server
+- **SUPP.AI (`sitaka-research supp-ai`):** Gratis tanpa key lewat `https://supp.ai/api` (lisensi CC BY-NC 4.0), atau isi `SUPP_AI_DATA_DIR` di `.env` jika memakai snapshot dataset lokal (`20211020_01`).
+- **MCP Server:** Template siap pakai tersedia di `mcp/`: `pubmed-mcp.json` (`aeghnnsw/pubmed-mcp`), `arxiv-mcp.json` (`arxiv-mcp-server`), `paper-search-mcp.json` (`paper-search-mcp`), dan `serpapi-mcp.json` (`serpapi-mcp` Remote HTTP). Lihat `mcp/README.md`.

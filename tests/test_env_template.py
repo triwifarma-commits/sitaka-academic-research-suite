@@ -1,4 +1,4 @@
-"""Verify .env.example covers every env variable declared by all 20 providers."""
+"""Verify .env.example covers every env variable declared by all 25 providers."""
 
 from pathlib import Path
 
@@ -35,5 +35,6 @@ def test_env_example_contains_branch_and_email_vars() -> None:
         "CORE_API_ENDPOINT",
         "NASA_ADS_BASE_URL",
         "WOS_DATABASE_ID",
+        "SUPP_AI_DATA_DIR",
     ):
         assert key in declared_keys, f"Expected {key} in .env.example"

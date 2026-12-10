@@ -81,7 +81,7 @@ def get_provider(provider_id: str) -> BaseProvider:
 
 
 def list_provider_statuses() -> list[dict]:
-    """Return status summary for all 20 providers."""
+    """Return status summary for all 25 providers."""
     rows = []
     for pid, provider in PROVIDERS.items():
         spec = provider.spec

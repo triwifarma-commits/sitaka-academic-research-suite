@@ -137,7 +137,7 @@ def get_tier_mode(override: Optional[str] = None) -> str:
 
 
 PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
-    # --- Tier 1: Free / Polite / Public Pool (14 Providers) ---
+    # --- Tier 1: Free / Polite / Public Pool (18 Providers) ---
     ProviderSpec(
         id="openalex",
         name="OpenAlex",
@@ -304,7 +304,7 @@ PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
         signup_url="https://www.semanticscholar.org/product/api",
         description="Free public pool without key; dedicated API key signup requires institutional email.",
     ),
-    # --- Tier 2: Free-Tier / Freemium API Key (2 Providers) ---
+    # --- Tier 2: Free-Tier / Freemium API Key (3 Providers) ---
     ProviderSpec(
         id="core",
         name="CORE",

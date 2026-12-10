@@ -38,7 +38,7 @@ Detail lengkap arsitektur ada di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ### Windows (PowerShell)
 Jika PowerShell memblokir eksekusi skrip lokal, gunakan `-ExecutionPolicy Bypass`:
 ```powershell
-git clone https://github.com/<username>/sitaka-academic-research-suite.git
+git clone https://github.com/triwifarma-commits/sitaka-academic-research-suite.git
 cd sitaka-academic-research-suite
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
@@ -51,7 +51,7 @@ Flag opsional installer Windows:
 
 ### Linux / macOS (Bash)
 ```bash
-git clone https://github.com/<username>/sitaka-academic-research-suite.git
+git clone https://github.com/triwifarma-commits/sitaka-academic-research-suite.git
 cd sitaka-academic-research-suite
 chmod +x install.sh && ./install.sh
 ```
@@ -64,7 +64,6 @@ Flag opsional installer Linux/macOS: `--dev`, `--skip-wizard`, `--platform <pili
 3. **Step 2 — Registrasi Global CLI:** Jika `uv` tersedia, menawarkan `uv tool install --editable` agar perintah `sitaka-research` bisa dipanggil dari direktori mana saja.
 4. **Step 3 — Multi-Platform Skill Install (Idempoten):** Menyalin `SKILL.md`, `workflows/`, `skills/`, `agents/`, `mcp/`, dan `docs/` secara bersih (menghapus subdirektori lama sebelum salin ulang) ke **Antigravity**, **Hermes**, **Claude Code**, **Codex**, dan/atau **Shared Agents** (`~/.agents/skills/`).
 5. **Step 4 — Sync `.env` & 4-Stage Setup Wizard:**
-   - **Stage 1 (Shared Email):** Mengisi 1 email -> `OPENALEX_EMAIL`, `CROSSREF_EMAIL`, `UNPAYWALL_EMAIL`, dan `NCBI_EMAIL` (**14/20 provider langsung aktif**).
    - **Stage 1 (Shared Email):** Mengisi 1 email -> `OPENALEX_EMAIL`, `CROSSREF_EMAIL`, `UNPAYWALL_EMAIL`, dan `NCBI_EMAIL` (**18/25 provider langsung aktif**).
    - **Stage 2 (Mode Tier & Paket API Key + Live Ping 3-State):** Pilih paket `[1]` Gratis Tanpa Daftar (`SITAKA_TIER_MODE=free`, 18 provider), `[2]` +Free Key Pribadi (CORE, NASA ADS/SciX, Scopus Free Dev = 21), `[3]` +Freemium Key (SerpAPI, Springer Meta = 23), `[4]` +Email Institusi (IEEE Xplore, S2 Dedicated Key = 24), `[5]` +Berbayar Penuh (Web of Science Clarivate = 25), atau `[6]` Custom; ketik `'o'` buka browser; live ping 3-state (`VALID`/`INVALID`/`UNVERIFIED`).
    - **Stage 3 (API Cabang & Upgrade Opsional):** Konfigurasi `CROSSREF_MODE` (`auto`/`polite`/`plus`), `SEMANTIC_SCHOLAR_MODE` (`auto`/`public`/`key`), `CORE_API_ENDPOINT` (`works`/`outputs`), `NASA_ADS_BASE_URL` (`scixplorer`/`adsabs`), serta key upgrade opsional (`OPENALEX_API_KEY`, `NCBI_API_KEY`, `ZENODO_ACCESS_TOKEN`, `CROSSREF_PLUS_API_KEY`). Springer Nature tetap pada `meta` (Free Tier) karena `openaccess` butuh lisensi khusus.
@@ -113,7 +112,7 @@ Panduan lengkap cara mendapatkan tiap API Key ada di [docs/API_KEYS_GUIDE.md](do
 # Cek status .env, cabang API, tool MCP (uv/uvx/git), & provider yang butuh key
 sitaka-research doctor
 
-# Lihat tabel 20 provider beserta status aktifnya
+# Lihat tabel 25 provider beserta status aktifnya
 sitaka-research list-providers
 
 # Jalankan 4-Stage Setup Wizard kapan saja (tambah --reconfigure untuk ganti key lama)
@@ -127,6 +126,10 @@ sitaka-research search "retrieval augmented generation" --tier free --limit 5
 
 # Pencarian JSON pada provider tertentu
 sitaka-research search "climate adaptation" --providers openalex crossref arxiv --json
+
+# Modul biomedis SUPP.AI (live API gratis tanpa key, atau offline via SUPP_AI_DATA_DIR)
+sitaka-research supp-ai "ginkgo" --limit 10
+sitaka-research supp-ai "ginkgo" --with "warfarin" --json
 ```
 
 ---
@@ -155,13 +158,14 @@ sitaka-research search "climate adaptation" --providers openalex crossref arxiv 
 sitaka-academic-research-suite/
 ├── SKILL.md                  # Master manifest untuk AI Agent
 ├── README.md                 # Dokumentasi utama
-├── .env.example              # Template API Key & opsi cabang 20 provider
+├── .env.example              # Template API Key, opsi cabang 25 provider, & SUPP_AI_DATA_DIR
 ├── install.ps1               # 6-step installer Windows (UTF-8 BOM)
 ├── install.sh                # 6-step installer Linux/macOS
 ├── pyproject.toml            # Packaging Python (zero pydantic / Rust build)
-├── src/sitaka_research/      # Engine 20 provider + CLI
+├── src/sitaka_research/      # Engine 25 provider + modul SUPP.AI + CLI
 │   ├── config.py
 │   ├── models.py
+│   ├── supp_ai.py
 │   ├── cli.py
 │   └── providers/
 │       ├── base.py

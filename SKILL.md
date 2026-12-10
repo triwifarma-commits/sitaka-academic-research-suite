@@ -1,19 +1,19 @@
 ---
 name: sitaka-academic-research-suite
-description: Unified 20-provider academic research engine & Sitaka GSD workflow suite for AI agents (Antigravity, Hermes, Claude Code/Codex, CLI). Search scholarly databases, verify DOIs, and orchestrate research workflows with zero-hallucination citations.
+description: Unified 25-provider academic research engine + SUPP.AI biomedical module & Sitaka GSD workflow suite for AI agents (Antigravity, Hermes, Claude Code/Codex, CLI). Search scholarly databases, verify DOIs, inspect supplement-drug interactions, and orchestrate research workflows with zero-hallucination citations.
 ---
 
 # Sitaka Academic Research Suite
 
-Skill terpadu untuk pencarian literatur ilmiah lintas **20 provider akademik** + bundel **27 GSD workflows, 12 skills, dan 5 agents** milik Sitaka.
+Skill terpadu untuk pencarian literatur ilmiah lintas **25 provider akademik** + modul interaksi suplemen–obat **SUPP.AI** + bundel **27 GSD workflows, 12 skills, dan 5 agents** milik Sitaka.
 
 ## Quick Commands
 
 ```bash
-# Cek status 20 provider & API Key yang belum terisi
+# Cek status 25 provider & API Key yang belum terisi
 sitaka-research doctor
 
-# Lihat tabel lengkap 20 provider + link pendaftaran API Key
+# Lihat tabel lengkap 25 provider + link pendaftaran API Key
 sitaka-research list-providers
 
 # Cari paper lintas semua provider aktif
@@ -21,6 +21,9 @@ sitaka-research search "large language model hallucination" --limit 5
 
 # Cari di provider tertentu dengan output JSON
 sitaka-research search "islamic finance fintech" --providers openalex crossref arxiv --json
+
+# Cek interaksi suplemen-obat via SUPP.AI (live REST API atau SUPP_AI_DATA_DIR lokal)
+sitaka-research supp-ai "ginkgo" --with "warfarin" --json
 ```
 
 ## Setup & Onboarding API Key

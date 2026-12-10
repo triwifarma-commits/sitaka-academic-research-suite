@@ -11,10 +11,12 @@ import sys
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from .config import get_env, get_tier_mode, load_env
 from .providers.registry import list_provider_statuses, search_all
+from .supp_ai import query_supp_ai
 
 console = Console()
 
@@ -167,11 +169,98 @@ def cmd_search(
     return 0
 
 
+def cmd_supp_ai(
+    agent: str,
+    with_agent: str | None,
+    limit: int,
+    data_dir: Path | None,
+    force_online: bool,
+    as_json: bool,
+) -> int:
+    load_env()
+    try:
+        payload = asyncio.run(
+            query_supp_ai(
+                agent=agent,
+                with_agent=with_agent,
+                limit=limit,
+                data_dir=data_dir,
+                force_online=force_online,
+            )
+        )
+    except Exception as exc:
+        if as_json:
+            print(json.dumps({"error": str(exc)}, indent=2, ensure_ascii=False))
+        else:
+            console.print(f"[red]SUPP.AI error:[/red] {exc}", markup=False)
+        return 1
+
+    if as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0 if not payload.get("error") else 1
+
+    if payload.get("error"):
+        console.print(f"[yellow]{payload['error']}[/yellow]", markup=False)
+        return 1
+
+    mode = payload.get("mode", "live_api")
+    if with_agent is None:
+        ag = payload["agent"]
+        console.print(
+            f"[bold]{escape(str(ag['preferred_name']))}[/bold] ({escape(str(ag['cui']))}, "
+            f"{escape(str(ag['ent_type']))}) | "
+            f"Interactions: {payload.get('interactions_total', 0)} | Mode: {mode}"
+        )
+        for idx, item in enumerate(payload.get("interactions") or [], start=1):
+            console.print(
+                f"{idx}. {item['preferred_name']} ({item['partner_cui']}, {item['ent_type']}) "
+                f"[{item['interaction_id']}]",
+                markup=False,
+            )
+        return 0
+
+    a = payload["agent_a"]
+    b = payload["agent_b"]
+    iid = payload.get("interaction_id") or "-"
+    evidence = payload.get("evidence") or []
+    console.print(
+        f"[bold]{escape(str(a['preferred_name']))} ({escape(str(a['cui']))}) <-> "
+        f"{escape(str(b['preferred_name']))} ({escape(str(b['cui']))})[/bold] | "
+        f"ID: {escape(str(iid))} | Papers: {len(evidence)} | Mode: {mode}"
+    )
+    if not evidence:
+        console.print("[yellow]No documented interaction evidence found for this pair.[/yellow]")
+        return 0
+    for idx, entry in enumerate(evidence, start=1):
+        paper = entry.get("paper") or {}
+        flags = [
+            lbl
+            for key, lbl in (
+                ("human_study", "human"),
+                ("clinical_study", "clinical"),
+                ("animal_study", "animal"),
+                ("retraction", "RETRACTED"),
+            )
+            if paper.get(key)
+        ]
+        flag_str = f" [{' '.join(flags)}]" if flags else ""
+        doi_str = f" | DOI: {paper['doi']}" if paper.get("doi") else ""
+        pmid_str = f" | PMID: {paper['pmid']}" if paper.get("pmid") else ""
+        console.print(
+            f"{idx}. ({paper.get('year') or 'n.d.'}) {paper.get('title') or 'Untitled'}"
+            f"{pmid_str}{doi_str}{flag_str}",
+            markup=False,
+        )
+        for s in (entry.get("sentences") or [])[:2]:
+            console.print(f"   - {s}", markup=False)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sitaka-research", description="Sitaka 20-Provider Academic Research CLI")
+    parser = argparse.ArgumentParser(prog="sitaka-research", description="Sitaka 25-Provider Academic Research CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("list-providers", help="Show all 20 academic providers and their status")
+    sub.add_parser("list-providers", help="Show all 25 academic providers and their status")
     sub.add_parser("doctor", help="Check .env configuration, tools, and missing API keys")
 
     p_setup = sub.add_parser("setup", help="Launch the 4-stage interactive setup wizard")
@@ -187,6 +276,14 @@ def main(argv: list[str] | None = None) -> int:
     p_search.add_argument("--tier", choices=["free", "balanced", "full"], default=None, help="Override SITAKA_TIER_MODE")
     p_search.add_argument("--json", action="store_true", help="Output raw JSON")
 
+    p_supp = sub.add_parser("supp-ai", help="Search SUPP.AI supplement-drug interactions (live API or SUPP_AI_DATA_DIR)")
+    p_supp.add_argument("agent", help="Supplement or drug name (or UMLS CUI like C3531686)")
+    p_supp.add_argument("--with", dest="with_agent", default=None, help="Optional partner drug/supplement for pair evidence")
+    p_supp.add_argument("--limit", type=int, default=10, help="Max interactions or evidence papers")
+    p_supp.add_argument("--data-dir", type=Path, default=None, help="Local SUPP.AI dataset folder (overrides SUPP_AI_DATA_DIR)")
+    p_supp.add_argument("--online", action="store_true", help="Force live supp.ai REST API even if SUPP_AI_DATA_DIR is set")
+    p_supp.add_argument("--json", action="store_true", help="Output raw JSON")
+
     args = parser.parse_args(argv)
     if args.command == "list-providers":
         return cmd_list_providers()
@@ -201,6 +298,15 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "search":
         return cmd_search(args.query, args.limit, args.providers, args.json, args.tier)
+    if args.command == "supp-ai":
+        return cmd_supp_ai(
+            args.agent,
+            args.with_agent,
+            args.limit,
+            args.data_dir,
+            args.online,
+            args.json,
+        )
     return 1
 
 

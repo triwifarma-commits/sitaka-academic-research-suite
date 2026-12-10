@@ -1,4 +1,4 @@
-"""Unit tests for the 20-provider registry, config loader, CLI, and provider edge cases."""
+"""Unit tests for the 25-provider registry, config loader, CLI, and provider edge cases."""
 
 import asyncio
 import datetime
