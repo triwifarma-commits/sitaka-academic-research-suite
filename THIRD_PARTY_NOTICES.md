@@ -1,0 +1,64 @@
+# Third-Party Notices
+
+This repository (`sitaka-academic-research-suite`) is licensed under the MIT License (see `LICENSE`).
+
+## Bundled Upstream Code & Frontend Dependencies
+
+### 1. Bilingual Prose-Polishing Rules (`skills/sitaka-polish/`)
+
+The bilingual prose-polishing rules and Indonesian prose diagnostic engine bundled under `skills/sitaka-polish/` incorporate and adapt material from the following MIT-licensed upstream projects:
+
+1. **blader/humanizer** (ported via Hermes Agent)
+   - Copyright (c) 2026 Siqi Chen (@blader)
+   - Source: https://github.com/blader/humanizer
+   - License: MIT
+
+2. **adhiprib/humanizer-indonesia**
+   - Copyright (c) 2026 Pribadi Mumpuni Adhi
+   - Source: https://github.com/adhiprib/humanizer-indonesia
+   - License: MIT
+
+3. **onesoira/humanizer-bahasa-indonesia**
+   - Copyright (c) 2026 Ario Seno
+   - Source: https://github.com/onesoira/humanizer-bahasa-indonesia
+   - License: MIT
+
+### 2. Setup Wizard MCP App Bundle (`src/sitaka_research/ui/setup_wizard.html`)
+
+The self-contained HTML bundle shipped at `src/sitaka_research/ui/setup_wizard.html` (built from `ui/setup-wizard/` via `build.mjs`) bundles the following MIT-licensed frontend SDK:
+
+4. **@modelcontextprotocol/ext-apps**
+   - Copyright (c) Model Context Protocol Contributors
+   - Source: https://github.com/modelcontextprotocol/ext-apps
+   - License: MIT
+
+---
+
+## MIT License Text (Applicable to the Upstream Works Above)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## External Data & Service Attributions (Non-Vendored)
+
+This repository does **not** redistribute third-party scholarly datasets or external MCP server codebases; users query upstream services directly at runtime under their respective terms:
+
+- **SUPP.AI (Allen Institute for AI):** Supplement–drug interaction API (`https://supp.ai/api`) and optional user-supplied offline dataset snapshots (`SUPP_AI_DATA_DIR`) are provided by the Allen Institute for AI under the **CC BY-NC 4.0** license (`https://supp.ai/`).
+- **Maktabah al-Shamela:** Classical Arabic & Islamic text search and page retrieval (`sitaka-research shamela`, `mcp/shamela-mcp.json`) connect to the official read-only remote MCP endpoint (`https://mcp.shamela.ws`) with canonical links to `https://shamela.ws`.

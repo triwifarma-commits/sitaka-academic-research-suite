@@ -1,27 +1,70 @@
-# Arsitektur — Sitaka Academic Research Suite
+# Architecture — Sitaka Academic Research Suite
 
-## 1. Lapisan Utama
-1. **Agent Interface Layer (`SKILL.md`, `workflows/`, `skills/`, `agents/`, `mcp/`)**
-   - Menyediakan manifest standar untuk Antigravity, Hermes, Claude Code, dan Codex.
-   - Membundel 27 workflow GSD, 12 skill GSD, 5 agent GSD, serta 4 template MCP (`pubmed-mcp`, `arxiv-mcp`, `paper-search-mcp`, `serpapi-mcp`).
-2. **Configuration & Onboarding Layer (`.env.example`, `config.py`, `scripts/setup_wizard.py`)**
-   - Mengelompokkan 25 provider ke dalam model akses nyata: `free_no_key`, `free_personal_key`, `freemium_key`, `institutional_email_key`, dan `paid_only`.
-   - Wizard 4-Stage memvalidasi email/key dengan 3-state live ping (`VALID`, `INVALID`, `UNVERIFIED`) dan mengotomatiskan setup MCP.
+## 1. Component Overview
+
+```mermaid
+flowchart TD
+    Clients["AI Agents (10 Platforms) / Antigravity Plugin / Standalone CLI"] --> Entry["SKILL.md, 9 Sitaka Skills & CLI (cli.py)"]
+    Clients --> MCP["Built-in MCP Server (mcp_server.py + mcp_prompts.py)"]
+    Entry --> SetupCore["Shared Onboarding Core (setup_core.py)"]
+    CLIWizard["CLI 4-Stage Wizard (scripts/setup_wizard.py)"] --> SetupCore
+    MCP --> SetupApp["Setup Wizard MCP App (ui://sitaka/setup-wizard.html)"]
+    SetupApp --> SetupCore
+    SetupCore --> Env[".env (synced from .env.example) & Host MCP Configs"]
+
+    Entry --> Engine["Async Provider Router (providers/registry.py)"]
+    MCP --> Engine
+    Engine --> Phase1["Phase 1: 23 Parallel Search Providers"]
+    Phase1 --> Dedup["Normalizer & DOI/Title Deduplicator (models.py)"]
+    Dedup --> Phase2["Phase 2 Enrichers: Unpaywall + OpenCitations"]
+    Phase2 --> Output["JSON / Terminal / Citation Matrix"]
+
+    Entry --> Verify["Exact Resolver & Citations (resolver.py, citations.py)"]
+    MCP --> Verify
+    Entry --> Companion["Companion Modules (supp_ai.py, shamela.py)"]
+    MCP --> Companion
+```
+
+## 2. Core Layers
+1. **Agent Interface Layer (`SKILL.md`, `skills/`, `gsd/`, `mcp/`, `mcp/antigravity-plugin/`)**
+   - Provides portable manifests and stage-and-swap installers (`install.ps1`, `install.sh`) across **10 platforms**: Antigravity, Hermes, Claude Code, Codex, Shared Agents (`~/.agents/skills/`), Cursor, Windsurf, Gemini CLI, OpenCode, and GitHub Copilot.
+   - Ships **9 Sitaka command skills** (`skills/sitaka` central router + Modes A–H: `sitaka-research`, `sitaka-cite`, `sitaka-doi`, `sitaka-gap`, `sitaka-write`, `sitaka-polish`, `sitaka-publish`, `sitaka-export`).
+   - Bundles the **Sitaka GSD Suite** (**27 workflows**, **12 methodology skills**, **5 subagent specs**), **9 verified MCP templates** (`sitaka-mcp` built-in stdio server + `pubmed-mcp`, `arxiv-mcp`, `paper-search-mcp`, `serpapi-mcp`, `openalex-mcp`, `hal-mcp`, `scix-mcp`, `shamela-mcp`), and a ready-to-deploy **Antigravity plugin bundle** (`mcp/antigravity-plugin/`).
+2. **Configuration, Onboarding & Setup Wizard UI (`.env.example`, `config.py`, `setup_core.py`, `scripts/setup_wizard.py`, `ui/setup-wizard/`)**
+   - Classifies all 25 providers by real-world access model: `free_no_key`, `free_personal_key`, `freemium_key`, `institutional_email_key`, and `paid_only`.
+   - `src/sitaka_research/setup_core.py` centralizes `.env` syncing, 3-state live key validation (`VALID`, `INVALID`, `UNVERIFIED`), and atomic multi-platform MCP installation (`*.bak.<timestamp>` backups).
+   - Shared by both the interactive **4-Stage CLI Setup Wizard** (`scripts/setup_wizard.py`) and the self-contained **Setup Wizard MCP App** (`ui/setup-wizard/` bundled via esbuild + `@modelcontextprotocol/ext-apps` into `src/sitaka_research/ui/setup_wizard.html`).
 3. **Two-Phase Async Search Engine (`src/sitaka_research/providers/`)**
-   - **Phase 1 (Parallel Keyword Search):** Menjalankan hingga 23 search provider secara konkuren via `asyncio.gather` dan `httpx.AsyncClient`.
-   - **Degradasi Aman (`BaseProvider.safe_search`):**
-     - `skipped_missing_key` bila kredensial belum terisi atau mode global `SITAKA_TIER_MODE=free`.
-     - `blocked` bila endpoint publik memasang gerbang anti-bot HTML (mis. DBLP HTTP 202 Anubis), tanpa bypass dan tanpa crash.
-   - **Phase 2A & 2B (Parallel DOI Enrichers):**
-     - **Unpaywall (`/v2/<doi>`):** memperkaya `pdf_url` & `open_access` pada hasil Phase 1 yang belum memiliki link PDF.
-     - **OpenCitations (`/index/v2/citation-count/doi:<doi>`):** memperkaya `citations` pada hasil Phase 1 yang belum memiliki jumlah sitasi.
+   - **Shared HTTP, Locking & Parsing Layer (`http.py`, `parsing.py`, `base.py`):**
+     - `request_with_retry()` centralizes bounded `Retry-After` (seconds & HTTP-date) backoff for HTTP `429`/`503` and transient `httpx` network errors (`TimeoutException`, `ConnectError`, `RemoteProtocolError`), while enforcing per-provider timeouts even on shared `httpx.AsyncClient` instances.
+     - `LoopBoundLock` scopes async locks per running event loop via `WeakKeyDictionary` so singleton providers (`ArxivProvider` 3s rate-limit throttle, `OpenAIREProvider` OAuth token cache) stay race-free across repeated `asyncio.run()` calls.
+     - `BaseProvider` delegates provider-specific status/configuration rules polymorphically (`CrossrefProvider`, `SemanticScholarProvider`, `UnpaywallProvider`), and `Phase2Enricher` formalizes typed Phase-2 DOI enrichment with bounded concurrency semaphores.
+   - **Domain-Grouped Provider Modules (with Compatibility Shims):**
+     - `general.py` (OpenAlex, Crossref, DOAJ, DBLP, DataCite), `biomedical.py` (PubMed, PMC, Europe PMC, PLOS), `preprints.py` (arXiv, bioRxiv/medRxiv), `repositories.py` (OpenAIRE, ERIC, HAL, Zenodo), `commercial.py` (Semantic Scholar, CORE, NASA ADS/SciX, Scopus, Springer Nature, IEEE Xplore, Google Scholar, Web of Science), and `enrichers.py` (Unpaywall, OpenCitations).
+     - `free_providers.py` and `keyed_providers.py` remain thin backwards-compatible re-export shims.
+   - **Phase 1 (Parallel Keyword Search):** Queries up to 23 search providers concurrently via `asyncio.gather` and `httpx.AsyncClient`.
+   - **Safe Degradation (`BaseProvider.safe_search`):**
+     - `skipped_missing_key` when credentials are missing or global `SITAKA_TIER_MODE=free` is active.
+     - `blocked` when a public endpoint enforces an HTML anti-bot gate (e.g., DBLP HTTP 202 Anubis), without bypassing or crashing.
+   - **Phase 2A & 2B (Polymorphic `Phase2Enricher` DOI Enrichers):**
+     - **Unpaywall (`/v2/<doi>`):** enriches `pdf_url` & `open_access` on Phase-1 results missing a PDF link (bounded by `enrichment_concurrency`).
+     - **OpenCitations (`/index/v2/citation-count/doi:<doi>` & `/meta/v1/metadata/doi:<doi>`):** enriches `citations` on Phase-1 results (bounded by `enrichment_concurrency`) and supports direct DOI lookup when invoked explicitly.
 4. **Normalization & Deduplication (`models.py`, `registry.deduplicate_papers`)**
-   - Seluruh respons JSON/XML dari 25 provider dinormalisasi ke `PaperRecord` dan dideduplikasi berdasarkan **normalized DOI**, lalu **normalized title**.
-5. **Biomedical Interaction Module (`supp_ai.py`, `sitaka-research supp-ai`)**
-   - Modul pendamping khusus interaksi suplemen–obat berbasis **SUPP.AI** (`https://supp.ai/api`, gratis tanpa key, lisensi CC BY-NC 4.0) dengan dukungan index SQLite lokal sekali pakai saat `SUPP_AI_DATA_DIR` diarahkan ke snapshot `20211020_01`.
+   - Normalizes JSON/XML responses from all 25 providers into `PaperRecord` objects and deduplicates by **normalized DOI**, then **normalized title**.
+5. **Exact DOI Verification, ID Resolution & Citations (`resolver.py`, `citations.py`)**
+   - `verify_doi()` queries exact-match endpoints (`Crossref /works/{doi}`, `OpenAlex /works/https://doi.org/{doi}`, `DataCite /dois/{doi}`, `Unpaywall /v2/{doi}`, `OpenCitations`) concurrently, merges metadata non-destructively via `PaperRecord.merge_with`, detects retraction/corrigendum notices and claim mismatches (`expected_title`/`expected_author`/`expected_year`), and emits an auditable Metadata Integrity Card.
+   - `resolve_identifier()` auto-detects and resolves DOI, PMID, PMCID, and arXiv IDs with secondary DOI enrichment.
+   - `citations.py` deterministically formats APA 7th, Chicago 17th, and BibTeX without fabricating missing bibliographic fields.
+6. **Zero-Dependency Async MCP Server (`mcp_server.py`, `mcp_prompts.py`, `sitaka-research mcp`)**
+   - Concurrent `asyncio` JSON-RPC 2.0 stdio server supporting MCP `2025-06-18` (`2025-03-26`, `2024-11-05` fallback), stdout isolation, live `.env` reload on disk changes, `logging/setLevel`, `notifications/cancelled`, `_meta.progressToken` progress updates, and `completion/complete` autocomplete.
+   - Exposes **10 model-visible tools** (`search_papers`, `verify_doi`, `resolve_identifier`, `format_citations`, `list_providers`, `doctor`, `supp_ai_lookup`, `shamela_search`, `shamela_open`, `open_setup_wizard`) with `annotations` & `outputSchema`, plus **6 app-only Setup Wizard tools** (`visibility: ["app"]`).
+   - Exposes **4 read-only resources** (`sitaka://providers`, `sitaka://providers/{provider_id}`, `sitaka://config/status`, and `ui://sitaka/setup-wizard.html`) and **8 workflow prompts** (`mcp_prompts.py`, Sitaka Modes A–H).
+7. **Companion Domain Modules (`supp_ai.py`, `shamela.py`)**
+   - **SUPP.AI (`sitaka-research supp-ai`):** Supplement-drug interactions powered by **SUPP.AI** (`https://supp.ai/api`, free keyless access, CC BY-NC 4.0 license) with a one-time local SQLite index when `SUPP_AI_DATA_DIR` points to an extracted `20211020_01` snapshot.
+   - **Maktabah al-Shamela (`sitaka-research shamela`):** Stateless async Streamable HTTP JSON-RPC client for the official **Maktabah Shamela Remote MCP** (`https://mcp.shamela.ws`, free keyless read-only access to 8,000+ classical Arabic & Islamic texts) with verified `https://shamela.ws/book/{book_id}/{page_id}` page links.
 
-## 2. Alur Eksekusi Pencarian
-1. `load_env()` memuat `.env` dari CWD / `~/.config/sitaka-research/.env` / repo.
-2. `search_all(query, tier_mode)` menjalankan Phase-1 secara paralel dan menyaring duplikat.
-3. Jika `unpaywall` atau `opencitations` aktif, Phase-2A & 2B berjalan paralel memperkaya `pdf_url` & `citations`.
-4. Hasil dikembalikan beserta ringkasan status tiap provider (`ok`, `skipped_missing_key`, `blocked`, `error`).
+## 3. Search Execution Flow
+1. `load_env()` loads `.env` from CWD / `~/.config/sitaka-research/.env` / repo root (and `mcp_server.py` reloads automatically when `.env` changes on disk).
+2. `search_all(query, tier_mode)` executes Phase-1 providers concurrently and deduplicates results.
+3. If `unpaywall` or `opencitations` are selected, Phase-2A & 2B run concurrently to enrich `pdf_url` and `citations`.
+4. Returns deduplicated papers alongside per-provider status summaries (`ok`, `skipped_missing_key`, `blocked`, `error`).

@@ -3,19 +3,24 @@
 - **Base URL:** `https://zenodo.org/api/records`
 - **Create Personal Access Token (Direct):** https://zenodo.org/account/settings/applications/tokens/new/
 - **REST API Docs:** https://developers.zenodo.org/#rest-api
-- **OpenCollection Spec:** https://artifacts.apis.io/zenodo/collections/zenodo-access-api.opencollection.json
+- **Access Links OpenCollection Spec:** https://artifacts.apis.io/zenodo/collections/zenodo-access-api.opencollection.json
 - **Sandbox:** https://sandbox.zenodo.org
 
 ## Authentication & Rate Limits
-- Pencarian publik (`GET /api/records`) **bisa jalan tanpa token** (maksimal `size=25`, 60 req/menit, 2000 req/jam).
-- Dengan **Personal Access Token** (`ZENODO_ACCESS_TOKEN`):
-  - Dikirim via header `Authorization: Bearer <ACCESS_TOKEN>`.
-  - Maksimal `size=100` per halaman, limit naik ke 100 req/menit (5000 req/jam).
-  - Search REST API endpoint: 30 req/menit.
-- **Wajib/Sangat Disarankan `User-Agent` khusus** (contoh: `SitakaResearch/1.0`) agar tidak diblokir sebagai generic client.
+- Public search (`GET /api/records`) **works without a token** (max `size=25`, global 60 req/min & 2,000 req/hr; search endpoint 30 req/min).
+- With a **Personal Access Token** (`ZENODO_ACCESS_TOKEN`):
+  - Sent via header `Authorization: Bearer <ACCESS_TOKEN>`.
+  - Max `size=100` per page, global limit increases to 100 req/min (5,000 req/hr).
+  - Live validation in `sitaka-research setup` calls `GET /api/user/records?size=1` with a 20-second timeout.
+- **Custom `User-Agent` Strongly Recommended** (e.g., `SitakaResearch/1.0 (+https://zenodo.org)`) to avoid being blocked as a generic HTTP client.
 
-## Cara Ambil Token
-1. Login/daftar di https://zenodo.org/login/?next=%2Faccount%2Fsettings%2Fapplications%2Ftokens%2Fnew%2F
-2. Isi nama token (mis. `sitaka-research`).
-3. Untuk pencarian saja, scope default sudah cukup (scope `deposit:write` & `deposit:actions` hanya untuk upload/publish).
-4. Salin token ke `ZENODO_ACCESS_TOKEN` di `.env`.
+## Sitaka Behavior
+- **45-Second Timeout:** Zenodo servers frequently take 7–25+ seconds to respond (especially unauthenticated or on certain records), so `ZenodoProvider` uses `timeout=45.0`.
+- **Record Scope & Parser:** Searches all default record types (publications, datasets, software, posters, etc.), strips HTML from `metadata.description` into `abstract`, extracts `pdf_url` from `.pdf` files when `access_right == "open"`, and populates `venue` from `journal.title`/`meeting.title` (falling back to `"Zenodo"`).
+- **MCP:** No official CERN/Zenodo MCP server exists. External community options exist (`cyanheads/zenodo-mcp-server`, `MSKazemi/mcp-zenodo`, `OpenCodice-Research/zenodo-mcp`).
+
+## How to Obtain a Token
+1. Sign in or register at https://zenodo.org/login/?next=%2Faccount%2Fsettings%2Fapplications%2Ftokens%2Fnew%2F
+2. Enter a token name (e.g., `sitaka-research`).
+3. For search-only use, default scopes are sufficient (`deposit:write` & `deposit:actions` are only needed for uploading/publishing).
+4. Copy the token into `ZENODO_ACCESS_TOKEN` in `.env`.

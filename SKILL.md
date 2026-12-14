@@ -1,39 +1,75 @@
 ---
 name: sitaka-academic-research-suite
-description: Unified 25-provider academic research engine + SUPP.AI biomedical module & Sitaka GSD workflow suite for AI agents (Antigravity, Hermes, Claude Code/Codex, CLI). Search scholarly databases, verify DOIs, inspect supplement-drug interactions, and orchestrate research workflows with zero-hallucination citations.
+description: >-
+  Unified Sitaka academic research, drafting, and publishing suite (25 scholarly
+  providers, SUPP.AI biomedical interactions, Maktabah Shamela classical texts,
+  9 MCP servers, 8 end-to-end modes from literature search to journal submission
+  and DOCX export) plus GSD workflow methodology for AI agents under strict
+  zero-hallucination integrity.
 ---
 
-# Sitaka Academic Research Suite
+# Sitaka — Unified Academic Research, Authoring & GSD Suite
 
-Skill terpadu untuk pencarian literatur ilmiah lintas **25 provider akademik** + modul interaksi suplemen–obat **SUPP.AI** + bundel **27 GSD workflows, 12 skills, dan 5 agents** milik Sitaka.
+Master manifest for AI agents operating **Sitaka**: **25 scholarly providers**, **SUPP.AI**, **Maktabah Shamela**, **9 MCP servers**, **8 non-overlapping academic modes (A–H)** across research, drafting, prose polish, peer-review publishing, and lossless DOCX export, plus the bundled **Sitaka GSD** suite (`gsd/workflows/`, `gsd/skills/`, `gsd/agents/`).
 
-## Quick Commands
+## 1. Eight Core Academic Modes & Slash Commands
 
-```bash
-# Cek status 25 provider & API Key yang belum terisi
-sitaka-research doctor
+Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKILL.md)) or jump directly to any specialized mode:
 
-# Lihat tabel lengkap 25 provider + link pendaftaran API Key
-sitaka-research list-providers
+| Mode | Slash Command | Intent / Trigger Pattern | Required Deliverable |
+|---|---|---|---|
+| **A. Master Literature Research** | `/sitaka-research` ([SOP](skills/sitaka-research/SKILL.md)) | Broad topic, state-of-the-art survey, literature review | 6-Section Master Report (Executive Summary, Clusters, Relevance Table, Selected Abstracts, Verified Citations, Excluded Papers) |
+| **B. Draft Citation Assistant** | `/sitaka-cite` ([SOP](skills/sitaka-cite/SKILL.md)) | Paragraph or claim needing grounded scholarly citations | Zero-friction paste-ready draft + 4-Section Citation Analysis (Claim Audit, Validity Table, Previews, Style Options) |
+| **C. DOI Verification** | `/sitaka-doi` ([SOP](skills/sitaka-doi/SKILL.md)) | Single DOI, URL, or explicit paper lookup | Official Metadata Integrity Card (canonical DOI, authors, year, venue, OA PDF, verbatim abstract, APA 7th + Chicago) |
+| **D. Academic Revision & Gap Analysis** | `/sitaka-gap` ([SOP](skills/sitaka-gap/SKILL.md)) | Literature gap mapping or internal manuscript audit | 3-Axis Research Gap Map + State-of-the-Art Matrix, or 9-Dimension Substantive Audit + Author Queries |
+| **E. Academic Drafting & Research Design** | `/sitaka-write` ([SOP](skills/sitaka-write/SKILL.md)) | Draft new IMRaD manuscript, methodology design, or essay | Source-grounded IMRaD/essay draft with justified research design & 1:1 APA 7th bibliography |
+| **F. Bilingual Prose Polish & Anti-AI-Slop** | `/sitaka-polish` ([SOP](skills/sitaka-polish/SKILL.md)) | Polish EN/ID prose, remove AI-slop/calques, audit LLM edits | Clean human-voice rewrite + `sitaka_metrics.py` diagnostics & confirmation points |
+| **G. Journal Publishing & Peer-Review** | `/sitaka-publish` ([SOP](skills/sitaka-publish/SKILL.md)) | SINTA/OJS or Scopus/WoS targeting, mock review, submit, rebuttal | Guideline control table, mock desk-reject/review report, blinded submission pack, rebuttal matrix |
+| **H. Compilation & Lossless DOCX Export** | `/sitaka-export` ([SOP](skills/sitaka-export/SKILL.md)) | Merge multi-chapter MD + APA 7th dedup -> 1-col A4 Word | Unified `.md` (0 orphan refs) + verified 1-column A4 `.docx` via `sitaka_docx_export.py` |
 
-# Cari paper lintas semua provider aktif
-sitaka-research search "large language model hallucination" --limit 5
+## 2. Unified Engine: 25 Providers, SUPP.AI, Shamela & 9 MCP Servers
 
-# Cari di provider tertentu dengan output JSON
-sitaka-research search "islamic finance fintech" --providers openalex crossref arxiv --json
+### Tool-Selection Priority (Unified-First)
+1. **Default broad discovery & DOI dedup:** Call `sitaka-mcp` (`search_papers`, `supp_ai_lookup`, `shamela_search`, `shamela_open`, `list_providers`, `doctor`) if connected, or fall back to CLI (`sitaka-research search "<query>" --json`, `sitaka-research supp-ai "<agent>" --with "<partner>" --json`, `sitaka-research shamela "<phrase>" --json`, `sitaka-research doctor`).
+2. **Deep provider-specific actions:** Use the specialized MCP server when you need full-text PDF/LaTeX downloads, batch PMC XML, native provider endpoints, or direct Shamela scoped/multi-page reading (`shamela-mcp`).
 
-# Cek interaksi suplemen-obat via SUPP.AI (live REST API atau SUPP_AI_DATA_DIR lokal)
-sitaka-research supp-ai "ginkgo" --with "warfarin" --json
-```
+### All 25 Academic Providers + Companion Modules
+- **Tier 1 — Free / Polite / Public (18):** OpenAlex, Crossref, arXiv, Unpaywall *(Phase-2 OA PDF enricher)*, Europe PMC, DOAJ, DBLP, OpenAIRE, ERIC, HAL Open Science, Zenodo, bioRxiv / medRxiv, PubMed / NCBI, Semantic Scholar *(public pool / key)*, DataCite, PLOS, PubMed Central (PMC OA), OpenCitations *(Phase-2 citation enricher)*.
+- **Tier 2 — Free Personal Key (3):** CORE, NASA ADS / SciX, Scopus (Elsevier Free Dev).
+- **Tier 3 — Freemium / Inst. / Paid (4):** Springer Nature, Google Scholar (SerpAPI), IEEE Xplore *(inst. email)*, Web of Science (Clarivate).
+- **Biomedical Companion Module:** **SUPP.AI** (`sitaka-research supp-ai` / `supp_ai_lookup`) for supplement-drug interactions with clinical/human/animal & `RETRACTED` evidence flags.
+- **Classical Heritage Companion Module:** **Maktabah al-Shamela** (`sitaka-research shamela` / `shamela_search`, `shamela_open`, or `shamela-mcp`) for 8,000+ classical Arabic & Islamic texts with verified `shamela.ws/book/{book_id}/{page_id}` page links.
 
-## Setup & Onboarding API Key
+### All 9 Bundled MCP Servers (`mcp/`)
+1. `sitaka-mcp` ([sitaka-mcp.json](mcp/sitaka-mcp.json)) — Built-in zero-dependency stdio server exposing all **25 providers + SUPP.AI + Shamela**.
+2. `pubmed-mcp` ([pubmed-mcp.json](mcp/pubmed-mcp.json)) — PubMed & PMC OA search, summaries, and batch article downloads.
+3. `arxiv-mcp-server` ([arxiv-mcp.json](mcp/arxiv-mcp.json)) — arXiv search, PDF/LaTeX downloads, outlines, and section reading.
+4. `paper-search-mcp` ([paper-search-mcp.json](mcp/paper-search-mcp.json)) — Multi-source academic search & PDF fallback.
+5. `serpapi-mcp` ([serpapi-mcp.json](mcp/serpapi-mcp.json)) — Google Scholar via SerpAPI.
+6. `openalex-mcp` ([openalex-mcp.json](mcp/openalex-mcp.json)) — Official OpenAlex MCP.
+7. `hal-mcp` ([hal-mcp.json](mcp/hal-mcp.json)) — Official CCSD HAL Open Science MCP.
+8. `scix-mcp` ([scix-mcp.json](mcp/scix-mcp.json)) — Official NASA ADS / SciX MCP.
+9. `shamela-mcp` ([shamela-mcp.json](mcp/shamela-mcp.json)) — Official Maktabah Shamela Remote MCP (8,000+ classical Arabic & Islamic books, free, no auth).
 
-Jika user baru menginstal skill ini dan beberapa provider berstatus `NEEDS_API_KEY`:
-1. Jalankan `python scripts/setup_wizard.py` untuk mengisi `.env` secara interaktif.
-2. Atau arahkan user membaca `docs/API_KEYS_GUIDE.md` untuk link pendaftaran resmi tiap provider.
+## 3. Research Pipeline, 4 Quality Gates & Zero-Hallucination
 
-## Bundled Sitaka GSD & MCP Assets
-- `workflows/` — 27 workflow GSD (`plan.md`, `execute.md`, `verify.md`, `research-phase.md`, `sprint.md`, dll.)
-- `skills/` — 12 skill GSD (`codebase-mapper`, `planner`, `executor`, `verifier`, `debugger`, dll.)
-- `agents/` — 5 profil agent GSD (`gsd-planner`, `gsd-executor`, `gsd-researcher`, `gsd-debugger`, `gsd-verifier`)
-- `mcp/` — Template MCP server siap pakai (`pubmed-mcp.json`, `arxiv-mcp.json`, `paper-search-mcp.json`, `serpapi-mcp.json`) untuk AI Agent
+1. **Query & Anti-Noise Guards:** Apply `USER QUERY != SEARCH QUERY` (cross-language synonyms), Faceted Multi-Query Decomposition (split cross-disciplinary/classical+modern queries), Domain Isolation & Polysemy Guard, Author-Year & Primary Source Priority, and Sentence Boundary Guard.
+2. **3-Layer Dedup & 4 Quality Gates:** Deduplicate via `Canonical DOI -> Normalized Title -> Fuzzy + Year`, then screen through **Gate 1 — Domain Gate**, **Gate 2 — Metadata Gate**, **Gate 3 — Relevance Gate** (`Direct 0.85–1.00`, `Contextual 0.70–0.84`, `Theoretical 0.50–0.69`), and **Gate 4 — Evidence Gate**. Classify as `VERIFIED`, `PARTIAL`, or `EXCLUDED`.
+3. **3-Axis Research Gap Framework:** Map **Epistemological Gap**, **Ontological Gap**, and **Axiological Gap**.
+4. **Zero-Hallucination & Page Verification Tiering:** Never fabricate DOIs, PMIDs, authors, years, venues, journal metrics, abstracts, or in-text pages. Apply strict **Page Verification Tiering** (*Specific Pages Verified* from readable OA PDF / *Article Range Only* / *Unavailable*), surface `RETRACTED`, `BLOCKED`/`skipped_missing_key`, and `[NEEDS_LITERATURE: ...]` transparently, and append sequentially to multi-chapter matrices without overwriting verified entries.
+
+## 4. Sitaka GSD Execution Suite
+
+Apply Sitaka's 4 Core Rules: **Planning Lock**, **State Persistence**, **Context Hygiene** (~2–3 atomic tasks/plan, <50% context, 3-strike reset), and **Empirical Validation**.
+
+| User Intent | Primary Workflow | Supporting Skill / Agent |
+|---|---|---|
+| Research a phase or topic | [gsd/workflows/research-phase.md](gsd/workflows/research-phase.md) | [gsd/agents/gsd-researcher.md](gsd/agents/gsd-researcher.md) |
+| Initialize or plan a project | [gsd/workflows/new-project.md](gsd/workflows/new-project.md), [gsd/workflows/plan.md](gsd/workflows/plan.md) | [gsd/skills/planner/SKILL.md](gsd/skills/planner/SKILL.md), [gsd/skills/plan-checker/SKILL.md](gsd/skills/plan-checker/SKILL.md) |
+| Execute planned waves / sprint | [gsd/workflows/execute.md](gsd/workflows/execute.md), [gsd/workflows/sprint.md](gsd/workflows/sprint.md) | [gsd/skills/executor/SKILL.md](gsd/skills/executor/SKILL.md), [gsd/agents/gsd-executor.md](gsd/agents/gsd-executor.md) |
+| Verify outputs empirically | [gsd/workflows/verify.md](gsd/workflows/verify.md) | [gsd/skills/verifier/SKILL.md](gsd/skills/verifier/SKILL.md), [gsd/skills/empirical-validation/SKILL.md](gsd/skills/empirical-validation/SKILL.md) |
+| Debug systematically (3-strike) | [gsd/workflows/debug.md](gsd/workflows/debug.md) | [gsd/skills/debugger/SKILL.md](gsd/skills/debugger/SKILL.md), [gsd/agents/gsd-debugger.md](gsd/agents/gsd-debugger.md) |
+| Map an unfamiliar codebase | [gsd/workflows/map.md](gsd/workflows/map.md) | [gsd/skills/codebase-mapper/SKILL.md](gsd/skills/codebase-mapper/SKILL.md) |
+| Manage context & token budget | [gsd/skills/token-budget/SKILL.md](gsd/skills/token-budget/SKILL.md) | [gsd/skills/context-compressor/SKILL.md](gsd/skills/context-compressor/SKILL.md), [gsd/skills/context-health-monitor/SKILL.md](gsd/skills/context-health-monitor/SKILL.md) |
+
+> Full docs & setup: [README.md](README.md) · [docs/PROVIDERS.md](docs/PROVIDERS.md) · [docs/API_KEYS_GUIDE.md](docs/API_KEYS_GUIDE.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [mcp/README.md](mcp/README.md) · [gsd/README.md](gsd/README.md) · [gsd/workflows/help.md](gsd/workflows/help.md)

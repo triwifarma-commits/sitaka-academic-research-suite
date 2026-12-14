@@ -1,46 +1,52 @@
-# Panduan Akses & API Key (25 Provider — Klasifikasi Nyata)
+# Access & API Key Guide (25 Providers — Real-World Classification)
 
-Jalankan `sitaka-research setup` (atau `python scripts/setup_wizard.py`) untuk panduan interaktif 4-Stage beserta live-check otomatis. Gunakan `--reconfigure` untuk mengganti key yang sudah ada, atau `--check` untuk melihat status 25 provider.
-
----
-
-## 1. Benar-Benar Gratis Tanpa API Key (18 Provider)
-Dua belas provider jalan tanpa syarat apa pun: **arXiv, DOAJ, OpenAIRE, ERIC, HAL Open Science, bioRxiv/medRxiv, DataCite, PLOS, PubMed Central (PMC OA), OpenCitations (Phase-2 Citation Enricher), Europe PMC** *(server EBI kadang lambat)*, dan **DBLP** *(saat ini sering terkena anti-bot HTML 202)*.
-Enam provider lagi gratis cukup mengisi **1 shared email** di Stage 1 wizard (atau *public pool*):
-- **OpenAlex (`OPENALEX_EMAIL` / opsional `OPENALEX_API_KEY`)**: Gratis tanpa key; email masuk *polite pool*; key gratis menaikkan budget **10×** di https://openalex.org/settings/api-key.
-- **Crossref (`CROSSREF_EMAIL` / `CROSSREF_MODE` / opsional berbayar `CROSSREF_PLUS_API_KEY`)**: Gratis *Polite Pool* (`polite`/`auto`); *Metadata Plus* adalah tier berbayar di https://manage.crossref.org/keys.
-- **Unpaywall (`UNPAYWALL_EMAIL`)**: Wajib email gratis (tanpa daftar). Berjalan sebagai **Phase-2 DOI → PDF Enricher** (`/v2/<doi>` karena `/v2/search` sudah `410 Gone`).
-- **Zenodo (`ZENODO_ACCESS_TOKEN` opsional)**: Gratis 25/page; token gratis menaikkan ke 100/page di https://zenodo.org/account/settings/applications/tokens/new/.
-- **PubMed / NCBI & PMC (`NCBI_EMAIL` / opsional `NCBI_API_KEY`)**: Gratis **3 req/s** tanpa key; key gratis menaikkan ke **10 req/s** di https://account.ncbi.nlm.nih.gov/settings/.
-- **Semantic Scholar (`SEMANTIC_SCHOLAR_MODE=auto|public`)**: Bisa dipakai gratis via *public shared pool* (limit ketat / rawan `429`), sementara pengajuan key dedicated mewajibkan **email institusi**.
+Run `sitaka-research setup` (or `python scripts/setup_wizard.py`) for an interactive 4-Stage walkthrough with automatic live key checks — or launch the interactive **Setup Wizard MCP App** via `open_setup_wizard` inside an MCP App host (Antigravity `aux_pane` / `global` sidebar). Use `--reconfigure` to update existing keys, `--check` to inspect the status of all 25 providers, or set `SITAKA_TIER_MODE=free` in `.env` (or pass `--tier free`) to restrict searches to free providers only (`all` is the default).
 
 ---
 
-## 2. Gratis Pakai API Key (Email Pribadi Bisa)
-1. **CORE (`CORE_API_KEY` + `CORE_API_ENDPOINT`)**: Ada akses gratis terbatas, **free personal key** di https://core.ac.uk/services/api (**1.000/hari + full-text**), dan tier berbayar institusi/VIP. Cabang: `works` (default) / `outputs`.
-2. **NASA ADS / SciX (`NASA_ADS_API_KEY`)**: Daftar gratis di https://scixplorer.org/scixhelp/api-scix/ (kuota **5.000 req/hari** via `api.scixplorer.org`; jangan tertukar dengan `api.nasa.gov`).
-3. **Scopus / Elsevier (`SCOPUS_API_KEY`)**: **Free Developer Key** di https://dev.elsevier.com/ memberi akses pencarian metadata `STANDARD`; abstract lengkap & full-text ScienceDirect butuh langganan/IP institusi atau `X-ELS-Insttoken`.
+## 1. Free Without an API Key (18 Providers)
+
+**15 providers** run immediately out of the box with no key or email required (`READY` by default): **OpenAlex** (anonymous `$0.10/day`), **arXiv**, **Europe PMC** *(EBI servers can be slow; timeout 45s)*, **DOAJ**, **DBLP** *(public endpoint may return HTTP 202 anti-bot challenge)*, **OpenAIRE** (60 req/hr free), **ERIC**, **HAL Open Science**, **Zenodo** (25/page free), **bioRxiv/medRxiv**, **Semantic Scholar** (public shared pool), **DataCite** (500/5m free; 1,000/5m automatically if an email is configured), **PLOS** (max 100 rows, 7,200/day, 10/min), **PubMed Central (PMC OA — `efetch` XML + `pubmed-mcp`)**, and **OpenCitations** (Phase-2 Citation Enricher + direct DOI lookup via `Meta v1`/`Index v2`, 180 req/min free).
+
+Adding **1 shared email** in Stage 1 of the wizard brings **all 18/25 Tier 1 providers** to `READY` (configuring `CROSSREF_EMAIL`, `UNPAYWALL_EMAIL`, and `NCBI_EMAIL`):
+- **OpenAlex (`OPENALEX_API_KEY` recommended, `OPENALEX_EMAIL` legacy/optional):** Free anonymous `$0.10/day` (no key); a **Free API Key** (no credit card required) at https://openalex.org/settings/api-key increases your budget 10× to `$1.00/day` & 30 req/s (the legacy `mailto=` polite pool is deprecated). Supports official MCP `mcp/openalex-mcp.json`.
+- **Crossref (`CROSSREF_EMAIL` / `CROSSREF_MODE` / optional paid `CROSSREF_PLUS_API_KEY`):** Free *Polite Pool* (`polite`/`auto`); *Metadata Plus* is a paid tier at https://manage.crossref.org/keys.
+- **Unpaywall (`UNPAYWALL_EMAIL`):** Free email required (no signup). Runs as a **Phase-2 DOI → PDF Enricher** (`/v2/<doi>`, since `/v2/search` returned `410 Gone`).
+- **DOAJ (`DOAJ_API_KEY` optional publisher key):** Free CC0 search without a key; `DOAJ_API_KEY` is only needed for publisher CRUD operations (https://doaj.org/api/v4/docs).
+- **OpenAIRE (`OPENAIRE_CLIENT_ID`, `OPENAIRE_CLIENT_SECRET`, `OPENAIRE_REFRESH_TOKEN`, `OPENAIRE_ACCESS_TOKEN` optional):** Free Graph v2 search at **60 req/hr** without auth; free registration at https://develop.openaire.eu/personal-info raises the quota to **7,200 req/hr**.
+- **Zenodo (`ZENODO_ACCESS_TOKEN` optional):** Free 25/page; free personal token raises limit to 100/page at https://zenodo.org/account/settings/applications/tokens/new/.
+- **PubMed / NCBI & PMC (`NCBI_EMAIL` / optional `NCBI_API_KEY`):** Free **3 req/s** without a key; free key raises rate limit to **10 req/s** at https://account.ncbi.nlm.nih.gov/settings/.
+- **Semantic Scholar (`SEMANTIC_SCHOLAR_MODE=auto|public`):** Usable for free via the *public shared pool* (tight shared limits / prone to `429`), whereas dedicated key requests prioritize **institutional/organization emails**.
+- **OpenCitations (`OPENCITATIONS_ACCESS_TOKEN` optional):** Free 180 req/min without a token; optional free token available via email at https://opencitations.net/accesstoken.
 
 ---
 
-## 3. Freemium (Ada Model Gratis Terbatas & Tier Berbayar)
-1. **Google Scholar via SerpAPI (`SERPAPI_API_KEY`)**: Tier gratis **100 pencarian/bulan** di https://serpapi.com/; paket berbayar di atas kuota.
-2. **Springer Nature (`SPRINGER_API_KEY`)**: **Free Tier** di https://dev.springernature.com/ hanya membuka **Metadata API v2 (`meta`)**. Endpoint **`openaccess`**, **TDM**, dan **Pharma** membutuhkan lisensi/entitlement khusus — tidak terbuka pada Free Meta key biasa.
+## 2. Free API Key (Personal Email Allowed — 3 Providers)
+1. **CORE (`CORE_API_KEY` + `CORE_API_ENDPOINT`):** Limited unauthenticated access exists, while a **free personal key** at https://core.ac.uk/services/api provides **1,000 tokens/day + full-text access** (with paid institutional/VIP tiers). Branches: `works` (default) / `outputs`.
+2. **NASA ADS / SciX (`NASA_ADS_API_KEY` + optional `NASA_ADS_BASE_URL`):** Register free at https://scixplorer.org/scixhelp/api-scix/ (**5,000 req/day** quota via `api.scixplorer.org`, or set `NASA_ADS_BASE_URL=adsabs` for the legacy mirror; do not confuse with `api.nasa.gov`).
+3. **Scopus / Elsevier (`SCOPUS_API_KEY`):** A **Free Developer Key** at https://dev.elsevier.com/ grants `STANDARD` metadata search (20k req/7 days, max 25/req); full abstracts and ScienceDirect full-text require an institutional subscription/IP or `SCOPUS_INSTTOKEN`.
 
 ---
 
-## 4. Key Wajib / Prioritas Email Institusi atau Organisasi
-1. **IEEE Xplore (`IEEE_API_KEY`)**: Daftar di https://developer.ieee.org/ dengan **email institusi/kampus/perusahaan** (*Chargeable Full-Text* terpisah).
-2. **Semantic Scholar Dedicated Key (`SEMANTIC_SCHOLAR_API_KEY`)**: Pengajuan key via formulir di https://www.semanticscholar.org/product/api#api-key memberikan rate limit awal **1 RPS** terdedikasi (`x-api-key`) dan memprioritaskan institusi akademik/riset, nirlaba, atau pemerintah (bila tidak punya key, tetap pakai `SEMANTIC_SCHOLAR_MODE=public` pada shared pool `1000 req/s` global).
+## 3. Freemium (Limited Free Tier & Paid Plans — 2 Providers)
+1. **Google Scholar via SerpAPI (`SERPAPI_API_KEY`):** Free tier includes **250 searches/month** (250 req/hr; cached & error requests do not consume quota) at https://serpapi.com/; paid plans above quota. Supports `mcp/serpapi-mcp.json`.
+2. **Springer Nature (`SPRINGER_API_KEY` + `SPRINGER_API_MODE`):** The **free Basic Plan** at https://dev.springernature.com/ provides **500 hits/day** (100/min) for both **Metadata API v2 (`meta`)** and **Open Access API (`openaccess`)**; **Premium Plan (10,000/day)**, **Full-Text TDM**, **Pharma API Bundle**, and **LifeScience Meta API Premium** require a special contract/license.
 
 ---
 
-## 5. Memang Berbayar / Lisensi Khusus Saja
-- **Web of Science (`WOS_API_KEY`) & InCites (`Clarivate`):** Wajib kontrak/lisensi berbayar di https://developer.clarivate.com/apis/wos (`docs/providers/wos.md`).
-- **Cabang Berbayar Lainnya:** `Crossref Metadata Plus`, `Springer OpenAccess / TDM / Pharma`, `IEEE Chargeable Full-Text`, `Scopus Complete / ScienceDirect Full-Text`, `SerpAPI Paid`.
+## 4. Keys Requiring or Prioritizing Institutional / Organization Email
+1. **IEEE Xplore (`IEEE_API_KEY`):** Register at https://developer.ieee.org/ with an **organization email & URL** and application form (manual review **8 a.m.–5 p.m. ET, Mon–Fri**; *Chargeable Full-Text* requires sales rep coordination and a separate token). Supports `mcp/paper-search-mcp.json`.
+2. **Semantic Scholar Dedicated Key (`SEMANTIC_SCHOLAR_API_KEY`):** Requesting a key via https://www.semanticscholar.org/product/api#api-key grants a dedicated **1 RPS** rate limit (`x-api-key`) and prioritizes academic/research, non-profit, and government institutions (without a key, keep `SEMANTIC_SCHOLAR_MODE=auto|public` on the shared `1,000 req/s` global pool).
 
 ---
 
-## 6. Modul Biomedis & Integrasi MCP Server
-- **SUPP.AI (`sitaka-research supp-ai`):** Gratis tanpa key lewat `https://supp.ai/api` (lisensi CC BY-NC 4.0), atau isi `SUPP_AI_DATA_DIR` di `.env` jika memakai snapshot dataset lokal (`20211020_01`).
-- **MCP Server:** Template siap pakai tersedia di `mcp/`: `pubmed-mcp.json` (`aeghnnsw/pubmed-mcp`), `arxiv-mcp.json` (`arxiv-mcp-server`), `paper-search-mcp.json` (`paper-search-mcp`), dan `serpapi-mcp.json` (`serpapi-mcp` Remote HTTP). Lihat `mcp/README.md`.
+## 5. Paid / Special License Only
+- **Web of Science (`WOS_API_KEY`, `WOS_API_MODE`, `WOS_DATABASE_ID`) & InCites (Clarivate):** WoS Expanded (`expanded`, default; `WOS_DATABASE_ID` defaults to `WOK` for `expanded` and `WOS` for `starter`) & InCites require a paid Clarivate contract/license at https://developer.clarivate.com/apis/wos; `WOS_API_MODE=starter` supports the **WoS Starter API Free Trial (50 req/day)** at https://developer.clarivate.com/apis/wos-starter (`docs/providers/wos.md`).
+- **Other Paid Branches:** `Crossref Metadata Plus`, `Springer Premium / TDM / Pharma / LifeScience Meta`, `IEEE Chargeable Full-Text`, `Scopus Complete / ScienceDirect Full-Text`, `SerpAPI Paid`.
+
+---
+
+## 6. Companion Modules & MCP Server Integration
+- **SUPP.AI (`sitaka-research supp-ai`):** Free without a key via `https://supp.ai/api` (CC BY-NC 4.0 license), or set `SUPP_AI_DATA_DIR` in `.env` when using a local dataset snapshot (`20211020_01`).
+- **Maktabah al-Shamela (`sitaka-research shamela`):** Free keyless access to 8,000+ classical Arabic & Islamic texts via the official read-only remote MCP (`https://mcp.shamela.ws`, override via optional `SHAMELA_MCP_URL`, template `mcp/shamela-mcp.json`).
+- **MCP Servers:** **9 verified templates** are available in `mcp/`: `sitaka-mcp.json` (built-in unified 25-provider + SUPP.AI + Shamela + Setup Wizard MCP App stdio server via `sitaka-research mcp`), `pubmed-mcp.json` (`aeghnnsw/pubmed-mcp`), `arxiv-mcp.json` (`arxiv-mcp-server`), `paper-search-mcp.json` (`paper-search-mcp`), `serpapi-mcp.json` (`serpapi-mcp` Remote HTTP), `openalex-mcp.json` (`https://mcp.openalex.org/mcp` Remote HTTP + OAuth 2.1), `hal-mcp.json` (`https://api.archives-ouvertes.fr/mcp` official keyless CCSD Remote HTTP), `scix-mcp.json` (`npx scix-mcp` official ADS/SciX), and `shamela-mcp.json` (`https://mcp.shamela.ws` official keyless Maktabah Shamela Remote HTTP). For Antigravity users, a ready-to-deploy plugin bundle is also available in `mcp/antigravity-plugin/`. See [mcp/README.md](../mcp/README.md).

@@ -1,7 +1,8 @@
 # OpenAlex — Official API Reference
 
 - **Base URL:** `https://api.openalex.org`
-- **Auth / Free API Key:** https://help.openalex.org/api/authentication/
+- **Auth / Free API Key:** https://openalex.org/settings/api-key (docs: https://help.openalex.org/api/authentication/)
+- **Official MCP Endpoint:** `https://mcp.openalex.org/mcp` (Streamable HTTP + OAuth 2.1, template `mcp/openalex-mcp.json`)
 - **Quickstart:** https://help.openalex.org/quickstart/
 - **Endpoints Index:** https://help.openalex.org/api/endpoints/
 - **LLM Quick Reference:** https://help.openalex.org/api/llm-quick-reference/
@@ -9,10 +10,15 @@
 - **License:** CC0 (free to store, display, and redistribute commercially)
 
 ## Authentication & Budget
-- Gratis tanpa API Key untuk mulai mencoba.
-- **Free API Key** menaikkan budget harian **10×** (daftar di https://help.openalex.org/api/authentication/).
-- Kirim API Key melalui query parameter `api_key=YOUR_KEY`.
-- Env variables di Sitaka: `OPENALEX_API_KEY` (disarankan) dan `OPENALEX_EMAIL` (opsional/polite).
+- **Anonymous (No API Key):** free **`$0.10/day`** (~100 keyword searches/day), max **10 req/s**, no cursor paging.
+- **Free API Key (`OPENALEX_API_KEY`):** a free account without a credit card at https://openalex.org/settings/api-key raises your budget **10×** to **`$1.00/day`** (~1,000 keyword searches/day or ~10,000 list+filter calls/day), max **30 req/s**, and unlocks cursor paging.
+- **Paid / Pay-as-you-go:** optional paid tier above the free daily budget (up to 50 req/s).
+- Pass the API key via query parameter `api_key=YOUR_KEY` (or header `Authorization: Bearer YOUR_KEY`).
+- Note: The legacy *polite pool* (`mailto=` / `OPENALEX_EMAIL`) is **deprecated** and ignored by OpenAlex; `OPENALEX_EMAIL` is retained only as an optional legacy `.env` setting.
+
+## Official MCP (`openalex-mcp`)
+- Sitaka template is at `mcp/openalex-mcp.json` (`https://mcp.openalex.org/mcp`, OAuth 2.1 browser flow to your free or paid OpenAlex account).
+- Can be installed automatically via Stage 4 of the wizard (`sitaka-research setup` -> select `[5] openalex-mcp`).
 
 ## Example Request
 ```bash
@@ -20,7 +26,7 @@ curl "https://api.openalex.org/works?filter=publication_year:2024,is_oa:true&per
 ```
 
 ## Key Notes
-- Default corpus: 300M+ curated works (`corpus=all` menambah ~60% expansion/datasets).
-- Gunakan `per_page` (default 25, max 100) untuk pagination.
-- Filter berdasarkan ID (OpenAlex ID, DOI, ORCID, ROR, ISSN), bukan nama string.
-- Semua field teks eksternal (title, abstract, affiliation) tidak disanitasi oleh OpenAlex — escape output jika ditampilkan di HTML/web.
+- Default corpus: 300M+ curated works (`corpus=all` adds ~60% expansion/datasets).
+- Use `per_page` (default 25, clamped to `1`–`100` in Sitaka) for pagination.
+- Filter by ID (OpenAlex ID, DOI, ORCID, ROR, ISSN) rather than raw name strings.
+- All external text fields (title, abstract, affiliation) are unsanitized by OpenAlex — escape output before rendering in HTML/web views.
