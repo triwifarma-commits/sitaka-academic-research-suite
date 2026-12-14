@@ -5,12 +5,15 @@ from __future__ import annotations
 import io
 import json
 import ssl
+import subprocess
 import urllib.error
+import urllib.parse
 from pathlib import Path
 
 import pytest
-
 from scripts import setup_wizard
+
+from sitaka_research import setup_core
 
 
 def test_safe_merge_mcp_config_handles_zero_byte_and_creates_backup(tmp_path: Path) -> None:
@@ -216,6 +219,8 @@ def test_configure_hermes_mcp_uses_valid_cli_flags_and_falls_back_when_not_saved
     assert "[Hermes Fallback]" in out
     assert "arxiv-mcp-server:" in out
     assert "serpapi-mcp:" in out
+    assert "${SERPAPI_API_KEY}" in out
+    assert "testkey" not in out
 
 
 def test_configure_claude_and_codex_fallback_on_oserror(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -238,9 +243,9 @@ def test_configure_claude_and_codex_fallback_on_oserror(tmp_path: Path, monkeypa
 
 
 def test_stage1_backfills_missing_email_vars_on_enter(tmp_path: Path, monkeypatch) -> None:
+    assert "OPENALEX_EMAIL" not in setup_wizard.SHARED_EMAIL_VARS
     env_file = tmp_path / ".env"
     lines = [
-        "OPENALEX_EMAIL=scholar@univ.edu",
         "CROSSREF_EMAIL=scholar@univ.edu",
         "UNPAYWALL_EMAIL=scholar@univ.edu",
         "NCBI_EMAIL=your_email@example.com",
@@ -307,3 +312,811 @@ def test_mcp_pin_and_retry_paste_new_key(tmp_path: Path, monkeypatch) -> None:
     )
     assert calls == ["bad_or_unverified_1", "good_replacement_key_123"]
     assert setup_wizard.get_line_env_value(updated, "NASA_ADS_API_KEY") == "good_replacement_key_123"
+
+
+def test_stage3_openalex_mode_choice_and_openalex_mcp(tmp_path: Path, monkeypatch, capsys) -> None:
+    env_file = tmp_path / ".env"
+    monkeypatch.setattr(setup_wizard, "live_test_key", lambda var, val: ("valid", "VALID (HTTP 200)"))
+
+    # Pick [2] Free API Key for OpenAlex, enter key, skip remaining Stage 3 prompts
+    inputs_free_key = iter(["2", "oa_free_key_123", "", "", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_free_key))
+    updated = setup_wizard.run_stage_3_branches_and_upgrades(["OPENALEX_API_KEY="], env_file, reconfigure=False)
+    assert setup_wizard.get_line_env_value(updated, "OPENALEX_API_KEY") == "oa_free_key_123"
+
+    # Pick [1] Anonymous clears existing OpenAlex key
+    inputs_anon = iter(["1", "", "", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_anon))
+    cleared = setup_wizard.run_stage_3_branches_and_upgrades(updated, env_file, reconfigure=False)
+    assert setup_wizard.get_line_env_value(cleared, "OPENALEX_API_KEY") == ""
+
+    # Verify openalex-mcp payload and host configurators
+    payloads = setup_wizard._build_mcp_payloads(
+        selected_mcps=["openalex-mcp"],
+        env_map={},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path,
+    )
+    assert payloads["openalex-mcp"] == {"serverUrl": "https://mcp.openalex.org/mcp"}
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(setup_wizard.shutil, "which", lambda name: None)
+    setup_wizard._configure_hermes_mcp(payloads, "")
+    setup_wizard._configure_claude_mcp(payloads, "")
+    setup_wizard._configure_codex_mcp(payloads, "")
+    out = capsys.readouterr().out
+    assert "openalex-mcp:" in out
+    assert "https://mcp.openalex.org/mcp" in out
+    claude_data = json.loads((tmp_path / ".claude.json").read_text(encoding="utf-8"))
+    assert claude_data["mcpServers"]["openalex-mcp"] == {"type": "http", "url": "https://mcp.openalex.org/mcp"}
+
+
+def test_stage3_crossref_polite_plus_and_fallback(tmp_path: Path, monkeypatch) -> None:
+    env_file = tmp_path / ".env"
+    monkeypatch.setattr(setup_wizard, "live_test_key", lambda var, val: ("valid", "VALID (HTTP 200)"))
+
+    # Pick [1] Polite Pool
+    inputs_polite = iter(["", "1", "", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_polite))
+    lines_polite = setup_wizard.run_stage_3_branches_and_upgrades(["CROSSREF_MODE=auto"], env_file, reconfigure=False)
+    assert setup_wizard.get_line_env_value(lines_polite, "CROSSREF_MODE") == "polite"
+
+    # Pick [2] Metadata Plus but skip entering key -> safe fallback to 'auto'
+    inputs_plus_skip = iter(["", "2", "", "", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_plus_skip))
+    lines_fallback = setup_wizard.run_stage_3_branches_and_upgrades(
+        ["CROSSREF_MODE=polite", "CROSSREF_PLUS_API_KEY="], env_file, reconfigure=False
+    )
+    assert setup_wizard.get_line_env_value(lines_fallback, "CROSSREF_MODE") == "auto"
+
+    # Pick [2] Metadata Plus and provide valid key -> saves key and sets CROSSREF_MODE=plus
+    inputs_plus_ok = iter(["", "2", "cr_plus_key_999", "", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_plus_ok))
+    lines_plus = setup_wizard.run_stage_3_branches_and_upgrades(
+        ["CROSSREF_MODE=auto", "CROSSREF_PLUS_API_KEY="], env_file, reconfigure=False
+    )
+    assert setup_wizard.get_line_env_value(lines_plus, "CROSSREF_PLUS_API_KEY") == "cr_plus_key_999"
+    assert setup_wizard.get_line_env_value(lines_plus, "CROSSREF_MODE") == "plus"
+
+
+def test_doaj_api_key_live_test_and_ready_without_key(monkeypatch) -> None:
+    import io
+    import urllib.error
+
+    monkeypatch.delenv("DOAJ_API_KEY", raising=False)
+    doaj_row = next(r for r in setup_wizard.list_provider_statuses() if r["id"] == "doaj")
+    assert doaj_row["status"] == "READY"
+
+    def fake_401(*args, **kwargs):
+        raise urllib.error.HTTPError("https://doaj.org", 401, "Unauthorized", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", fake_401)
+    st_bad, _ = setup_wizard.live_test_key("DOAJ_API_KEY", "bad_doaj_key")
+    assert st_bad == "invalid"
+
+    class OkResp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b"{}"
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", lambda *a, **kw: OkResp())
+    st_ok, _ = setup_wizard.live_test_key("DOAJ_API_KEY", "good_doaj_key")
+    assert st_ok == "valid"
+
+
+def test_stage3_openaire_modes_and_live_tests(tmp_path: Path, monkeypatch) -> None:
+    import io
+    import urllib.error
+
+    def fake_err(code: int):
+        def _raiser(*args, **kwargs):
+            raise urllib.error.HTTPError("https://api.openaire.eu", code, "Err", {}, io.BytesIO(b""))
+        return _raiser
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", fake_err(403))
+    st_acc, _ = setup_wizard.live_test_key("OPENAIRE_ACCESS_TOKEN", "bad_acc")
+    assert st_acc == "invalid"
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", fake_err(400))
+    st_ref, _ = setup_wizard.live_test_key("OPENAIRE_REFRESH_TOKEN", "bad_ref")
+    assert st_ref == "invalid"
+
+    monkeypatch.setattr(setup_wizard, "live_test_key", lambda var, val: ("valid", "VALID (HTTP 200)"))
+    env_file = tmp_path / ".env"
+    inputs = iter(["", "", "", "", "3", "oa_refresh_tok_abc", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+    updated = setup_wizard.run_stage_3_branches_and_upgrades(["OPENAIRE_REFRESH_TOKEN="], env_file, reconfigure=False)
+    assert setup_wizard.get_line_env_value(updated, "OPENAIRE_REFRESH_TOKEN") == "oa_refresh_tok_abc"
+
+
+def test_stage4_hal_mcp_and_zenodo_live_timeout(tmp_path: Path, monkeypatch, capsys) -> None:
+    payloads = setup_wizard._build_mcp_payloads(
+        selected_mcps=["hal-mcp"],
+        env_map={},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path,
+    )
+    assert payloads["hal-mcp"] == {"serverUrl": "https://api.archives-ouvertes.fr/mcp"}
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(setup_wizard.shutil, "which", lambda name: None)
+    setup_wizard._configure_hermes_mcp(payloads, "")
+    setup_wizard._configure_claude_mcp(payloads, "")
+    setup_wizard._configure_codex_mcp(payloads, "")
+    out = capsys.readouterr().out
+    assert "hal-mcp:" in out
+    assert "https://api.archives-ouvertes.fr/mcp" in out
+    claude_data = json.loads((tmp_path / ".claude.json").read_text(encoding="utf-8"))
+    assert claude_data["mcpServers"]["hal-mcp"] == {
+        "type": "http",
+        "url": "https://api.archives-ouvertes.fr/mcp",
+    }
+
+    seen_timeouts: list[float] = []
+
+    class DummyResp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def fake_urlopen(req, timeout=10):
+        seen_timeouts.append(timeout)
+        return DummyResp()
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", fake_urlopen)
+    st, _ = setup_wizard.live_test_key("ZENODO_ACCESS_TOKEN", "zen_valid_tok")
+    assert st == "valid"
+    assert seen_timeouts == [20]
+
+
+def test_stage3_semantic_scholar_key_mode_prompts_and_falls_back(tmp_path: Path, monkeypatch) -> None:
+    env_file = tmp_path / ".env"
+    monkeypatch.setattr(setup_wizard, "live_test_key", lambda var, val: ("valid", "VALID (HTTP 200)"))
+
+    # Pick [3] key when SEMANTIC_SCHOLAR_API_KEY is empty and skip entering key -> safe fallback to 'auto'
+    inputs_skip = iter(["", "", "3", "", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_skip))
+    lines_fallback = setup_wizard.run_stage_3_branches_and_upgrades(
+        ["SEMANTIC_SCHOLAR_MODE=auto", "SEMANTIC_SCHOLAR_API_KEY="], env_file, reconfigure=False
+    )
+    assert setup_wizard.get_line_env_value(lines_fallback, "SEMANTIC_SCHOLAR_MODE") == "auto"
+
+    # Pick [3] key and provide valid key -> saves key and sets SEMANTIC_SCHOLAR_MODE=key
+    inputs_ok = iter(["", "", "3", "s2_key_valid_123", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_ok))
+    lines_key = setup_wizard.run_stage_3_branches_and_upgrades(
+        ["SEMANTIC_SCHOLAR_MODE=auto", "SEMANTIC_SCHOLAR_API_KEY="], env_file, reconfigure=False
+    )
+    assert setup_wizard.get_line_env_value(lines_key, "SEMANTIC_SCHOLAR_API_KEY") == "s2_key_valid_123"
+    assert setup_wizard.get_line_env_value(lines_key, "SEMANTIC_SCHOLAR_MODE") == "key"
+
+
+def test_stage4_scix_mcp_payload_maps_nasa_ads_api_key(tmp_path: Path) -> None:
+    payloads = setup_wizard._build_mcp_payloads(
+        selected_mcps=["scix-mcp"],
+        env_map={"NASA_ADS_API_KEY": "ads_real_token_123"},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path,
+    )
+    assert payloads["scix-mcp"] == {
+        "command": "npx",
+        "args": ["-y", "scix-mcp"],
+        "env": {"SCIX_API_TOKEN": "ads_real_token_123"},
+    }
+
+    payloads_placeholder = setup_wizard._build_mcp_payloads(
+        selected_mcps=["scix-mcp"],
+        env_map={"NASA_ADS_API_KEY": "your_nasa_ads_api_key_here"},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path,
+    )
+    assert payloads_placeholder["scix-mcp"]["env"]["SCIX_API_TOKEN"] == "${NASA_ADS_API_KEY}"
+
+
+def test_stage3_springer_api_mode_allows_openaccess_and_meta(tmp_path: Path, monkeypatch) -> None:
+    env_file = tmp_path / ".env"
+    # Stage 3 prompts: openalex, crossref, s2, springer_mode, core, openaire, 4 optional upgrades
+    inputs_oa = iter(["", "", "", "2", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_oa))
+    lines_oa = setup_wizard.run_stage_3_branches_and_upgrades(
+        ["SPRINGER_API_KEY=sp_key_123", "SPRINGER_API_MODE=meta"], env_file, reconfigure=False
+    )
+    assert setup_wizard.get_line_env_value(lines_oa, "SPRINGER_API_MODE") == "openaccess"
+
+    inputs_meta = iter(["", "", "", "1", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_meta))
+    lines_meta = setup_wizard.run_stage_3_branches_and_upgrades(lines_oa, env_file, reconfigure=False)
+    assert setup_wizard.get_line_env_value(lines_meta, "SPRINGER_API_MODE") == "meta"
+
+
+def test_wos_live_test_key_starter_fallback_and_stage3_mode(tmp_path: Path, monkeypatch) -> None:
+    seen_urls: list[str] = []
+
+    class StarterResp:
+        status = 200
+
+        def read(self):
+            return b'{"hits": []}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=10):
+        seen_urls.append(req.full_url)
+        if "/api/wos?" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs=None, fp=io.BytesIO(b""))
+        return StarterResp()
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", fake_urlopen)
+    status, msg = setup_wizard.live_test_key("WOS_API_KEY", "wos_starter_key_123")
+    assert status == "valid"
+    assert "Starter" in msg
+    assert any("/api/wos?" in u for u in seen_urls)
+    assert any("/apis/wos-starter/v1/documents" in u for u in seen_urls)
+
+    env_file = tmp_path / ".env"
+    # Stage 3 prompts: openalex, crossref, s2, core, wos_mode, openaire, 4 optional upgrades
+    inputs_starter = iter(["", "", "", "", "2", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_starter))
+    lines = setup_wizard.run_stage_3_branches_and_upgrades(
+        ["WOS_API_KEY=wos_starter_key_123", "WOS_API_MODE=expanded"], env_file, reconfigure=False
+    )
+    assert setup_wizard.get_line_env_value(lines, "WOS_API_MODE") == "starter"
+
+
+def test_stage4_run_passes_nasa_ads_key_to_scix_mcp(tmp_path: Path, monkeypatch) -> None:
+    captured: dict[str, dict] = {}
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        setup_wizard,
+        "safe_merge_mcp_config",
+        lambda cfg_path, new_servers: (captured.update(new_servers) or (cfg_path, None)),
+    )
+    inputs = iter(["7", "1"])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+    setup_wizard.run_stage_4_mcp(["NASA_ADS_API_KEY=ads_real_token_999"], default_platforms=[])
+    assert captured["scix-mcp"]["env"]["SCIX_API_TOKEN"] == "ads_real_token_999"
+
+
+def test_stage4_sitaka_mcp_payload_and_menu_selection(tmp_path: Path, monkeypatch) -> None:
+    captured: dict[str, dict] = {}
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        setup_wizard,
+        "safe_merge_mcp_config",
+        lambda cfg_path, new_servers: (captured.update(new_servers) or (cfg_path, None)),
+    )
+    inputs = iter(["8", "1"])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+    setup_wizard.run_stage_4_mcp([], default_platforms=[])
+    assert captured["sitaka-mcp"] == {
+        "command": setup_wizard.sys.executable,
+        "args": ["-m", "sitaka_research.cli", "mcp"],
+    }
+
+
+def test_stage4_new_hosts_atomic_merge_schemas(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    sample_servers = {
+        "sitaka-mcp": {
+            "command": "/usr/bin/python3",
+            "args": ["-m", "sitaka_research.cli", "mcp"],
+            "env": {"SITAKA_TIER_MODE": "balanced"},
+        },
+        "hal-mcp": {"serverUrl": "https://api.archives-ouvertes.fr/mcp"},
+        "serpapi-mcp": {"serverUrl": "https://mcp.serpapi.com/serp_key_123/mcp"},
+    }
+
+    setup_wizard._configure_cursor_mcp(sample_servers, "serp_key_123")
+    cursor_cfg = json.loads((tmp_path / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+    assert cursor_cfg["mcpServers"]["hal-mcp"] == {"url": "https://api.archives-ouvertes.fr/mcp"}
+    assert cursor_cfg["mcpServers"]["serpapi-mcp"] == {
+        "url": "https://mcp.serpapi.com/mcp",
+        "headers": {"Authorization": "Bearer serp_key_123"},
+    }
+
+    setup_wizard._configure_windsurf_mcp(sample_servers, "serp_key_123")
+    windsurf_cfg = json.loads((tmp_path / ".codeium" / "windsurf" / "mcp_config.json").read_text(encoding="utf-8"))
+    assert windsurf_cfg["mcpServers"]["hal-mcp"] == {"serverUrl": "https://api.archives-ouvertes.fr/mcp"}
+    assert windsurf_cfg["mcpServers"]["serpapi-mcp"]["serverUrl"] == "https://mcp.serpapi.com/mcp"
+    assert windsurf_cfg["mcpServers"]["serpapi-mcp"]["headers"]["Authorization"] == "Bearer serp_key_123"
+
+    setup_wizard._configure_gemini_cli_mcp(sample_servers, "serp_key_123")
+    gemini_cfg = json.loads((tmp_path / ".gemini" / "settings.json").read_text(encoding="utf-8"))
+    assert gemini_cfg["mcpServers"]["hal-mcp"] == {"httpUrl": "https://api.archives-ouvertes.fr/mcp"}
+    assert gemini_cfg["mcpServers"]["serpapi-mcp"]["httpUrl"] == "https://mcp.serpapi.com/mcp"
+
+    setup_wizard._configure_opencode_mcp(sample_servers, "serp_key_123")
+    opencode_cfg = json.loads((tmp_path / ".config" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
+    assert opencode_cfg["mcp"]["sitaka-mcp"] == {
+        "type": "local",
+        "command": ["/usr/bin/python3", "-m", "sitaka_research.cli", "mcp"],
+        "enabled": True,
+        "environment": {"SITAKA_TIER_MODE": "balanced"},
+    }
+    assert opencode_cfg["mcp"]["hal-mcp"] == {
+        "type": "remote",
+        "url": "https://api.archives-ouvertes.fr/mcp",
+        "enabled": True,
+    }
+    assert opencode_cfg["mcp"]["serpapi-mcp"]["headers"]["Authorization"] == "Bearer serp_key_123"
+
+    setup_wizard._configure_copilot_mcp(sample_servers, "serp_key_123")
+    copilot_cfg = json.loads((tmp_path / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))
+    assert copilot_cfg["mcpServers"]["sitaka-mcp"] == {
+        "type": "stdio",
+        "command": "/usr/bin/python3",
+        "args": ["-m", "sitaka_research.cli", "mcp"],
+        "env": {"SITAKA_TIER_MODE": "balanced"},
+    }
+    assert copilot_cfg["mcpServers"]["hal-mcp"] == {
+        "type": "http",
+        "url": "https://api.archives-ouvertes.fr/mcp",
+    }
+    assert copilot_cfg["mcpServers"]["serpapi-mcp"]["headers"]["Authorization"] == "Bearer serp_key_123"
+
+
+def test_set_env_var_deduplicates_and_save_env_lines_is_atomic(tmp_path: Path) -> None:
+    lines = ["FOO=old1", "BAR=keep", "FOO=old2"]
+    updated = setup_wizard.set_env_var(lines, "FOO", "newval")
+    assert updated == ["FOO=newval", "BAR=keep"]
+
+    env_file = tmp_path / ".env"
+    setup_wizard.save_env_lines(env_file, updated)
+    assert env_file.read_text(encoding="utf-8") == "FOO=newval\nBAR=keep\n"
+    # No leftover temporary files
+    assert [p.name for p in tmp_path.iterdir()] == [".env"]
+
+
+def test_live_test_key_redacts_secrets_and_tests_opencitations(monkeypatch) -> None:
+    def raise_url_err(req, timeout=10):
+        raise RuntimeError(f"Connection failed for {req.full_url}")
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", raise_url_err)
+    status, msg = setup_wizard.live_test_key("SERPAPI_API_KEY", "super_secret_token_987")
+    assert status == "unverified"
+    assert "super_secret_token_987" not in msg
+    assert "***" in msg
+
+    class OkResp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b"[]"
+
+    seen_headers: dict[str, str] = {}
+
+    def ok_oc(req, timeout=10):
+        seen_headers.update(dict(req.header_items()))
+        return OkResp()
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", ok_oc)
+    st_ok, _ = setup_wizard.live_test_key("OPENCITATIONS_ACCESS_TOKEN", "oc_valid_tok_123")
+    assert st_ok == "valid"
+    assert any(k.lower() == "authorization" and v == "oc_valid_tok_123" for k, v in seen_headers.items())
+
+    def fail_oc(req, timeout=10):
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs=None, fp=io.BytesIO(b""))
+
+    monkeypatch.setattr(setup_wizard.urllib.request, "urlopen", fail_oc)
+    st_bad, _ = setup_wizard.live_test_key("OPENCITATIONS_ACCESS_TOKEN", "oc_bad_tok")
+    assert st_bad == "invalid"
+
+
+def test_stage3_scopus_insttoken_and_opencitations_prompts(tmp_path: Path, monkeypatch) -> None:
+    env_file = tmp_path / ".env"
+    monkeypatch.setattr(setup_wizard, "live_test_key", lambda var, val: ("valid", "VALID (HTTP 200)"))
+    # Stage 3 prompts: openalex, crossref, s2, core, scopus_insttoken, openaire, 4 optional upgrades (last=opencitations)
+    inputs = iter(["", "", "", "", "inst_tok_abc", "", "", "", "", "oc_tok_xyz"])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+    updated = setup_wizard.run_stage_3_branches_and_upgrades(
+        ["SCOPUS_API_KEY=scopus_real_key_123", "SCOPUS_INSTTOKEN=", "OPENCITATIONS_ACCESS_TOKEN="],
+        env_file,
+        reconfigure=False,
+    )
+    assert setup_wizard.get_line_env_value(updated, "SCOPUS_INSTTOKEN") == "inst_tok_abc"
+    assert setup_wizard.get_line_env_value(updated, "OPENCITATIONS_ACCESS_TOKEN") == "oc_tok_xyz"
+
+
+def test_stage4_per_host_error_isolation_and_non_interactive_stage_flag(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(setup_wizard, "REPO_ROOT", tmp_path)
+    (tmp_path / ".env.example").write_text("SITAKA_TIER_MODE=balanced\n", encoding="utf-8")
+    env_file = tmp_path / ".env"
+
+    # Corrupt Cursor MCP config must not prevent Gemini CLI MCP merge
+    cursor_cfg = tmp_path / ".cursor" / "mcp.json"
+    cursor_cfg.parent.mkdir(parents=True, exist_ok=True)
+    cursor_cfg.write_text("{corrupt json", encoding="utf-8")
+
+    rc = setup_wizard.main(
+        ["--stage", "4", "--mcp", "sitaka-mcp", "hal-mcp", "--platforms", "cursor", "gemini", "--env", str(env_file)]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "[ERROR] Failed to configure MCP for 'cursor'" in out
+
+    gemini_cfg = json.loads((tmp_path / ".gemini" / "settings.json").read_text(encoding="utf-8"))
+    assert "sitaka-mcp" in gemini_cfg["mcpServers"]
+    assert gemini_cfg["mcpServers"]["hal-mcp"] == {"httpUrl": "https://api.archives-ouvertes.fr/mcp"}
+
+
+def test_codex_fallback_redacts_secrets(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(setup_wizard.shutil, "which", lambda name: None)
+    servers = {
+        "serpapi-mcp": {"serverUrl": "https://mcp.serpapi.com/secret_serp/mcp"},
+        "paper-search-mcp": {"command": "uvx", "args": ["paper-search-mcp"], "env": {"CORE_API_KEY": "secret_core"}},
+    }
+    setup_wizard._configure_codex_mcp(servers, "secret_serp")
+    out = capsys.readouterr().out
+    assert "[Codex Fallback]" in out
+    assert "${SERPAPI_API_KEY}" in out
+    assert "${CORE_API_KEY}" in out
+    assert "secret_serp" not in out
+    assert "secret_core" not in out
+
+
+def test_main_handles_keyboard_interrupt_and_eof_gracefully(tmp_path: Path, monkeypatch, capsys) -> None:
+    env_file = tmp_path / ".env"
+
+    def raise_kb(*args, **kwargs):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(setup_wizard, "run_interactive", raise_kb)
+    assert setup_wizard.main(["--env", str(env_file)]) == 130
+    assert "[INTERRUPTED]" in capsys.readouterr().out
+
+    def raise_eof(*args, **kwargs):
+        raise EOFError()
+
+    monkeypatch.setattr(setup_wizard, "run_interactive", raise_eof)
+    assert setup_wizard.main(["--env", str(env_file)]) == 0
+    assert "[EOF]" in capsys.readouterr().out
+
+
+def test_provider_categories_and_status_table_access_models(capsys) -> None:
+    assert not hasattr(setup_wizard, "PACKAGE_COMMERCIAL_PROVIDERS")
+    groups = setup_wizard.summarize_provider_categories()
+    assert len(groups["free_no_key"]) == 18
+    assert len(groups["free_personal_key"]) == 1
+    assert len(groups["freemium_key"]) == 4
+    assert len(groups["institutional_email_key"]) == 1
+    assert len(groups["paid_only"]) == 1
+    assert len(groups["with_paid_branches"]) == 8
+
+    setup_wizard.print_status_table()
+    out = capsys.readouterr().out
+    assert "Access Model" in out
+    assert "Freemium +Paid" in out
+    assert "Paid Only" in out
+    assert "Inst. Email +Paid" in out
+    assert "Breakdown: Free (No Key)=18 | Free Key=1 | Freemium=4 | Inst. Email=1 | Paid Only=1 | With Paid Branches=8" in out
+
+
+def test_stage2_recommendations_paid_branches_and_custom_tier_mode(tmp_path: Path, monkeypatch, capsys) -> None:
+    env_file = tmp_path / ".env"
+
+    # [5] Full Paid prints all 5 category recommendations and paid-branch Stage 3 guidance
+    inputs_paid = iter(["5", "", "", "", "", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_paid))
+    lines_paid = setup_wizard.run_stage_2_packages([], env_file, reconfigure=False)
+    out_paid = capsys.readouterr().out
+    assert setup_wizard.get_line_env_value(lines_paid, "SITAKA_TIER_MODE") == "full"
+    assert "Free Personal Key" in out_paid
+    assert "Freemium" in out_paid
+    assert "Institutional" in out_paid
+    assert "Paid Only" in out_paid
+    assert "[PAID BRANCHES]" in out_paid
+    assert "Crossref Metadata Plus" in out_paid
+    assert "SCOPUS_INSTTOKEN" in out_paid
+
+    # [6] Custom selecting Web of Science (#8) -> auto-sets SITAKA_TIER_MODE=full
+    inputs_custom_paid = iter(["6", "8", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_custom_paid))
+    lines_custom_paid = setup_wizard.run_stage_2_packages([], env_file, reconfigure=False)
+    assert setup_wizard.get_line_env_value(lines_custom_paid, "SITAKA_TIER_MODE") == "full"
+
+    # [6] Custom selecting NASA ADS (#2) -> keeps SITAKA_TIER_MODE=balanced
+    inputs_custom_free_key = iter(["6", "2", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs_custom_free_key))
+    lines_custom_free_key = setup_wizard.run_stage_2_packages([], env_file, reconfigure=False)
+    assert setup_wizard.get_line_env_value(lines_custom_free_key, "SITAKA_TIER_MODE") == "balanced"
+
+
+def test_shamela_mcp_selection_and_payload(tmp_path: Path) -> None:
+    assert setup_wizard._parse_mcp_selection(["shamela-mcp"]) == ["shamela-mcp"]
+    assert setup_wizard._parse_mcp_selection(["shamela"]) == ["shamela-mcp"]
+    assert setup_wizard._parse_mcp_selection(["9"]) == ["shamela-mcp"]
+    all_ids = setup_wizard._parse_mcp_selection(["all"])
+    assert "shamela-mcp" in all_ids
+    assert len(all_ids) == 9
+
+    payloads = setup_wizard._build_mcp_payloads(["shamela-mcp"], {}, None, tmp_path)
+    assert payloads == {"shamela-mcp": {"serverUrl": "https://mcp.shamela.ws"}}
+
+
+def test_resolve_sitaka_python_prefers_venv_and_falls_back(tmp_path: Path) -> None:
+    import sys
+
+    # No .venv -> falls back to sys.executable
+    assert setup_wizard._resolve_sitaka_python(repo_root=tmp_path) == sys.executable
+
+    # With .venv -> resolves to .venv python
+    venv_py = (
+        tmp_path / ".venv" / "Scripts" / "python.exe"
+        if setup_wizard.os.name == "nt"
+        else tmp_path / ".venv" / "bin" / "python"
+    )
+    venv_py.parent.mkdir(parents=True)
+    venv_py.write_text("", encoding="utf-8")
+    assert setup_wizard._resolve_sitaka_python(repo_root=tmp_path) == str(venv_py.resolve())
+
+
+def test_build_mcp_payloads_template_driven_omits_empty_env_and_has_fallback(tmp_path: Path) -> None:
+    pubmed_paths = (tmp_path / "py", tmp_path / "server.py")
+    payloads = setup_wizard._build_mcp_payloads(
+        selected_mcps=["pubmed-mcp", "paper-search-mcp", "arxiv-mcp-server", "sitaka-mcp"],
+        env_map={},
+        pubmed_paths=pubmed_paths,
+        arxiv_storage=tmp_path / "arxiv",
+    )
+    assert "env" not in payloads["pubmed-mcp"]
+    assert "env" not in payloads["paper-search-mcp"]
+    assert payloads["pubmed-mcp"]["command"] == str(pubmed_paths[0])
+    assert payloads["arxiv-mcp-server"]["args"][-1] == str(tmp_path / "arxiv")
+
+    # Missing mcp/ directory falls back cleanly without error
+    fallback_payloads = setup_wizard._build_mcp_payloads(
+        selected_mcps=["hal-mcp", "shamela-mcp", "paper-search-mcp"],
+        env_map={"CORE_API_KEY": "real_core_key"},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path / "arxiv",
+        mcp_dir=tmp_path / "nonexistent_mcp_dir",
+    )
+    assert fallback_payloads["hal-mcp"]["serverUrl"] == "https://api.archives-ouvertes.fr/mcp"
+    assert fallback_payloads["shamela-mcp"]["serverUrl"] == "https://mcp.shamela.ws"
+    assert fallback_payloads["paper-search-mcp"]["env"] == {"CORE_API_KEY": "real_core_key"}
+
+
+def test_stage4_dry_run_is_non_mutating_and_masks_secrets(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(setup_wizard, "_print_mcp_prereq_status", lambda: (True, True))
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Mutating helper should not be called during --dry-run")
+
+    monkeypatch.setattr(setup_wizard, "install_pubmed_mcp", fail_if_called)
+    monkeypatch.setattr(setup_wizard, "safe_merge_mcp_config", fail_if_called)
+    monkeypatch.setattr(setup_wizard, "_configure_claude_mcp", fail_if_called)
+
+    lines = [
+        "SERPAPI_API_KEY=super_secret_serp_9876",
+        "NASA_ADS_API_KEY=super_secret_ads_5432",
+    ]
+    setup_wizard.run_stage_4_mcp(
+        lines,
+        default_platforms=["antigravity", "claude"],
+        selected_mcp_ids=["pubmed-mcp", "arxiv-mcp-server", "serpapi-mcp", "scix-mcp", "sitaka-mcp"],
+        dry_run=True,
+    )
+    out = capsys.readouterr().out
+    assert "[DRY-RUN]" in out
+    assert "super_secret_serp_9876" not in out
+    assert "super_secret_ads_5432" not in out
+    assert "supe...9876" in out
+    assert "supe...5432" in out
+    assert not (tmp_path / ".sitaka").exists()
+    assert not (tmp_path / ".gemini").exists()
+    assert not (tmp_path / ".claude.json").exists()
+
+
+def test_cli_setup_forwards_dry_run(monkeypatch) -> None:
+    from sitaka_research import cli
+
+    seen_cmds: list[list[str]] = []
+
+    class DummyRes:
+        returncode = 0
+
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, check=False: (seen_cmds.append(cmd), DummyRes())[1])
+    rc = cli.main(["setup", "--stage", "4", "--mcp", "sitaka-mcp", "--platforms", "antigravity", "--dry-run"])
+    assert rc == 0
+    assert seen_cmds and "--dry-run" in seen_cmds[0]
+
+
+def test_sanitize_error_text_redacts_slashes_spaces_encodings_and_query_params() -> None:
+    secret = "sec ret/tok+en"
+    enc_full = urllib.parse.quote(secret, safe="")
+    enc_slash = urllib.parse.quote(secret, safe="/")
+    raw_msg = (
+        f"raw={secret} full={enc_full} slash={enc_slash} "
+        "url=https://example.org/search?api_key=key_one&apikey=key_two&refreshToken=tok_three&q=ai"
+    )
+    sanitized = setup_core._sanitize_error_text(raw_msg, secret)
+    assert secret not in sanitized
+    assert enc_full not in sanitized
+    assert enc_slash not in sanitized
+    assert "key_one" not in sanitized
+    assert "key_two" not in sanitized
+    assert "tok_three" not in sanitized
+    assert "api_key=***" in sanitized
+    assert "apikey=***" in sanitized
+    assert "refreshToken=***" in sanitized
+    assert "&q=ai" in sanitized
+    assert setup_wizard._sanitize_error_text(raw_msg, secret) == sanitized
+
+
+def test_install_pubmed_mcp_quiet_pipes_output_and_sanitizes_stderr(tmp_path: Path, monkeypatch) -> None:
+    install_dir = tmp_path / "pubmed-mcp"
+    (install_dir / ".git").mkdir(parents=True)
+    (install_dir / "requirements.txt").write_text("mcp\n", encoding="utf-8")
+    venv_py = install_dir / ".venv" / ("Scripts/python.exe" if setup_core.os.name == "nt" else "bin/python")
+    venv_py.parent.mkdir(parents=True)
+    venv_py.write_text("", encoding="utf-8")
+
+    seen_kwargs: list[dict] = []
+
+    class Res:
+        def __init__(self, rc: int, stderr: str = ""):
+            self.returncode = rc
+            self.stderr = stderr
+
+    def fake_run(cmd, **kwargs):
+        seen_kwargs.append(dict(kwargs))
+        if "pip" in cmd:
+            return Res(
+                1,
+                stderr=(
+                    "\nline 1 noise\n"
+                    "line 2 noise\n"
+                    "line 3 detail\n\n"
+                    "line 4 detail\n"
+                    "ERROR: failed https://proxy.local/?api_key=leaky_pip_secret\n"
+                ),
+            )
+        return Res(0)
+
+    monkeypatch.setattr(setup_core.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError) as exc_info:
+        setup_core.install_pubmed_mcp(install_dir, quiet=True)
+
+    assert seen_kwargs
+    for kw in seen_kwargs:
+        assert kw["check"] is False
+        assert kw["stdout"] == subprocess.PIPE
+        assert kw["stderr"] == subprocess.PIPE
+        assert kw["text"] is True
+
+    msg = str(exc_info.value)
+    assert "pip install pubmed-mcp dependencies failed (exit 1)" in msg
+    assert "line 1 noise" not in msg
+    assert "line 2 noise" not in msg
+    assert "line 3 detail" in msg
+    assert "line 4 detail" in msg
+    assert "leaky_pip_secret" not in msg
+    assert "api_key=***" in msg
+
+
+def test_preview_or_apply_stage4_mcp_invokes_install_pubmed_mcp_quiet(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(setup_core.shutil, "which", lambda name: "/usr/bin/git" if name == "git" else None)
+
+    quiet_calls: list[dict] = []
+    srv = tmp_path / "pubmed" / "server.py"
+    py = tmp_path / "pubmed" / "python"
+
+    def fake_install(target_dir=None, *, quiet: bool = False):
+        quiet_calls.append({"target_dir": target_dir, "quiet": quiet})
+        return py, srv
+
+    monkeypatch.setattr(setup_core, "install_pubmed_mcp", fake_install)
+    res = setup_core.preview_or_apply_stage4_mcp(
+        ["pubmed-mcp"],
+        ["antigravity"],
+        dry_run=False,
+        env_path=tmp_path / ".env",
+    )
+    assert res["ok"] is True
+    assert quiet_calls == [{"target_dir": None, "quiet": True}]
+
+    def failing_install(target_dir=None, *, quiet: bool = False):
+        raise RuntimeError("clone failed for https://example.org/?token=secret_clone_tok")
+
+    monkeypatch.setattr(setup_core, "install_pubmed_mcp", failing_install)
+    res_err = setup_core.preview_or_apply_stage4_mcp(
+        ["pubmed-mcp", "hal-mcp"],
+        ["antigravity"],
+        dry_run=False,
+        env_path=tmp_path / ".env",
+    )
+    assert res_err["ok"] is True
+    assert res_err["warnings"] == ["Failed to install pubmed-mcp: clone failed for https://example.org/?token=***"]
+
+
+def test_save_env_updates_and_wizard_state_wos_database_id_and_nasa_ads_base_url(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(setup_core, "REPO_ROOT", tmp_path)
+    for var in ("WOS_DATABASE_ID", "WOS_API_MODE", "NASA_ADS_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    env_file = tmp_path / ".env"
+
+    # WOS_DATABASE_ID valid lowercase normalized to uppercase and displayed unmasked
+    res = setup_core.save_env_updates({"WOS_DATABASE_ID": "medline"}, env_path=env_file)
+    assert res["ok"] is True
+    assert setup_core.get_line_env_value(env_file.read_text(encoding="utf-8").splitlines(), "WOS_DATABASE_ID") == "MEDLINE"
+    state = res["state"]
+    assert state["vars"]["WOS_DATABASE_ID"]["configured"] is True
+    assert state["vars"]["WOS_DATABASE_ID"]["display"] == "MEDLINE"
+    assert state["modes"]["WOS_DATABASE_ID"] == "MEDLINE"
+
+    # WOS_DATABASE_ID rejects placeholders and invalid characters
+    bad_placeholder = setup_core.save_env_updates({"WOS_DATABASE_ID": "your_wos_db_id"}, env_path=env_file)
+    assert bad_placeholder["ok"] is False
+    bad_chars = setup_core.save_env_updates({"WOS_DATABASE_ID": "bad id!"}, env_path=env_file)
+    assert bad_chars["ok"] is False
+
+    # WOS_DATABASE_ID empty resets to default (WOK for expanded, WOS for starter)
+    reset_expanded = setup_core.save_env_updates({"WOS_DATABASE_ID": "", "WOS_API_MODE": "expanded"}, env_path=env_file)
+    assert reset_expanded["ok"] is True
+    assert reset_expanded["state"]["vars"]["WOS_DATABASE_ID"]["configured"] is False
+    assert reset_expanded["state"]["vars"]["WOS_DATABASE_ID"]["display"] == ""
+    assert reset_expanded["state"]["modes"]["WOS_DATABASE_ID"] == "WOK"
+
+    reset_starter = setup_core.save_env_updates({"WOS_DATABASE_ID": "", "WOS_API_MODE": "starter"}, env_path=env_file)
+    assert reset_starter["ok"] is True
+    assert reset_starter["state"]["modes"]["WOS_DATABASE_ID"] == "WOS"
+
+    # NASA_ADS_BASE_URL accepts aliases, https:// URLs, and empty string
+    for val in ("scixplorer", "adsabs", "https://api.adsabs.harvard.edu/v1/search/query"):
+        ok_ads = setup_core.save_env_updates({"NASA_ADS_BASE_URL": val}, env_path=env_file)
+        assert ok_ads["ok"] is True
+        assert ok_ads["state"]["vars"]["NASA_ADS_BASE_URL"]["configured"] is True
+        assert ok_ads["state"]["vars"]["NASA_ADS_BASE_URL"]["display"] == val
+        assert ok_ads["state"]["modes"]["NASA_ADS_BASE_URL"] == val
+
+    reset_ads = setup_core.save_env_updates({"NASA_ADS_BASE_URL": ""}, env_path=env_file)
+    assert reset_ads["ok"] is True
+    assert reset_ads["state"]["vars"]["NASA_ADS_BASE_URL"]["configured"] is False
+    assert reset_ads["state"]["modes"]["NASA_ADS_BASE_URL"] == "https://api.scixplorer.org/v1/search/query"
+
+    # NASA_ADS_BASE_URL rejects http://, file://, and user:pass@
+    for bad_url in (
+        "http://api.scixplorer.org/v1/search/query",
+        "file:///etc/passwd",
+        "https://user:pass@api.scixplorer.org/v1/search/query",
+    ):
+        bad_ads = setup_core.save_env_updates({"NASA_ADS_BASE_URL": bad_url}, env_path=env_file)
+        assert bad_ads["ok"] is False
+
+
+def test_parse_platforms_normalizes_aliases_and_filters_invalid_hosts() -> None:
+    assert setup_wizard._parse_platforms(["antigravity", "claude-code", "invalid_host"]) == [
+        "antigravity",
+        "claude",
+    ]
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from sitaka_research.config import PROVIDER_SPECS
+from sitaka_research.config import BRANCH_MODE_OPTIONS, PROVIDER_SPECS
 
 
 def test_env_example_contains_all_provider_vars() -> None:
@@ -27,14 +27,11 @@ def test_env_example_contains_branch_and_email_vars() -> None:
         if "=" in line and not line.lstrip().startswith("#")
     }
     for key in (
-        "SITAKA_TIER_MODE",
-        "CROSSREF_MODE",
-        "SEMANTIC_SCHOLAR_MODE",
+        *BRANCH_MODE_OPTIONS.keys(),
         "NCBI_EMAIL",
-        "SPRINGER_API_MODE",
-        "CORE_API_ENDPOINT",
         "NASA_ADS_BASE_URL",
         "WOS_DATABASE_ID",
+        "SCOPUS_INSTTOKEN",
         "SUPP_AI_DATA_DIR",
     ):
         assert key in declared_keys, f"Expected {key} in .env.example"
