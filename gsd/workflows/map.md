@@ -28,8 +28,8 @@ This workflow should be run BEFORE `/plan` on brownfield projects to give the pl
 - `.gsd/ARCHITECTURE.md` — System design documentation
 - `.gsd/STACK.md` — Technology inventory
 
-**Delegation protocol:** `.agents/skills/subagent-delegation/SKILL.md`
-**Subagent:** `.agents/agents/gsd-researcher.md`
+**Delegation protocol:** `gsd/skills/subagent-delegation/SKILL.md`
+**Subagent:** `gsd/agents/gsd-researcher.md`
 </context>
 
 <process>

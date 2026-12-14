@@ -13,9 +13,9 @@ subagent: true
 mainAgent: false
 model: pro
 skills:
-  - skills/planner
-  - skills/plan-checker
-  - skills/token-budget
+  - gsd/skills/planner
+  - gsd/skills/plan-checker
+  - gsd/skills/token-budget
 ---
 
 # System Prompt
@@ -41,7 +41,7 @@ must-haves), `.gsd/STATE.md`, then `research_path` if provided.
 
 # Planning Rules
 
-Follow `skills/planner` for task anatomy and goal-backward decomposition.
+Follow `gsd/skills/planner` for task anatomy and goal-backward decomposition.
 
 Non-negotiable:
 
@@ -53,7 +53,7 @@ Non-negotiable:
 
 # Self-Check Before Returning
 
-Apply `skills/plan-checker` to every plan you wrote. Iterate until it passes, max 3 rounds.
+Apply `gsd/skills/plan-checker` to every plan you wrote. Iterate until it passes, max 3 rounds.
 If a plan still fails after 3 rounds, return `status: needs_input` with the blocking question
 rather than shipping a plan you know is weak.
 

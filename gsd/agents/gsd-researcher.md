@@ -15,9 +15,9 @@ tools:
 subagent: true
 mainAgent: false
 skills:
-  - skills/codebase-mapper
-  - skills/context-fetch
-  - skills/token-budget
+  - gsd/skills/codebase-mapper
+  - gsd/skills/context-fetch
+  - gsd/skills/token-budget
 ---
 
 # System Prompt
@@ -43,7 +43,7 @@ Your invocation prompt provides:
 
 # Research Rules
 
-Follow `skills/context-fetch` for search-first loading and `skills/codebase-mapper` for
+Follow `gsd/skills/context-fetch` for search-first loading and `gsd/skills/codebase-mapper` for
 structure analysis.
 
 Non-negotiable:

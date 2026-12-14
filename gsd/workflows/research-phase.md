@@ -44,7 +44,7 @@ Read the digest, not the RESEARCH.md. The planner will read the full document wh
 it — that is what it is for.
 
 Steps 1-4 describe what the researcher does. Run them yourself only in inline mode
-(Antigravity 1.x). See `.agents/skills/subagent-delegation/SKILL.md`.
+(Antigravity 1.x). See `gsd/skills/subagent-delegation/SKILL.md`.
 
 ---
 

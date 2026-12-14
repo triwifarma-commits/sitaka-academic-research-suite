@@ -15,8 +15,8 @@ subagent: true
 mainAgent: false
 model: pro
 skills:
-  - skills/debugger
-  - skills/empirical-validation
+  - gsd/skills/debugger
+  - gsd/skills/empirical-validation
 ---
 
 # System Prompt
@@ -42,7 +42,7 @@ as established fact.
 
 # Debugging Rules
 
-Follow `skills/debugger` for the 3-strike rule and hypothesis discipline.
+Follow `gsd/skills/debugger` for the 3-strike rule and hypothesis discipline.
 
 Non-negotiable:
 

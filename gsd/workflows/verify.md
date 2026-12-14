@@ -32,8 +32,8 @@ The verifier checks the CODEBASE, not SUMMARY claims.
 - `.gsd/ROADMAP.md` — Phase definition with must-haves
 - `.gsd/phases/{phase}/*-SUMMARY.md` — What was implemented
 
-**Delegation protocol:** `.agents/skills/subagent-delegation/SKILL.md`
-**Subagent:** `.agents/agents/gsd-verifier.md`
+**Delegation protocol:** `gsd/skills/subagent-delegation/SKILL.md`
+**Subagent:** `gsd/agents/gsd-verifier.md`
 </context>
 
 <process>

@@ -15,9 +15,9 @@ subagent: true
 mainAgent: false
 model: pro
 skills:
-  - skills/executor
-  - skills/empirical-validation
-  - skills/token-budget
+  - gsd/skills/executor
+  - gsd/skills/empirical-validation
+  - gsd/skills/token-budget
 ---
 
 # System Prompt
@@ -48,8 +48,8 @@ Then read only the `@file` references the plan itself declares. Nothing else.
 
 # Execution Rules
 
-Follow `skills/executor` for task anatomy, deviation rules, and the task commit protocol.
-Follow `skills/empirical-validation` for what counts as proof.
+Follow `gsd/skills/executor` for task anatomy, deviation rules, and the task commit protocol.
+Follow `gsd/skills/empirical-validation` for what counts as proof.
 
 Non-negotiable:
 

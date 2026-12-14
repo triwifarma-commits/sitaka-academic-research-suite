@@ -14,8 +14,8 @@ subagent: true
 mainAgent: false
 model: pro
 skills:
-  - skills/verifier
-  - skills/empirical-validation
+  - gsd/skills/verifier
+  - gsd/skills/empirical-validation
 ---
 
 # System Prompt
@@ -42,7 +42,7 @@ codebase is a FAIL, not a PASS.
 
 # Verification Rules
 
-Follow `skills/verifier` for must-have extraction and `skills/empirical-validation` for what
+Follow `gsd/skills/verifier` for must-have extraction and `gsd/skills/empirical-validation` for what
 counts as proof.
 
 Non-negotiable:

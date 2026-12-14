@@ -38,8 +38,8 @@ read compact results, verify against phase goal.
 - `.gsd/STATE.md` — Current position
 - `.gsd/phases/{phase}/` — Phase directory with PLAN.md files
 
-**Delegation protocol:** `.agents/skills/subagent-delegation/SKILL.md`
-**Subagent:** `.agents/agents/gsd-executor.md`
+**Delegation protocol:** `gsd/skills/subagent-delegation/SKILL.md`
+**Subagent:** `gsd/agents/gsd-executor.md`
 </context>
 
 <process>
@@ -197,7 +197,7 @@ Return the compact block from your Return Contract — nothing else.
 Constraints from `.gsd/STATE.md` that bound the work (accepted decisions, known blockers)
 go in the prompt as plain lines. The subagent cannot see this conversation.
 
-See `.agents/skills/subagent-delegation/SKILL.md` for the full protocol.
+See `gsd/skills/subagent-delegation/SKILL.md` for the full protocol.
 
 ---
 

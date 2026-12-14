@@ -53,7 +53,7 @@ tokens; the cost of a poisoned orchestrator context is the rest of the session.
 
 ## Invocation
 
-Call `invoke_subagent`, targeting the subagent by the `name` in its `.agents/agents/*.md`
+Call `invoke_subagent`, targeting the subagent by the `name` in its `gsd/agents/*.md`
 definition. The tool's exact parameter schema is supplied by the IDE — follow it. This
 protocol governs **what you put in the prompt**, not the wire format.
 
@@ -78,7 +78,7 @@ cost and desynchronizes it from disk the moment anything changes.
 whose definition omits `tools:` cannot write files. It will explore happily, then discover at
 the end that it has no way to produce its artifact.
 
-Every subagent definition in `.agents/agents/` therefore declares its tools explicitly.
+Every subagent definition in `gsd/agents/` therefore declares its tools explicitly.
 
 | Need | Tools |
 |------|-------|
@@ -150,7 +150,7 @@ Then apply the degraded-mode discipline:
 
 - Execute **one** plan per invocation, never a full wave
 - `/pause` after each plan and let the user `/resume` in a fresh session
-- Watch `skills/context-health-monitor` thresholds and stop at 70%
+- Watch `gsd/skills/context-health-monitor` thresholds and stop at 70%
 
 Do not silently pretend to delegate. The failure this protocol was written to fix was
 workflows describing subagents they never spawned.

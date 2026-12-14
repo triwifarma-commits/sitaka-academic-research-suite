@@ -16,10 +16,10 @@ Systematically diagnose an issue using hypothesis-driven debugging, with persist
 <context>
 **Issue:** $ARGUMENTS (description of the problem to debug)
 
-**Skill reference:** `.agents/skills/debugger/SKILL.md`
+**Skill reference:** `gsd/skills/debugger/SKILL.md`
 
-**Delegation protocol:** `.agents/skills/subagent-delegation/SKILL.md`
-**Subagent:** `.agents/agents/gsd-debugger.md`
+**Delegation protocol:** `gsd/skills/subagent-delegation/SKILL.md`
+**Subagent:** `gsd/agents/gsd-debugger.md`
 </context>
 
 <process>

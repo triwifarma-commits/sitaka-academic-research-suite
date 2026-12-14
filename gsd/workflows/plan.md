@@ -28,7 +28,7 @@ it needs to run the rest of the phase. You see the flow between agents; you do n
 their reading.
 
 Requires Antigravity 2.0+ (`invoke_subagent`). Older versions run inline — see
-`.agents/skills/subagent-delegation/SKILL.md`.
+`gsd/skills/subagent-delegation/SKILL.md`.
 </objective>
 
 <context>
@@ -43,8 +43,8 @@ Requires Antigravity 2.0+ (`invoke_subagent`). Older versions run inline — see
 - `.gsd/SPEC.md` — Must be FINALIZED (Planning Lock)
 - `.gsd/ROADMAP.md` — Must have phases defined
 
-**Delegation protocol:** `.agents/skills/subagent-delegation/SKILL.md`
-**Subagents:** `.agents/agents/gsd-researcher.md`, `.agents/agents/gsd-planner.md`
+**Delegation protocol:** `gsd/skills/subagent-delegation/SKILL.md`
+**Subagents:** `gsd/agents/gsd-researcher.md`, `gsd/agents/gsd-planner.md`
 </context>
 
 <philosophy>
