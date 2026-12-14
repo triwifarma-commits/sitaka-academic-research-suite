@@ -1,0 +1,1280 @@
+"""Zero-dependency shared backend for the Sitaka 4-stage Setup Wizard (CLI & MCP App)."""
+
+from __future__ import annotations
+
+import base64
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal, Optional
+
+from .config import (
+    BRANCH_MODE_OPTIONS,
+    PROVIDER_SPECS,
+    get_env,
+    get_mode,
+    is_valid_env_value,
+    load_env,
+    parse_dotenv_line,
+    redact_secrets,
+    resolve_nasa_ads_base_url,
+    validate_wos_database_id,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PingStatus = Literal["valid", "invalid", "unverified"]
+
+SHARED_EMAIL_VARS: tuple[str, ...] = (
+    "CROSSREF_EMAIL",
+    "UNPAYWALL_EMAIL",
+    "NCBI_EMAIL",
+)
+
+PACKAGE_FREE_KEY_PROVIDERS: tuple[str, ...] = ("core", "nasa_ads", "scopus")
+PACKAGE_FREEMIUM_PROVIDERS: tuple[str, ...] = (
+    "springer_nature",
+    "google_scholar",
+)
+PACKAGE_INSTITUTIONAL_PROVIDERS: tuple[str, ...] = (
+    "ieee_xplore",
+    "semantic_scholar",
+)
+PACKAGE_PAID_PROVIDERS: tuple[str, ...] = ("web_of_science",)
+
+ACCESS_MODEL_LABELS: dict[str, str] = {
+    "free_no_key": "Free (No Key)",
+    "free_personal_key": "Free Key",
+    "freemium_key": "Freemium",
+    "institutional_email_key": "Inst. Email",
+    "paid_only": "Paid Only",
+}
+
+OPTIONAL_UPGRADE_VARS: tuple[tuple[str, str], ...] = (
+    ("NCBI_API_KEY", "pubmed"),
+    ("ZENODO_ACCESS_TOKEN", "zenodo"),
+    ("DOAJ_API_KEY", "doaj"),
+    ("OPENCITATIONS_ACCESS_TOKEN", "opencitations"),
+)
+
+KEY_SIGNUP_URLS: dict[str, str] = {
+    "OPENALEX_API_KEY": "https://openalex.org/settings/api-key",
+    "CROSSREF_PLUS_API_KEY": "https://manage.crossref.org/keys",
+    "NCBI_API_KEY": "https://account.ncbi.nlm.nih.gov/settings/",
+    "DOAJ_API_KEY": "https://doaj.org/account/login",
+    "OPENAIRE_CLIENT_ID": "https://develop.openaire.eu/apis",
+    "OPENAIRE_CLIENT_SECRET": "https://develop.openaire.eu/apis",
+    "OPENAIRE_REFRESH_TOKEN": "https://develop.openaire.eu/personal-token",
+    "OPENAIRE_ACCESS_TOKEN": "https://develop.openaire.eu/personal-token",
+    "OPENCITATIONS_ACCESS_TOKEN": "https://opencitations.net/accesstoken",
+    "SCOPUS_INSTTOKEN": "https://dev.elsevier.com/",
+}
+
+LOGIN_HINTS: dict[str, str] = {
+    "OPENALEX_API_KEY": "Create a free account at openalex.org/settings/api-key -> $1.00/day (10x budget vs anonymous $0.10/day); pay-as-you-go optional.",
+    "OPENALEX_EMAIL": "Optional/legacy (OpenAlex deprecated mailto= polite pool in favor of OPENALEX_API_KEY).",
+    "CROSSREF_EMAIL": "Enter your active email address for the free Polite Pool.",
+    "CROSSREF_PLUS_API_KEY": "For paid Metadata Plus subscribers only (manage.crossref.org/keys). Leave blank if using free tier.",
+    "UNPAYWALL_EMAIL": "Enter your active email address (required, free without registration).",
+    "NCBI_EMAIL": "Email address for NCBI E-utilities & pubmed-mcp compliance.",
+    "ZENODO_ACCESS_TOKEN": "Sign in to Zenodo -> New Token (optional; increases page limit 25 -> 100/page).",
+    "DOAJ_API_KEY": "For journal publishers uploading metadata to DOAJ only (My Account -> Settings). Search is free without a key.",
+    "OPENAIRE_CLIENT_ID": "Complete Personal Info at develop.openaire.eu/personal-info, then create a Registered Service (Basic) at develop.openaire.eu/apis.",
+    "OPENAIRE_CLIENT_SECRET": "Client Secret from your OpenAIRE Registered Service (Basic) for 7,200 req/hr access.",
+    "OPENAIRE_REFRESH_TOKEN": "Click 'Get a refresh Token' at develop.openaire.eu/personal-token (valid 1 month; 7,200 req/hr).",
+    "OPENAIRE_ACCESS_TOKEN": "Personal Access Token from develop.openaire.eu/personal-token (valid 1 hour; 7,200 req/hr).",
+    "SEMANTIC_SCHOLAR_API_KEY": "Public pool is free without a key (auto/public mode); dedicated 1 RPS keys prioritize institutional/research/non-profit emails.",
+    "NCBI_API_KEY": "Sign in at ncbi.nlm.nih.gov/account -> Account Settings -> API Key Management (optional, 3 -> 10 req/s).",
+    "CORE_API_KEY": "Free Personal Key at core.ac.uk/services/api (1,000 tokens/day + 25/min + full-text).",
+    "NASA_ADS_API_KEY": "Sign in to SciX / NASA ADS (scixplorer.org / ui.adsabs.harvard.edu, NOT api.nasa.gov) -> Settings -> API Token (5,000/day free).",
+    "SCOPUS_API_KEY": "Free Dev Key: dev.elsevier.com -> My API Key (20k req/7 days, STANDARD view; COMPLETE view needs campus IP or SCOPUS_INSTTOKEN).",
+    "SCOPUS_INSTTOKEN": "Optional Elsevier institutional token for COMPLETE view (full abstracts/affiliations off-campus).",
+    "SPRINGER_API_KEY": "Freemium: register for the free Basic Plan at dev.springernature.com (500 hits/day for Meta v2 & Open Access API).",
+    "IEEE_API_KEY": "REQUIRES ORGANIZATION EMAIL & URL (manual review 8am-5pm ET Mon-Fri): register at developer.ieee.org.",
+    "SERPAPI_API_KEY": "Freemium: sign up at serpapi.com (Free Plan: 250 free searches/month) -> Dashboard -> API Key.",
+    "WOS_API_KEY": "WoS Expanded requires a paid Clarivate license; WoS Starter API Free Trial (50 req/day) is available at developer.clarivate.com/apis/wos-starter.",
+    "WOS_DATABASE_ID": "Optional WoS databaseId (e.g., WOK, WOS, MEDLINE, BIOSIS, SCIELO; defaults to WOK in expanded mode or WOS in starter mode).",
+    "OPENCITATIONS_ACCESS_TOKEN": "Free 180 req/min without a token; optional free token via email at opencitations.net/accesstoken.",
+}
+
+PUBMED_MCP_REPO = "https://github.com/aeghnnsw/pubmed-mcp.git"
+
+MCP_TEMPLATE_FILES: dict[str, str] = {
+    "pubmed-mcp": "pubmed-mcp.json",
+    "arxiv-mcp-server": "arxiv-mcp.json",
+    "paper-search-mcp": "paper-search-mcp.json",
+    "serpapi-mcp": "serpapi-mcp.json",
+    "openalex-mcp": "openalex-mcp.json",
+    "hal-mcp": "hal-mcp.json",
+    "scix-mcp": "scix-mcp.json",
+    "sitaka-mcp": "sitaka-mcp.json",
+    "shamela-mcp": "shamela-mcp.json",
+}
+
+MCP_DESCRIPTIONS: dict[str, str] = {
+    "sitaka-mcp": "Built-in zero-dependency stdio server (all 25 providers + SUPP.AI + Shamela + Setup Wizard UI)",
+    "pubmed-mcp": "Auto-clone aeghnnsw/pubmed-mcp + isolated venv (PubMed / PMC OA PDF)",
+    "arxiv-mcp-server": "uvx stdio with absolute storage path (arXiv PDF download/read, Python 3.11+)",
+    "paper-search-mcp": "uvx multi-database academic search",
+    "serpapi-mcp": "Official SerpAPI Remote Streamable HTTP (Google Scholar)",
+    "openalex-mcp": "Official OpenAlex Remote Streamable HTTP + OAuth 2.1",
+    "hal-mcp": "Official CCSD HAL Remote Streamable HTTP (free, no auth)",
+    "scix-mcp": "Official adsabs/scix-mcp via npx (NASA ADS/SciX, requires Node.js)",
+    "shamela-mcp": "Official Maktabah Shamela Remote Streamable HTTP (8,000+ classical Arabic & Islamic texts)",
+}
+
+HOST_CONFIG_TARGETS: dict[str, str] = {
+    "antigravity": "~/.gemini/config/mcp_config.json",
+    "hermes": "hermes mcp add / ~/.hermes/config.yaml",
+    "claude": "claude mcp add -s user / ~/.claude.json",
+    "codex": "codex mcp add / ~/.codex/config.toml",
+    "cursor": "~/.cursor/mcp.json",
+    "windsurf": "~/.codeium/windsurf/mcp_config.json",
+    "gemini": "~/.gemini/settings.json",
+    "opencode": "~/.config/opencode/opencode.json",
+    "copilot": "~/.copilot/mcp-config.json",
+}
+
+VALID_HOSTS: tuple[str, ...] = tuple(HOST_CONFIG_TARGETS.keys())
+
+ALLOWED_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        *SHARED_EMAIL_VARS,
+        *BRANCH_MODE_OPTIONS.keys(),
+        "NASA_ADS_BASE_URL",
+        "OPENALEX_API_KEY",
+        "OPENALEX_EMAIL",
+        "CROSSREF_PLUS_API_KEY",
+        "NCBI_API_KEY",
+        "ZENODO_ACCESS_TOKEN",
+        "DOAJ_API_KEY",
+        "OPENAIRE_CLIENT_ID",
+        "OPENAIRE_CLIENT_SECRET",
+        "OPENAIRE_REFRESH_TOKEN",
+        "OPENAIRE_ACCESS_TOKEN",
+        "SEMANTIC_SCHOLAR_API_KEY",
+        "CORE_API_KEY",
+        "NASA_ADS_API_KEY",
+        "SCOPUS_API_KEY",
+        "SCOPUS_INSTTOKEN",
+        "SPRINGER_API_KEY",
+        "IEEE_API_KEY",
+        "SERPAPI_API_KEY",
+        "WOS_API_KEY",
+        "WOS_DATABASE_ID",
+        "OPENCITATIONS_ACCESS_TOKEN",
+        "SUPP_AI_DATA_DIR",
+    }
+)
+
+
+def default_env_path() -> Path:
+    """Resolve the active .env file path (existing loaded .env or repo root .env)."""
+    for candidate in (
+        Path.cwd() / ".env",
+        Path.home() / ".config" / "sitaka-research" / ".env",
+        REPO_ROOT / ".env",
+    ):
+        if candidate.is_file():
+            return candidate
+    if (REPO_ROOT / ".env.example").is_file():
+        return REPO_ROOT / ".env"
+    return Path.home() / ".config" / "sitaka-research" / ".env"
+
+
+def mask_secret(value: str) -> str:
+    """Mask an existing secret value as abcd...wxyz."""
+    cleaned = value.strip()
+    if len(cleaned) > 8:
+        return f"{cleaned[:4]}...{cleaned[-4:]}"
+    if not cleaned:
+        return ""
+    return "****"
+
+
+def format_env_value(value: str) -> str:
+    """Quote .env value safely when it contains whitespace, #, or quotes."""
+    if not value:
+        return ""
+    needs_quotes = any(ch in value for ch in (" ", "\t", "#", '"', "'"))
+    if needs_quotes:
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return value
+
+
+def get_line_env_value(lines: list[str], key: str) -> str:
+    """Return the parsed value for key from .env lines, or empty string."""
+    for line in lines:
+        parsed = parse_dotenv_line(line)
+        if parsed and parsed[0] == key:
+            return parsed[1]
+    return ""
+
+
+def _sanitize_error_text(text: str, *secrets: str) -> str:
+    """Redact raw, URL-encoded, and active secret values from error strings before returning."""
+    return redact_secrets(text, *secrets)
+
+
+def set_env_var(lines: list[str], key: str, value: str) -> list[str]:
+    """Update or append key=value in .env lines, deduplicating repeated keys and quoting spaces/#."""
+    formatted = f"{key}={format_env_value(value)}"
+    updated = False
+    new_lines: list[str] = []
+    for line in lines:
+        parsed = parse_dotenv_line(line)
+        if parsed and parsed[0] == key:
+            if not updated:
+                new_lines.append(formatted)
+                updated = True
+        else:
+            new_lines.append(line)
+    if not updated:
+        new_lines.append(formatted)
+    return new_lines
+
+
+def save_env_lines(env_path: Path, lines: list[str]) -> None:
+    """Atomically persist .env lines to disk and apply 0600 permissions on POSIX."""
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    content = "\n".join(lines).rstrip("\n") + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{env_path.name}.", suffix=".tmp", dir=str(env_path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, env_path)
+        if os.name != "nt":
+            try:
+                os.chmod(env_path, 0o600)
+            except OSError:
+                pass
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def sync_env_template(env_path: Path, example_path: Optional[Path] = None) -> list[str]:
+    """Ensure .env exists and includes any newly added variables from .env.example without overwriting."""
+    template = example_path or (REPO_ROOT / ".env.example")
+    if not env_path.exists():
+        env_path.parent.mkdir(parents=True, exist_ok=True)
+        if template.exists():
+            shutil.copyfile(template, env_path)
+        else:
+            env_path.write_text("", encoding="utf-8")
+        return env_path.read_text(encoding="utf-8").splitlines()
+
+    existing_lines = env_path.read_text(encoding="utf-8").splitlines()
+    existing_keys = {
+        parsed[0]
+        for line in existing_lines
+        if (parsed := parse_dotenv_line(line)) is not None
+    }
+
+    if not template.exists():
+        return existing_lines
+
+    missing_lines: list[str] = []
+    for raw in template.read_text(encoding="utf-8").splitlines():
+        parsed = parse_dotenv_line(raw)
+        if parsed and parsed[0] not in existing_keys:
+            missing_lines.append(raw)
+            existing_keys.add(parsed[0])
+
+    if missing_lines:
+        merged = list(existing_lines)
+        if merged and merged[-1].strip():
+            merged.append("")
+        merged.append("# --- Added from .env.example ---")
+        merged.extend(missing_lines)
+        save_env_lines(env_path, merged)
+        return merged
+
+    return existing_lines
+
+
+def summarize_provider_categories() -> dict[str, list]:
+    """Group all PROVIDER_SPECS dynamically by access_model and paid_branches."""
+    groups: dict[str, list] = {
+        "free_no_key": [],
+        "free_personal_key": [],
+        "freemium_key": [],
+        "institutional_email_key": [],
+        "paid_only": [],
+        "with_paid_branches": [],
+        "institutional_priority": [],
+    }
+    for spec in PROVIDER_SPECS:
+        groups.setdefault(spec.access_model, []).append(spec)
+        if spec.paid_branches:
+            groups["with_paid_branches"].append(spec)
+        if spec.requires_institutional_email:
+            groups["institutional_priority"].append(spec)
+    return groups
+
+
+def _format_access_label(row: dict) -> str:
+    label = ACCESS_MODEL_LABELS.get(row["access_model"], row["access_model"])
+    if row.get("requires_institutional_email") and row["access_model"] != "institutional_email_key":
+        label += " (Inst.)"
+    elif row.get("paid_branches") and row["access_model"] != "paid_only":
+        label += " +Paid"
+    return label
+
+
+def list_provider_statuses() -> list[dict]:
+    rows = []
+    for spec in PROVIDER_SPECS:
+        has_val = any(get_env(v) for v in spec.env_vars)
+        if spec.id == "semantic_scholar" and get_mode("SEMANTIC_SCHOLAR_MODE") == "key":
+            status = "READY" if has_val else "NEEDS_API_KEY"
+        elif spec.id == "crossref":
+            cr_mode = get_mode("CROSSREF_MODE")
+            if cr_mode == "plus":
+                status = "READY" if get_env("CROSSREF_PLUS_API_KEY") else "NEEDS_API_KEY"
+            elif cr_mode == "polite":
+                status = "READY" if get_env("CROSSREF_EMAIL") else "NEEDS_EMAIL"
+            else:
+                status = "READY" if has_val else "NEEDS_EMAIL"
+        elif spec.requires_key:
+            status = "READY" if has_val else "NEEDS_API_KEY"
+        elif spec.recommends_email:
+            status = "READY" if has_val else "NEEDS_EMAIL"
+        else:
+            status = "READY"
+        rows.append(
+            {
+                "id": spec.id,
+                "name": spec.name,
+                "tier": spec.tier,
+                "access_model": spec.access_model,
+                "requires_institutional_email": spec.requires_institutional_email,
+                "paid_branches": list(spec.paid_branches),
+                "status": status,
+                "env_vars": list(spec.env_vars),
+                "signup_url": spec.signup_url,
+            }
+        )
+    return rows
+
+
+def _is_valid_email(value: str) -> bool:
+    cleaned = value.strip()
+    if not cleaned or " " in cleaned or "@" not in cleaned:
+        return False
+    local, _, domain = cleaned.partition("@")
+    if not local or not domain or "." not in domain:
+        return False
+    if domain.startswith(".") or domain.endswith("."):
+        return False
+    return is_valid_env_value(cleaned)
+
+
+def live_test_key(var: str, value: str) -> tuple[PingStatus, str]:
+    """Perform a 3-state live ping ('valid', 'invalid', 'unverified') for a credential."""
+    cleaned = value.strip()
+    if var.endswith("_EMAIL"):
+        if _is_valid_email(cleaned):
+            return "valid", "Valid email format"
+        return "invalid", "Invalid email format or placeholder value"
+    if var == "SCOPUS_INSTTOKEN":
+        if is_valid_env_value(cleaned):
+            return "valid", "Saved (institutional token is verified at Scopus query time)"
+        return "invalid", "Invalid or placeholder SCOPUS_INSTTOKEN value"
+
+    url = ""
+    headers = {"User-Agent": "SitakaResearch/1.0"}
+    if var == "OPENALEX_API_KEY":
+        url = f"https://api.openalex.org/works?per_page=1&api_key={urllib.parse.quote(cleaned)}"
+    elif var == "CROSSREF_PLUS_API_KEY":
+        url = "https://api.crossref.org/v1/works?rows=1"
+        headers["crossref-api-key"] = f"Bearer {cleaned}"
+    elif var == "ZENODO_ACCESS_TOKEN":
+        url = "https://zenodo.org/api/user/records?size=1"
+        headers["Authorization"] = f"Bearer {cleaned}"
+    elif var == "DOAJ_API_KEY":
+        url = f"https://doaj.org/api/search/applications/test?api_key={urllib.parse.quote(cleaned)}"
+    elif var == "OPENAIRE_ACCESS_TOKEN":
+        url = "https://api.openaire.eu/graph/v2/researchProducts?pageSize=1"
+        headers["Authorization"] = f"Bearer {cleaned}"
+    elif var == "OPENAIRE_REFRESH_TOKEN":
+        url = (
+            "https://services.openaire.eu/uoa-user-management/api/users/getAccessToken"
+            f"?refreshToken={urllib.parse.quote(cleaned)}"
+        )
+    elif var == "SEMANTIC_SCHOLAR_API_KEY":
+        url = "https://api.semanticscholar.org/graph/v1/paper/search?query=ai&limit=1"
+        headers["x-api-key"] = cleaned
+    elif var == "NCBI_API_KEY":
+        url = (
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+            f"?db=pubmed&term=ai&retmax=1&retmode=json&api_key={urllib.parse.quote(cleaned)}"
+        )
+    elif var == "CORE_API_KEY":
+        url = "https://api.core.ac.uk/v3/search/works/?q=ai&limit=1"
+        headers["Authorization"] = f"Bearer {cleaned}"
+    elif var == "NASA_ADS_API_KEY":
+        url = "https://api.scixplorer.org/v1/search/query?q=star&rows=1"
+        headers["Authorization"] = f"Bearer {cleaned}"
+    elif var == "SCOPUS_API_KEY":
+        url = "https://api.elsevier.com/content/search/scopus?query=TITLE(ai)&count=1"
+        headers["X-ELS-APIKey"] = cleaned
+        headers["Accept"] = "application/json"
+    elif var == "SPRINGER_API_KEY":
+        url = f"https://api.springernature.com/meta/v2/json?q=ai&p=1&api_key={urllib.parse.quote(cleaned)}"
+    elif var == "IEEE_API_KEY":
+        url = f"https://ieeexploreapi.ieee.org/api/v1/search/articles?querytext=ai&max_records=1&apikey={urllib.parse.quote(cleaned)}"
+    elif var == "SERPAPI_API_KEY":
+        url = f"https://serpapi.com/account.json?api_key={urllib.parse.quote(cleaned)}"
+    elif var == "WOS_API_KEY":
+        url = "https://api.clarivate.com/api/wos?databaseId=WOK&usrQuery=TS=(ai)&count=1&firstRecord=1"
+        headers["X-ApiKey"] = cleaned
+        headers["Accept"] = "application/json"
+    elif var == "OPENCITATIONS_ACCESS_TOKEN":
+        url = "https://api.opencitations.net/meta/v1/metadata/doi:10.1007/s11192-019-03217-6"
+        headers["authorization"] = cleaned
+    else:
+        return "unverified", "No live-check endpoint configured for this variable"
+
+    req = urllib.request.Request(url, headers=headers)
+    req_timeout = 20 if var == "ZENODO_ACCESS_TOKEN" else 10
+    try:
+        with urllib.request.urlopen(req, timeout=req_timeout) as resp:
+            body_bytes = resp.read()
+            if var == "NCBI_API_KEY" and body_bytes:
+                body_text = body_bytes.decode("utf-8", errors="replace")
+                if "api key invalid" in body_text.lower():
+                    return "invalid", "INVALID (NCBI: API key invalid) — please double-check your NCBI_API_KEY"
+            return "valid", f"VALID (HTTP {resp.status})"
+    except urllib.error.HTTPError as exc:
+        if var == "WOS_API_KEY" and exc.code in (401, 403):
+            starter_req = urllib.request.Request(
+                "https://api.clarivate.com/apis/wos-starter/v1/documents?db=WOS&q=TS%3D(ai)&limit=1&page=1",
+                headers=headers,
+            )
+            try:
+                with urllib.request.urlopen(starter_req, timeout=req_timeout) as starter_resp:
+                    return "valid", f"VALID (WoS Starter API HTTP {starter_resp.status})"
+            except urllib.error.HTTPError as starter_exc:
+                if starter_exc.code in (401, 403):
+                    return "invalid", f"INVALID / REJECTED (HTTP {starter_exc.code}) — please double-check your WOS_API_KEY"
+                return "unverified", f"Could not verify Starter API (HTTP {starter_exc.code})"
+            except Exception as starter_err:  # noqa: BLE001
+                safe_err = _sanitize_error_text(str(starter_err), cleaned)
+                return "unverified", f"Could not verify Starter API ({type(starter_err).__name__}: {safe_err})"
+        if exc.code in (401, 403) or (var == "OPENAIRE_REFRESH_TOKEN" and exc.code == 400):
+            return "invalid", f"INVALID / REJECTED (HTTP {exc.code}) — please double-check your API Key"
+        if var == "NCBI_API_KEY" and exc.code == 400:
+            body_text = ""
+            try:
+                if exc.fp:
+                    body_text = exc.read().decode("utf-8", errors="replace")
+            except Exception:  # noqa: BLE001
+                body_text = ""
+            if not body_text:
+                body_text = str(exc.reason or "")
+            if "api key invalid" in body_text.lower():
+                return "invalid", "INVALID (HTTP 400: API key invalid) — please double-check your NCBI_API_KEY"
+            try:
+                err_json = json.loads(body_text) if body_text else {}
+                if "api key invalid" in str(err_json).lower():
+                    return "invalid", "INVALID (HTTP 400: API key invalid) — please double-check your NCBI_API_KEY"
+            except json.JSONDecodeError:
+                pass
+        return "unverified", f"Could not fully verify (HTTP {exc.code})"
+    except Exception as exc:  # noqa: BLE001
+        safe_err = _sanitize_error_text(str(exc), cleaned)
+        return "unverified", f"Could not verify ({type(exc).__name__}: {safe_err})"
+
+
+def live_test_openaire_client_credentials(client_id: str, client_secret: str) -> tuple[PingStatus, str]:
+    """Verify OpenAIRE Registered Service Basic credentials against the Keycloak OIDC endpoint."""
+    raw = f"{client_id.strip()}:{client_secret.strip()}".encode("utf-8")
+    headers = {
+        "User-Agent": "SitakaResearch/1.0",
+        "Authorization": f"Basic {base64.b64encode(raw).decode('ascii')}",
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+    req = urllib.request.Request(
+        "https://aai.openaire.eu/auth/realms/openaire/protocol/openid-connect/token",
+        data=b"grant_type=client_credentials",
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return "valid", f"VALID (HTTP {resp.status})"
+    except urllib.error.HTTPError as exc:
+        if exc.code in (400, 401, 403):
+            return "invalid", f"INVALID / REJECTED (HTTP {exc.code}) — please double-check CLIENT_ID/CLIENT_SECRET"
+        return "unverified", f"Could not fully verify (HTTP {exc.code})"
+    except Exception as exc:  # noqa: BLE001
+        safe_err = _sanitize_error_text(str(exc), client_id, client_secret)
+        return "unverified", f"Could not verify ({type(exc).__name__}: {safe_err})"
+
+
+def safe_merge_mcp_config(
+    config_path: Path,
+    new_servers: dict[str, dict],
+    root_key: str = "mcpServers",
+) -> tuple[Path, Optional[Path]]:
+    """Atomically merge new_servers into root_key in a JSON config, handling 0-byte files and creating backups."""
+    backup_path: Optional[Path] = None
+    data: dict = {}
+
+    if config_path.exists():
+        raw_bytes = config_path.read_bytes()
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}")
+        counter = 1
+        while backup_path.exists():
+            backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}_{counter}")
+            counter += 1
+        backup_path.write_bytes(raw_bytes)
+
+        raw_text = raw_bytes.decode("utf-8-sig").strip()
+        if raw_text:
+            parsed = json.loads(raw_text)
+            if not isinstance(parsed, dict):
+                raise ValueError(f"Expected JSON object in {config_path}")
+            data = parsed
+    else:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+
+    existing_servers = data.get(root_key)
+    if existing_servers is None:
+        existing_servers = {}
+    if not isinstance(existing_servers, dict):
+        raise ValueError(f"'{root_key}' in {config_path} must be a JSON object")
+
+    merged_servers = dict(existing_servers)
+    merged_servers.update(new_servers)
+    data[root_key] = merged_servers
+
+    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{config_path.name}.", suffix=".tmp", dir=str(config_path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, config_path)
+        if os.name != "nt":
+            try:
+                os.chmod(config_path, 0o600)
+            except OSError:
+                pass
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+    return config_path, backup_path
+
+
+def _run_pubmed_cmd(cmd: list[str], *, quiet: bool) -> Any:
+    """Run a setup subprocess, capturing output when quiet=True to avoid polluting stdio MCP transports."""
+    if quiet:
+        return subprocess.run(
+            cmd,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    return subprocess.run(cmd, check=False)
+
+
+def _format_quiet_stderr(res: object) -> str:
+    """Return a concise, secret-redacted suffix from up to the last 3 non-empty stderr lines."""
+    raw_stderr = getattr(res, "stderr", "") or ""
+    if isinstance(raw_stderr, bytes):
+        raw_stderr = raw_stderr.decode("utf-8", errors="replace")
+    lines = [line.strip() for line in str(raw_stderr).splitlines() if line.strip()]
+    if not lines:
+        return ""
+    tail = redact_secrets(" | ".join(lines[-3:]))
+    return f": {tail}" if tail else ""
+
+
+def install_pubmed_mcp(target_dir: Optional[Path] = None, *, quiet: bool = False) -> tuple[Path, Path]:
+    """Clone aeghnnsw/pubmed-mcp and install it into an isolated venv."""
+    install_dir = target_dir or (Path.home() / ".sitaka" / "mcp-servers" / "pubmed-mcp")
+    install_dir.parent.mkdir(parents=True, exist_ok=True)
+
+    if (install_dir / ".git").exists():
+        _run_pubmed_cmd(["git", "-C", str(install_dir), "pull", "--ff-only"], quiet=quiet)
+    else:
+        if install_dir.exists():
+            shutil.rmtree(install_dir)
+        res = _run_pubmed_cmd(["git", "clone", PUBMED_MCP_REPO, str(install_dir)], quiet=quiet)
+        if res.returncode != 0:
+            detail = _format_quiet_stderr(res) if quiet else ""
+            raise RuntimeError(f"git clone pubmed-mcp failed (exit {res.returncode}){detail}")
+
+    venv_dir = install_dir / ".venv"
+    venv_python = (
+        venv_dir / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else venv_dir / "bin" / "python"
+    )
+    if not venv_python.exists():
+        res = _run_pubmed_cmd([sys.executable, "-m", "venv", str(venv_dir)], quiet=quiet)
+        if res.returncode != 0:
+            detail = _format_quiet_stderr(res) if quiet else ""
+            raise RuntimeError(f"Failed to create pubmed-mcp venv (exit {res.returncode}){detail}")
+
+    req_file = install_dir / "requirements.txt"
+    pyproject_file = install_dir / "pyproject.toml"
+    if req_file.exists():
+        pip_res = _run_pubmed_cmd([str(venv_python), "-m", "pip", "install", "-r", str(req_file)], quiet=quiet)
+        if pip_res.returncode == 0:
+            pip_res = _run_pubmed_cmd([str(venv_python), "-m", "pip", "install", "mcp[cli]>=1.4.0,<2"], quiet=quiet)
+    elif pyproject_file.exists():
+        pip_res = _run_pubmed_cmd([str(venv_python), "-m", "pip", "install", "-e", str(install_dir)], quiet=quiet)
+    else:
+        pip_res = _run_pubmed_cmd([str(venv_python), "-m", "pip", "install", "mcp[cli]>=1.4.0,<2", "httpx"], quiet=quiet)
+    if pip_res.returncode != 0:
+        detail = _format_quiet_stderr(pip_res) if quiet else ""
+        raise RuntimeError(f"pip install pubmed-mcp dependencies failed (exit {pip_res.returncode}){detail}")
+
+    server_py = install_dir / "server.py"
+    if not server_py.exists():
+        candidates = [
+            p for p in install_dir.rglob("server.py")
+            if ".venv" not in p.parts and "site-packages" not in p.parts
+        ]
+        if candidates:
+            server_py = candidates[0]
+    if not server_py.is_file():
+        raise FileNotFoundError(f"server.py not found in {install_dir}")
+
+    return venv_python.resolve(), server_py.resolve()
+
+
+def _resolve_sitaka_python(repo_root: Optional[Path] = None) -> str:
+    """Prefer the repository .venv Python for sitaka-mcp when available, else sys.executable."""
+    root = repo_root or REPO_ROOT
+    venv_python = (
+        root / ".venv" / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else root / ".venv" / "bin" / "python"
+    )
+    if venv_python.is_file():
+        return str(venv_python.resolve())
+    return sys.executable
+
+
+def _load_mcp_template_entry(mcp_id: str, mcp_dir: Optional[Path] = None) -> Optional[dict]:
+    """Load canonical server entry from mcp/<template>.json, returning None if unavailable."""
+    filename = MCP_TEMPLATE_FILES.get(mcp_id)
+    if not filename:
+        return None
+    template_path = (mcp_dir or (REPO_ROOT / "mcp")) / filename
+    if not template_path.is_file():
+        return None
+    try:
+        data = json.loads(template_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        return None
+    entry = servers.get(mcp_id)
+    if not isinstance(entry, dict):
+        return None
+    return json.loads(json.dumps(entry))
+
+
+def _substitute_placeholders(value: object, replacements: dict[str, str]) -> object:
+    if isinstance(value, str):
+        rendered = value
+        for token, repl in replacements.items():
+            rendered = rendered.replace(token, repl)
+        return rendered
+    if isinstance(value, list):
+        return [_substitute_placeholders(item, replacements) for item in value]
+    if isinstance(value, dict):
+        return {k: _substitute_placeholders(v, replacements) for k, v in value.items()}
+    return value
+
+
+def _redact_preview_value(value: object, secrets: list[str]) -> object:
+    if isinstance(value, str):
+        redacted = value
+        for secret in secrets:
+            cleaned = secret.strip()
+            if cleaned and cleaned in redacted:
+                redacted = redacted.replace(cleaned, mask_secret(cleaned))
+        return redacted
+    if isinstance(value, list):
+        return [_redact_preview_value(item, secrets) for item in value]
+    if isinstance(value, dict):
+        return {k: _redact_preview_value(v, secrets) for k, v in value.items()}
+    return value
+
+
+def _build_mcp_payloads(
+    selected_mcps: list[str],
+    env_map: dict[str, str],
+    pubmed_paths: Optional[tuple[Path, Path]],
+    arxiv_storage: Path,
+    *,
+    mcp_dir: Optional[Path] = None,
+    repo_root: Optional[Path] = None,
+) -> dict[str, dict]:
+    """Build host-agnostic MCP server specs rendered from mcp/*.json templates with safe fallbacks."""
+    servers: dict[str, dict] = {}
+    for mid in selected_mcps:
+        tpl = _load_mcp_template_entry(mid, mcp_dir=mcp_dir)
+
+        if mid == "pubmed-mcp" and pubmed_paths is not None:
+            py_path, srv_path = pubmed_paths
+            entry = tpl or {
+                "command": "${SITAKA_PUBMED_MCP_PYTHON}",
+                "args": ["${SITAKA_PUBMED_MCP_SERVER}"],
+                "env": {
+                    "NCBI_API_KEY": "${NCBI_API_KEY}",
+                    "NCBI_EMAIL": "${NCBI_EMAIL}",
+                },
+            }
+            rendered = _substitute_placeholders(
+                entry,
+                {
+                    "${SITAKA_PUBMED_MCP_PYTHON}": str(py_path),
+                    "${SITAKA_PUBMED_MCP_SERVER}": str(srv_path),
+                },
+            )
+            assert isinstance(rendered, dict)
+            env_dict = {}
+            for k in ("NCBI_API_KEY", "NCBI_EMAIL"):
+                if env_map.get(k):
+                    env_dict[k] = env_map[k]
+            if env_dict:
+                rendered["env"] = env_dict
+            else:
+                rendered.pop("env", None)
+            servers["pubmed-mcp"] = rendered
+        elif mid == "arxiv-mcp-server":
+            entry = tpl or {
+                "command": "uvx",
+                "args": ["arxiv-mcp-server", "--storage-path", "${SITAKA_ARXIV_STORAGE_PATH}"],
+            }
+            rendered = _substitute_placeholders(entry, {"${SITAKA_ARXIV_STORAGE_PATH}": str(arxiv_storage)})
+            assert isinstance(rendered, dict)
+            servers["arxiv-mcp-server"] = rendered
+        elif mid == "paper-search-mcp":
+            entry = tpl or {
+                "command": "uvx",
+                "args": ["--with", "mcp<2", "paper-search-mcp"],
+                "env": {
+                    "SEMANTIC_SCHOLAR_API_KEY": "${SEMANTIC_SCHOLAR_API_KEY}",
+                    "CORE_API_KEY": "${CORE_API_KEY}",
+                    "IEEE_API_KEY": "${IEEE_API_KEY}",
+                },
+            }
+            env_dict = {}
+            for k in ("SEMANTIC_SCHOLAR_API_KEY", "CORE_API_KEY", "IEEE_API_KEY"):
+                if env_map.get(k):
+                    env_dict[k] = env_map[k]
+            if env_dict:
+                entry["env"] = env_dict
+            else:
+                entry.pop("env", None)
+            servers["paper-search-mcp"] = entry
+        elif mid == "serpapi-mcp":
+            key = env_map.get("SERPAPI_API_KEY", "").strip()
+            url_key = key if is_valid_env_value(key) else "${SERPAPI_API_KEY}"
+            entry = tpl or {"serverUrl": "https://mcp.serpapi.com/${SERPAPI_API_KEY}/mcp"}
+            rendered = _substitute_placeholders(entry, {"${SERPAPI_API_KEY}": url_key})
+            assert isinstance(rendered, dict)
+            servers["serpapi-mcp"] = rendered
+        elif mid == "openalex-mcp":
+            servers["openalex-mcp"] = tpl or {"serverUrl": "https://mcp.openalex.org/mcp"}
+        elif mid == "hal-mcp":
+            servers["hal-mcp"] = tpl or {"serverUrl": "https://api.archives-ouvertes.fr/mcp"}
+        elif mid == "scix-mcp":
+            ads_key = env_map.get("NASA_ADS_API_KEY", "").strip()
+            scix_token = ads_key if is_valid_env_value(ads_key) else "${NASA_ADS_API_KEY}"
+            entry = tpl or {
+                "command": "npx",
+                "args": ["-y", "scix-mcp"],
+                "env": {"SCIX_API_TOKEN": "${NASA_ADS_API_KEY}"},
+            }
+            rendered = _substitute_placeholders(entry, {"${NASA_ADS_API_KEY}": scix_token})
+            assert isinstance(rendered, dict)
+            servers["scix-mcp"] = rendered
+        elif mid == "sitaka-mcp":
+            entry = tpl or {}
+            entry["command"] = _resolve_sitaka_python(repo_root=repo_root)
+            entry["args"] = ["-m", "sitaka_research.cli", "mcp"]
+            servers["sitaka-mcp"] = entry
+        elif mid == "shamela-mcp":
+            servers["shamela-mcp"] = tpl or {"serverUrl": "https://mcp.shamela.ws"}
+    return servers
+
+
+def _parse_mcp_selection(
+    raw_tokens: list[str],
+    on_unknown: Optional[Callable[[str], None]] = None,
+) -> list[str]:
+    """Resolve MCP server names, numbers (1-10), or 'all' into canonical MCP IDs."""
+    mcp_map = {
+        "1": "pubmed-mcp",
+        "2": "arxiv-mcp-server",
+        "3": "paper-search-mcp",
+        "4": "serpapi-mcp",
+        "5": "openalex-mcp",
+        "6": "hal-mcp",
+        "7": "scix-mcp",
+        "8": "sitaka-mcp",
+        "9": "shamela-mcp",
+    }
+    mcp_aliases = {"shamela": "shamela-mcp"}
+    valid_ids = set(mcp_map.values())
+    selected: list[str] = []
+    for item in raw_tokens:
+        for tok in item.replace(",", " ").split():
+            cleaned = tok.strip().lower()
+            if not cleaned or cleaned == "0":
+                continue
+            if cleaned in ("10", "all"):
+                for mid in mcp_map.values():
+                    if mid not in selected:
+                        selected.append(mid)
+            elif cleaned in mcp_map:
+                mid = mcp_map[cleaned]
+                if mid not in selected:
+                    selected.append(mid)
+            elif cleaned in mcp_aliases:
+                mid = mcp_aliases[cleaned]
+                if mid not in selected:
+                    selected.append(mid)
+            elif cleaned in valid_ids:
+                if cleaned not in selected:
+                    selected.append(cleaned)
+            elif on_unknown is not None:
+                on_unknown(tok)
+    return selected
+
+
+def _parse_platforms(raw_platforms: Optional[list[str]]) -> list[str]:
+    if not raw_platforms:
+        return []
+    aliases = {
+        "claude-code": "claude",
+        "gemini-cli": "gemini",
+        "github-copilot": "copilot",
+    }
+    parsed: list[str] = []
+    for item in raw_platforms:
+        for tok in item.replace(",", " ").split():
+            cleaned = aliases.get(tok.strip().lower(), tok.strip().lower())
+            if cleaned in VALID_HOSTS and cleaned not in parsed:
+                parsed.append(cleaned)
+    return parsed
+
+
+def _extract_mcp_env_map(lines: list[str]) -> dict[str, str]:
+    return {
+        k: (val if is_valid_env_value(val := get_line_env_value(lines, k)) else "")
+        for k in (
+            "NCBI_API_KEY",
+            "NCBI_EMAIL",
+            "SEMANTIC_SCHOLAR_API_KEY",
+            "CORE_API_KEY",
+            "IEEE_API_KEY",
+            "SERPAPI_API_KEY",
+            "NASA_ADS_API_KEY",
+        )
+    }
+
+
+def _host_specific_servers(host: str, servers: dict[str, dict], serpapi_key: str) -> tuple[dict[str, dict], str]:
+    """Adapt host-agnostic payloads to a specific JSON host schema and root key."""
+    if host == "antigravity":
+        return servers, "mcpServers"
+    if host == "claude":
+        out: dict[str, dict] = {}
+        for name, cfg in servers.items():
+            if name == "serpapi-mcp":
+                out[name] = {
+                    "type": "http",
+                    "url": "https://mcp.serpapi.com/mcp",
+                    "headers": {"Authorization": f"Bearer {serpapi_key or '${SERPAPI_API_KEY}'}"},
+                }
+            elif "serverUrl" in cfg:
+                out[name] = {"type": "http", "url": cfg["serverUrl"]}
+            else:
+                out[name] = cfg
+        return out, "mcpServers"
+    if host == "cursor":
+        out = {}
+        for name, cfg in servers.items():
+            if name == "serpapi-mcp":
+                out[name] = {
+                    "url": "https://mcp.serpapi.com/mcp",
+                    "headers": {"Authorization": f"Bearer {serpapi_key or '${SERPAPI_API_KEY}'}"},
+                }
+            elif "serverUrl" in cfg:
+                out[name] = {"url": cfg["serverUrl"]}
+            else:
+                out[name] = cfg
+        return out, "mcpServers"
+    if host == "windsurf":
+        out = {}
+        for name, cfg in servers.items():
+            if name == "serpapi-mcp":
+                out[name] = {
+                    "serverUrl": "https://mcp.serpapi.com/mcp",
+                    "headers": {"Authorization": f"Bearer {serpapi_key or '${SERPAPI_API_KEY}'}"},
+                }
+            elif "serverUrl" in cfg:
+                out[name] = {"serverUrl": cfg["serverUrl"]}
+            else:
+                out[name] = cfg
+        return out, "mcpServers"
+    if host == "gemini":
+        out = {}
+        for name, cfg in servers.items():
+            if name == "serpapi-mcp":
+                out[name] = {
+                    "httpUrl": "https://mcp.serpapi.com/mcp",
+                    "headers": {"Authorization": f"Bearer {serpapi_key or '${SERPAPI_API_KEY}'}"},
+                }
+            elif "serverUrl" in cfg:
+                out[name] = {"httpUrl": cfg["serverUrl"]}
+            else:
+                out[name] = cfg
+        return out, "mcpServers"
+    if host == "opencode":
+        out = {}
+        for name, cfg in servers.items():
+            if name == "serpapi-mcp":
+                out[name] = {
+                    "type": "remote",
+                    "url": "https://mcp.serpapi.com/mcp",
+                    "headers": {"Authorization": f"Bearer {serpapi_key or '{env:SERPAPI_API_KEY}'}"},
+                    "enabled": True,
+                }
+            elif "serverUrl" in cfg:
+                out[name] = {"type": "remote", "url": cfg["serverUrl"], "enabled": True}
+            else:
+                entry: dict[str, Any] = {
+                    "type": "local",
+                    "command": [cfg["command"], *(cfg.get("args") or [])],
+                    "enabled": True,
+                }
+                if cfg.get("env"):
+                    entry["environment"] = dict(cfg["env"])
+                out[name] = entry
+        return out, "mcp"
+    if host == "copilot":
+        out = {}
+        for name, cfg in servers.items():
+            if name == "serpapi-mcp":
+                out[name] = {
+                    "type": "http",
+                    "url": "https://mcp.serpapi.com/mcp",
+                    "headers": {"Authorization": f"Bearer {serpapi_key or '${SERPAPI_API_KEY}'}"},
+                }
+            elif "serverUrl" in cfg:
+                out[name] = {"type": "http", "url": cfg["serverUrl"]}
+            else:
+                entry = {
+                    "type": "stdio",
+                    "command": cfg["command"],
+                    "args": list(cfg.get("args") or []),
+                }
+                if cfg.get("env"):
+                    entry["env"] = dict(cfg["env"])
+                out[name] = entry
+        return out, "mcpServers"
+    return servers, "mcpServers"
+
+
+def _json_host_path(host: str) -> Optional[Path]:
+    home = Path.home()
+    mapping = {
+        "antigravity": home / ".gemini" / "config" / "mcp_config.json",
+        "claude": home / ".claude.json",
+        "cursor": home / ".cursor" / "mcp.json",
+        "windsurf": home / ".codeium" / "windsurf" / "mcp_config.json",
+        "gemini": home / ".gemini" / "settings.json",
+        "opencode": home / ".config" / "opencode" / "opencode.json",
+        "copilot": home / ".copilot" / "mcp-config.json",
+    }
+    return mapping.get(host)
+
+
+def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
+    """Return full masked setup wizard state (never exposes raw secret values)."""
+    target_env = env_path or default_env_path()
+    lines = target_env.read_text(encoding="utf-8").splitlines() if target_env.is_file() else []
+    if target_env.is_file():
+        load_env(target_env, override=True)
+
+    rows = list_provider_statuses()
+    groups = summarize_provider_categories()
+    ready_count = sum(1 for r in rows if r["status"] == "READY")
+
+    shared_emails = {var: get_line_env_value(lines, var) for var in SHARED_EMAIL_VARS}
+    valid_email = next((v for v in shared_emails.values() if _is_valid_email(v)), "")
+
+    masked_vars: dict[str, dict[str, Any]] = {}
+    for var in sorted(ALLOWED_ENV_KEYS):
+        raw = get_line_env_value(lines, var)
+        is_set = _is_valid_email(raw) if var.endswith("_EMAIL") else is_valid_env_value(raw)
+        if var in BRANCH_MODE_OPTIONS or var in ("NASA_ADS_BASE_URL", "SUPP_AI_DATA_DIR", "WOS_DATABASE_ID") or var.endswith("_EMAIL"):
+            display = raw if is_set else ""
+        else:
+            display = mask_secret(raw) if is_set else ""
+        masked_vars[var] = {
+            "configured": is_set,
+            "display": display,
+            "signup_url": KEY_SIGNUP_URLS.get(var, ""),
+            "hint": LOGIN_HINTS.get(var, ""),
+        }
+
+    oa_id = masked_vars["OPENAIRE_CLIENT_ID"]["configured"]
+    oa_sec = masked_vars["OPENAIRE_CLIENT_SECRET"]["configured"]
+    oa_ref = masked_vars["OPENAIRE_REFRESH_TOKEN"]["configured"]
+    oa_acc = masked_vars["OPENAIRE_ACCESS_TOKEN"]["configured"]
+    if oa_id and oa_sec:
+        openaire_mode = "registered_basic"
+    elif oa_ref:
+        openaire_mode = "refresh_token"
+    elif oa_acc:
+        openaire_mode = "access_token"
+    else:
+        openaire_mode = "free"
+
+    modes = {k: get_mode(k) for k in BRANCH_MODE_OPTIONS}
+    modes["NASA_ADS_BASE_URL"] = get_line_env_value(lines, "NASA_ADS_BASE_URL") or "https://api.scixplorer.org/v1/search/query"
+    modes["WOS_DATABASE_ID"] = get_line_env_value(lines, "WOS_DATABASE_ID") or (
+        "WOK" if get_mode("WOS_API_MODE") == "expanded" else "WOS"
+    )
+    modes["OPENAIRE_MODE"] = openaire_mode
+
+    prereqs = {
+        "uv": shutil.which("uv") is not None,
+        "uvx": shutil.which("uvx") is not None,
+        "git": shutil.which("git") is not None,
+        "npx": shutil.which("npx") is not None,
+    }
+
+    return {
+        "env_path": str(target_env),
+        "env_exists": target_env.is_file(),
+        "ready_count": ready_count,
+        "total_providers": len(rows),
+        "breakdown": {
+            "free_no_key": len(groups["free_no_key"]),
+            "free_personal_key": len(groups["free_personal_key"]),
+            "freemium_key": len(groups["freemium_key"]),
+            "institutional_email_key": len(groups["institutional_email_key"]),
+            "paid_only": len(groups["paid_only"]),
+            "with_paid_branches": len(groups["with_paid_branches"]),
+        },
+        "providers": rows,
+        "shared_email": valid_email,
+        "shared_email_vars": list(SHARED_EMAIL_VARS),
+        "modes": modes,
+        "vars": masked_vars,
+        "packages": {
+            "free_key": list(PACKAGE_FREE_KEY_PROVIDERS),
+            "freemium": list(PACKAGE_FREEMIUM_PROVIDERS),
+            "institutional": list(PACKAGE_INSTITUTIONAL_PROVIDERS),
+            "paid": list(PACKAGE_PAID_PROVIDERS),
+            "optional_upgrades": [{"var": v, "provider_id": pid} for v, pid in OPTIONAL_UPGRADE_VARS],
+        },
+        "mcp_prereqs": prereqs,
+        "mcp_catalog": [
+            {"id": mid, "template": fname, "description": MCP_DESCRIPTIONS.get(mid, "")}
+            for mid, fname in MCP_TEMPLATE_FILES.items()
+        ],
+        "host_catalog": [
+            {"id": hid, "target": target}
+            for hid, target in HOST_CONFIG_TARGETS.items()
+        ],
+    }
+
+
+def save_shared_email(email: str, env_path: Optional[Path] = None) -> dict[str, Any]:
+    """Validate and apply one email to CROSSREF_EMAIL, UNPAYWALL_EMAIL, and NCBI_EMAIL."""
+    cleaned = email.strip()
+    if not _is_valid_email(cleaned):
+        return {"ok": False, "error": "Invalid email address or placeholder value."}
+    target_env = env_path or default_env_path()
+    lines = sync_env_template(target_env)
+    for var in SHARED_EMAIL_VARS:
+        lines = set_env_var(lines, var, cleaned)
+    save_env_lines(target_env, lines)
+    load_env(target_env, override=True)
+    return {
+        "ok": True,
+        "message": f"Applied '{cleaned}' to {', '.join(SHARED_EMAIL_VARS)}.",
+        "state": get_wizard_state(target_env),
+    }
+
+
+def save_env_updates(updates: dict[str, str], env_path: Optional[Path] = None) -> dict[str, Any]:
+    """Validate and atomically persist one or more allowed .env variables."""
+    if not updates:
+        return {"ok": False, "error": "No updates provided."}
+    unknown = [k for k in updates if k not in ALLOWED_ENV_KEYS]
+    if unknown:
+        return {"ok": False, "error": f"Unsupported environment variable(s): {', '.join(sorted(unknown))}."}
+
+    normalized_updates: dict[str, str] = {}
+    for k, raw_val in updates.items():
+        val = str(raw_val).strip()
+        if k in BRANCH_MODE_OPTIONS:
+            allowed_vals, _ = BRANCH_MODE_OPTIONS[k]
+            if val.lower() not in allowed_vals:
+                return {"ok": False, "error": f"Invalid value {val!r} for {k}. Allowed: {list(allowed_vals)}."}
+            val = val.lower()
+        elif k == "NASA_ADS_BASE_URL":
+            if val:
+                try:
+                    resolve_nasa_ads_base_url(val)
+                except ValueError as exc:
+                    return {"ok": False, "error": str(exc)}
+        elif k == "WOS_DATABASE_ID":
+            try:
+                val = validate_wos_database_id(val)
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+        elif k.endswith("_EMAIL") and val and not _is_valid_email(val):
+            return {"ok": False, "error": f"Invalid email format for {k}."}
+        elif val and k != "SUPP_AI_DATA_DIR" and not is_valid_env_value(val):
+            return {"ok": False, "error": f"Value for {k} looks like a placeholder."}
+        normalized_updates[k] = val
+
+    target_env = env_path or default_env_path()
+    lines = sync_env_template(target_env)
+    saved_keys: list[str] = []
+    for k, val in normalized_updates.items():
+        lines = set_env_var(lines, k, val)
+        saved_keys.append(k)
+    save_env_lines(target_env, lines)
+    load_env(target_env, override=True)
+    return {
+        "ok": True,
+        "saved_keys": saved_keys,
+        "message": f"Saved {len(saved_keys)} setting(s): {', '.join(saved_keys)}.",
+        "state": get_wizard_state(target_env),
+    }
+
+
+def preview_or_apply_stage4_mcp(
+    selected_mcps: list[str],
+    hosts: list[str],
+    *,
+    dry_run: bool,
+    env_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Structured Stage 4 preview (dry-run) or atomic apply for MCP App tools."""
+    canonical_mcps = _parse_mcp_selection(selected_mcps)
+    canonical_hosts = _parse_platforms(hosts)
+    if not canonical_mcps:
+        return {"ok": False, "error": "Select at least one MCP server."}
+    if not canonical_hosts:
+        return {"ok": False, "error": "Select at least one target AI host."}
+
+    target_env = env_path or default_env_path()
+    lines = target_env.read_text(encoding="utf-8").splitlines() if target_env.is_file() else []
+    env_map = _extract_mcp_env_map(lines)
+    serpapi_key = env_map.get("SERPAPI_API_KEY", "") if is_valid_env_value(env_map.get("SERPAPI_API_KEY")) else ""
+    warnings: list[str] = []
+
+    pubmed_paths: Optional[tuple[Path, Path]] = None
+    if "pubmed-mcp" in canonical_mcps:
+        install_dir = Path.home() / ".sitaka" / "mcp-servers" / "pubmed-mcp"
+        venv_py = (
+            install_dir / ".venv" / "Scripts" / "python.exe"
+            if os.name == "nt"
+            else install_dir / ".venv" / "bin" / "python"
+        )
+        if dry_run:
+            pubmed_paths = (venv_py, install_dir / "server.py")
+        elif shutil.which("git") is None:
+            warnings.append("Skipped pubmed-mcp because 'git' is not installed.")
+            canonical_mcps = [m for m in canonical_mcps if m != "pubmed-mcp"]
+        else:
+            try:
+                pubmed_paths = install_pubmed_mcp(quiet=True)
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"Failed to install pubmed-mcp: {redact_secrets(str(exc))}")
+                canonical_mcps = [m for m in canonical_mcps if m != "pubmed-mcp"]
+
+    arxiv_storage = (Path.home() / ".sitaka" / "arxiv_papers").resolve()
+    if "arxiv-mcp-server" in canonical_mcps and not dry_run:
+        arxiv_storage.mkdir(parents=True, exist_ok=True)
+
+    servers = _build_mcp_payloads(canonical_mcps, env_map, pubmed_paths, arxiv_storage)
+    if not servers:
+        return {"ok": False, "error": "No MCP servers ready to configure.", "warnings": warnings}
+
+    secret_values = [v for k, v in env_map.items() if not k.endswith("_EMAIL") and is_valid_env_value(v)]
+    redacted_preview = _redact_preview_value(servers, secret_values)
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "mcps": list(servers.keys()),
+            "hosts": [{"host": h, "target": HOST_CONFIG_TARGETS.get(h, h)} for h in canonical_hosts],
+            "preview": {"mcpServers": redacted_preview},
+            "warnings": warnings,
+        }
+
+    results: list[dict[str, Any]] = []
+    for host in canonical_hosts:
+        cfg_path = _json_host_path(host)
+        if cfg_path is not None:
+            try:
+                host_servers, root_key = _host_specific_servers(host, servers, serpapi_key)
+                out_path, bak_path = safe_merge_mcp_config(cfg_path, host_servers, root_key=root_key)
+                results.append(
+                    {
+                        "host": host,
+                        "status": "merged",
+                        "path": str(out_path),
+                        "backup_path": str(bak_path) if bak_path else None,
+                        "message": f"Merged {len(host_servers)} server(s) into {out_path}",
+                    }
+                )
+            except (json.JSONDecodeError, ValueError, OSError) as exc:
+                results.append({"host": host, "status": "error", "message": str(exc)})
+        else:
+            results.append(
+                {
+                    "host": host,
+                    "status": "manual_cli",
+                    "target": HOST_CONFIG_TARGETS.get(host, host),
+                    "message": f"Run 'sitaka-research setup --stage 4 --mcp {' '.join(servers.keys())} --platforms {host}' in a terminal for {host} CLI/TOML/YAML registration.",
+                }
+            )
+
+    return {
+        "ok": all(r["status"] != "error" for r in results),
+        "dry_run": False,
+        "mcps": list(servers.keys()),
+        "results": results,
+        "warnings": warnings,
+    }

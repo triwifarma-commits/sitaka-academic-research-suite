@@ -3,14 +3,5 @@
     "serpapi-mcp": {
       "serverUrl": "https://mcp.serpapi.com/${SERPAPI_API_KEY}/mcp"
     }
-  },
-  "_alternative_header_auth": {
-    "serpapi-mcp": {
-      "type": "http",
-      "url": "https://mcp.serpapi.com/mcp",
-      "headers": {
-        "Authorization": "Bearer ${SERPAPI_API_KEY}"
-      }
-    }
   }
 }

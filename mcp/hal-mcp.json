@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "hal-mcp": {
+      "serverUrl": "https://api.archives-ouvertes.fr/mcp"
+    }
+  }
+}

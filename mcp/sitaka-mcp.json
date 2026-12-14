@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "sitaka-mcp": {
+      "command": "sitaka-research",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

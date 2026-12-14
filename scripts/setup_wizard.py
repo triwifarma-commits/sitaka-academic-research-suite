@@ -6,322 +6,139 @@ Features:
 - Progressive .env sync & save after every stage (Ctrl+C safe)
 - 3-state live API key validation ('valid' / 'invalid' / 'unverified')
 - Reconfigure mode (--reconfigure) with secret masking
-- Automated MCP server installation & safe atomic merge (Antigravity, Hermes, Claude Code, Codex)
+- Automated MCP server installation & safe atomic merge (Antigravity, Hermes, Claude Code, Codex, Cursor, Windsurf, Gemini CLI, OpenCode, GitHub Copilot)
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
+import urllib.request  # noqa: F401 - re-exported for backwards-compatible test monkeypatching
 import webbrowser
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from sitaka_research import setup_core  # noqa: E402
 from sitaka_research.config import (  # noqa: E402
     PROVIDER_SPECS,
     PROVIDER_SPECS_BY_ID,
     get_env,
+    get_mode,
     is_valid_env_value,
     load_env,
     parse_dotenv_line,
 )
-
-PingStatus = Literal["valid", "invalid", "unverified"]
-
-SHARED_EMAIL_VARS: tuple[str, ...] = (
-    "OPENALEX_EMAIL",
-    "CROSSREF_EMAIL",
-    "UNPAYWALL_EMAIL",
-    "NCBI_EMAIL",
+from sitaka_research.setup_core import (  # noqa: E402
+    ACCESS_MODEL_LABELS,
+    HOST_CONFIG_TARGETS,
+    KEY_SIGNUP_URLS,
+    LOGIN_HINTS,
+    MCP_TEMPLATE_FILES,
+    OPTIONAL_UPGRADE_VARS,
+    PACKAGE_FREE_KEY_PROVIDERS,
+    PACKAGE_FREEMIUM_PROVIDERS,
+    PACKAGE_INSTITUTIONAL_PROVIDERS,
+    PACKAGE_PAID_PROVIDERS,
+    PUBMED_MCP_REPO,
+    SHARED_EMAIL_VARS,
+    PingStatus,
+    _build_mcp_payloads,
+    _format_access_label,
+    _is_valid_email,
+    _load_mcp_template_entry,
+    _redact_preview_value,
+    _resolve_sitaka_python,
+    _sanitize_error_text,
+    _substitute_placeholders,
+    format_env_value,
+    get_line_env_value,
+    install_pubmed_mcp,
+    list_provider_statuses,
+    live_test_key,
+    live_test_openaire_client_credentials,
+    mask_secret,
+    safe_merge_mcp_config,
+    save_env_lines,
+    set_env_var,
+    summarize_provider_categories,
+    sync_env_template,
 )
 
-PACKAGE_FREE_KEY_PROVIDERS: tuple[str, ...] = ("core", "nasa_ads", "scopus")
-PACKAGE_FREEMIUM_PROVIDERS: tuple[str, ...] = (
-    "springer_nature",
-    "google_scholar",
-)
-PACKAGE_INSTITUTIONAL_PROVIDERS: tuple[str, ...] = (
-    "ieee_xplore",
-    "semantic_scholar",
-)
-PACKAGE_PAID_PROVIDERS: tuple[str, ...] = ("web_of_science",)
-PACKAGE_COMMERCIAL_PROVIDERS: tuple[str, ...] = (
-    PACKAGE_FREEMIUM_PROVIDERS + ("ieee_xplore",) + PACKAGE_PAID_PROVIDERS
-)
-OPTIONAL_UPGRADE_VARS: tuple[tuple[str, str], ...] = (
-    ("OPENALEX_API_KEY", "openalex"),
-    ("NCBI_API_KEY", "pubmed"),
-    ("ZENODO_ACCESS_TOKEN", "zenodo"),
-    ("CROSSREF_PLUS_API_KEY", "crossref"),
-)
-
-KEY_SIGNUP_URLS: dict[str, str] = {
-    "OPENALEX_API_KEY": "https://openalex.org/settings/api-key",
-    "CROSSREF_PLUS_API_KEY": "https://manage.crossref.org/keys",
-    "NCBI_API_KEY": "https://account.ncbi.nlm.nih.gov/settings/",
-}
-
-LOGIN_HINTS: dict[str, str] = {
-    "OPENALEX_API_KEY": "Login di openalex.org -> Settings -> API Key (opsional, naikkan budget 10x).",
-    "OPENALEX_EMAIL": "Cukup ketik email aktif Anda (tidak perlu daftar akun).",
-    "CROSSREF_EMAIL": "Cukup ketik email aktif Anda untuk Polite Pool gratis.",
-    "CROSSREF_PLUS_API_KEY": "Khusus pelanggan berbayar Metadata Plus (manage.crossref.org/keys). Tekan Enter jika gratis.",
-    "UNPAYWALL_EMAIL": "Wajib ketik email aktif Anda (gratis, tanpa daftar akun).",
-    "NCBI_EMAIL": "Email untuk kepatuhan NCBI E-utilities & pubmed-mcp.",
-    "ZENODO_ACCESS_TOKEN": "Login Zenodo -> New Token (opsional, naikkan limit 25 -> 100/page).",
-    "SEMANTIC_SCHOLAR_API_KEY": "Public pool gratis tanpa key; daftar API key dedicated BUTUH EMAIL INSTITUSI (email pribadi ditolak).",
-    "NCBI_API_KEY": "Login ncbi.nlm.nih.gov/account -> klik email/username di kanan atas -> Account Settings (atau langsung account.ncbi.nlm.nih.gov/settings/) -> API Key Management (1 key aktif per akun; opsional, 3 -> 10 req/s).",
-    "CORE_API_KEY": "Freemium (ada tier gratis & berbayar): daftar gratis di core.ac.uk/services/api (1.000 token/hari + full-text).",
-    "NASA_ADS_API_KEY": "Login SciX / NASA ADS (scixplorer.org / ui.adsabs.harvard.edu, BUKAN api.nasa.gov) -> Settings -> API Token (5.000/hari gratis).",
-    "SCOPUS_API_KEY": "Free Dev Key: login dev.elsevier.com -> My API Key -> Create (view STANDARD gratis; full-text butuh institusi).",
-    "SPRINGER_API_KEY": "Freemium: daftar Free Tier di dev.springernature.com (hanya Metadata API v2; mode openaccess/TDM butuh lisensi khusus).",
-    "IEEE_API_KEY": "BUTUH EMAIL INSTITUSI/PERUSAHAAN: register di developer.ieee.org -> My Apps -> API Key (full-text berbayar).",
-    "SERPAPI_API_KEY": "Freemium: daftar di serpapi.com (100 pencarian gratis/bulan; berbayar di atas kuota) -> Dashboard -> API Key.",
-    "WOS_API_KEY": "BERBAYAR / LISENSI INSTITUSI CLARIVATE: daftar aplikasi di developer.clarivate.com/apis/wos -> tunggu approval kontrak.",
-}
-
-PUBMED_MCP_REPO = "https://github.com/aeghnnsw/pubmed-mcp.git"
-
-
-def mask_secret(value: str) -> str:
-    """Mask an existing secret value as abcd...wxyz."""
-    cleaned = value.strip()
-    if len(cleaned) > 8:
-        return f"{cleaned[:4]}...{cleaned[-4:]}"
-    if not cleaned:
-        return ""
-    return "****"
-
-
-def format_env_value(value: str) -> str:
-    """Quote .env value safely when it contains whitespace, #, or quotes."""
-    if not value:
-        return ""
-    needs_quotes = any(ch in value for ch in (" ", "\t", "#", '"', "'"))
-    if needs_quotes:
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
-    return value
-
-
-def get_line_env_value(lines: list[str], key: str) -> str:
-    """Return the parsed value for key from .env lines, or empty string."""
-    for line in lines:
-        parsed = parse_dotenv_line(line)
-        if parsed and parsed[0] == key:
-            return parsed[1]
-    return ""
-
-
-def set_env_var(lines: list[str], key: str, value: str) -> list[str]:
-    """Update or append key=value in .env lines, quoting values with spaces/#."""
-    formatted = f"{key}={format_env_value(value)}"
-    updated = False
-    new_lines: list[str] = []
-    for line in lines:
-        parsed = parse_dotenv_line(line)
-        if parsed and parsed[0] == key:
-            new_lines.append(formatted)
-            updated = True
-        else:
-            new_lines.append(line)
-    if not updated:
-        new_lines.append(formatted)
-    return new_lines
-
-
-def save_env_lines(env_path: Path, lines: list[str]) -> None:
-    """Persist .env lines cleanly to disk."""
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    content = "\n".join(lines).rstrip("\n") + "\n"
-    env_path.write_text(content, encoding="utf-8")
-
-
-def sync_env_template(env_path: Path, example_path: Optional[Path] = None) -> list[str]:
-    """Ensure .env exists and includes any newly added variables from .env.example without overwriting."""
-    template = example_path or (REPO_ROOT / ".env.example")
-    if not env_path.exists():
-        if template.exists():
-            shutil.copyfile(template, env_path)
-        else:
-            env_path.write_text("", encoding="utf-8")
-        return env_path.read_text(encoding="utf-8").splitlines()
-
-    existing_lines = env_path.read_text(encoding="utf-8").splitlines()
-    existing_keys = {
-        parsed[0]
-        for line in existing_lines
-        if (parsed := parse_dotenv_line(line)) is not None
-    }
-
-    if not template.exists():
-        return existing_lines
-
-    missing_lines: list[str] = []
-    for raw in template.read_text(encoding="utf-8").splitlines():
-        parsed = parse_dotenv_line(raw)
-        if parsed and parsed[0] not in existing_keys:
-            missing_lines.append(raw)
-            existing_keys.add(parsed[0])
-
-    if missing_lines:
-        merged = list(existing_lines)
-        if merged and merged[-1].strip():
-            merged.append("")
-        merged.append("# --- Added from .env.example ---")
-        merged.extend(missing_lines)
-        save_env_lines(env_path, merged)
-        return merged
-
-    return existing_lines
-
-
-def list_provider_statuses() -> list[dict]:
-    rows = []
-    for spec in PROVIDER_SPECS:
-        has_val = any(get_env(v) for v in spec.env_vars)
-        if spec.id == "semantic_scholar" and get_env("SEMANTIC_SCHOLAR_MODE", "auto").lower() == "key":
-            status = "READY" if has_val else "NEEDS_API_KEY"
-        elif spec.id == "crossref" and get_env("CROSSREF_MODE", "auto").lower() == "plus":
-            status = "READY" if get_env("CROSSREF_PLUS_API_KEY") else "NEEDS_API_KEY"
-        elif spec.requires_key:
-            status = "READY" if has_val else "NEEDS_API_KEY"
-        elif spec.recommends_email:
-            status = "READY" if has_val else "NEEDS_EMAIL"
-        else:
-            status = "READY"
-        rows.append(
-            {
-                "id": spec.id,
-                "name": spec.name,
-                "tier": spec.tier,
-                "status": status,
-                "env_vars": list(spec.env_vars),
-                "signup_url": spec.signup_url,
-            }
-        )
-    return rows
-
-
-def _is_valid_email(value: str) -> bool:
-    cleaned = value.strip()
-    if not cleaned or " " in cleaned or "@" not in cleaned:
-        return False
-    local, _, domain = cleaned.partition("@")
-    if not local or not domain or "." not in domain:
-        return False
-    if domain.startswith(".") or domain.endswith("."):
-        return False
-    return is_valid_env_value(cleaned)
-
-
-def live_test_key(var: str, value: str) -> tuple[PingStatus, str]:
-    """Perform a 3-state live ping ('valid', 'invalid', 'unverified') for a credential."""
-    cleaned = value.strip()
-    if var.endswith("_EMAIL"):
-        if _is_valid_email(cleaned):
-            return "valid", "Format email valid"
-        return "invalid", "Format email tidak valid atau masih placeholder"
-
-    url = ""
-    headers = {"User-Agent": "SitakaResearch/1.0"}
-    if var == "OPENALEX_API_KEY":
-        url = f"https://api.openalex.org/works?per_page=1&api_key={urllib.parse.quote(cleaned)}"
-    elif var == "CROSSREF_PLUS_API_KEY":
-        url = "https://api.crossref.org/v1/works?rows=1"
-        headers["crossref-api-key"] = f"Bearer {cleaned}"
-    elif var == "ZENODO_ACCESS_TOKEN":
-        url = "https://zenodo.org/api/user/records?size=1"
-        headers["Authorization"] = f"Bearer {cleaned}"
-    elif var == "SEMANTIC_SCHOLAR_API_KEY":
-        url = "https://api.semanticscholar.org/graph/v1/paper/search?query=ai&limit=1"
-        headers["x-api-key"] = cleaned
-    elif var == "NCBI_API_KEY":
-        url = (
-            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
-            f"?db=pubmed&term=ai&retmax=1&retmode=json&api_key={urllib.parse.quote(cleaned)}"
-        )
-    elif var == "CORE_API_KEY":
-        url = "https://api.core.ac.uk/v3/search/works?q=ai&limit=1"
-        headers["Authorization"] = f"Bearer {cleaned}"
-    elif var == "NASA_ADS_API_KEY":
-        url = "https://api.scixplorer.org/v1/search/query?q=star&rows=1"
-        headers["Authorization"] = f"Bearer {cleaned}"
-    elif var == "SCOPUS_API_KEY":
-        url = "https://api.elsevier.com/content/search/scopus?query=TITLE(ai)&count=1"
-        headers["X-ELS-APIKey"] = cleaned
-        headers["Accept"] = "application/json"
-    elif var == "SPRINGER_API_KEY":
-        url = f"https://api.springernature.com/meta/v2/json?q=ai&p=1&api_key={urllib.parse.quote(cleaned)}"
-    elif var == "IEEE_API_KEY":
-        url = f"https://ieeexploreapi.ieee.org/api/v1/search/articles?querytext=ai&max_records=1&apikey={urllib.parse.quote(cleaned)}"
-    elif var == "SERPAPI_API_KEY":
-        url = f"https://serpapi.com/account.json?api_key={urllib.parse.quote(cleaned)}"
-    elif var == "WOS_API_KEY":
-        url = "https://api.clarivate.com/api/wos?databaseId=WOK&usrQuery=TS=(ai)&count=1&firstRecord=1"
-        headers["X-ApiKey"] = cleaned
-        headers["Accept"] = "application/json"
-    else:
-        return "unverified", "Tidak ada endpoint live-check untuk variabel ini"
-
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            body_bytes = resp.read()
-            if var == "NCBI_API_KEY" and body_bytes:
-                body_text = body_bytes.decode("utf-8", errors="replace")
-                if "api key invalid" in body_text.lower():
-                    return "invalid", "INVALID (NCBI: API key invalid) — cek ulang NCBI_API_KEY Anda"
-            return "valid", f"VALID (HTTP {resp.status})"
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return "invalid", f"INVALID / DITOLAK (HTTP {exc.code}) — cek ulang API Key Anda"
-        if var == "NCBI_API_KEY" and exc.code == 400:
-            body_text = ""
-            try:
-                if exc.fp:
-                    body_text = exc.read().decode("utf-8", errors="replace")
-            except Exception:  # noqa: BLE001
-                body_text = ""
-            if not body_text:
-                body_text = str(exc.reason or "")
-            if "api key invalid" in body_text.lower():
-                return "invalid", "INVALID (HTTP 400: API key invalid) — cek ulang NCBI_API_KEY Anda"
-            try:
-                err_json = json.loads(body_text) if body_text else {}
-                if "api key invalid" in str(err_json).lower():
-                    return "invalid", "INVALID (HTTP 400: API key invalid) — cek ulang NCBI_API_KEY Anda"
-            except json.JSONDecodeError:
-                pass
-        return "unverified", f"Tidak bisa verifikasi penuh (HTTP {exc.code})"
-    except Exception as exc:  # noqa: BLE001
-        return "unverified", f"Tidak bisa verifikasi ({type(exc).__name__}: {exc})"
+__all__ = [
+    "ACCESS_MODEL_LABELS",
+    "HOST_CONFIG_TARGETS",
+    "KEY_SIGNUP_URLS",
+    "LOGIN_HINTS",
+    "MCP_TEMPLATE_FILES",
+    "OPTIONAL_UPGRADE_VARS",
+    "PACKAGE_FREE_KEY_PROVIDERS",
+    "PACKAGE_FREEMIUM_PROVIDERS",
+    "PACKAGE_INSTITUTIONAL_PROVIDERS",
+    "PACKAGE_PAID_PROVIDERS",
+    "PROVIDER_SPECS",
+    "PROVIDER_SPECS_BY_ID",
+    "PUBMED_MCP_REPO",
+    "SHARED_EMAIL_VARS",
+    "PingStatus",
+    "_build_mcp_payloads",
+    "_format_access_label",
+    "_is_valid_email",
+    "_load_mcp_template_entry",
+    "_parse_mcp_selection",
+    "_parse_platforms",
+    "_redact_preview_value",
+    "_resolve_sitaka_python",
+    "_sanitize_error_text",
+    "_substitute_placeholders",
+    "format_env_value",
+    "get_env",
+    "get_line_env_value",
+    "get_mode",
+    "install_pubmed_mcp",
+    "is_valid_env_value",
+    "list_provider_statuses",
+    "live_test_key",
+    "live_test_openaire_client_credentials",
+    "load_env",
+    "mask_secret",
+    "parse_dotenv_line",
+    "safe_merge_mcp_config",
+    "save_env_lines",
+    "set_env_var",
+    "summarize_provider_categories",
+    "sync_env_template",
+]
 
 
 def print_status_table() -> None:
     rows = list_provider_statuses()
+    groups = summarize_provider_categories()
     total = len(rows)
-    print(f"\n=== SITAKA ACADEMIC RESEARCH SUITE — STATUS {total} PROVIDER ===")
-    print(f"{'#':>2}  {'Provider':<26} {'Tier':<11} {'Status':<14} {'Env Variable(s)'}")
-    print("-" * 88)
+    print(f"\n=== SITAKA ACADEMIC RESEARCH SUITE — {total}-PROVIDER STATUS ===")
+    print(f"{'#':>2}  {'Provider':<26} {'Access Model':<22} {'Status':<14} {'Env Variable(s)'}")
+    print("-" * 100)
     for idx, r in enumerate(rows, start=1):
         env_str = ", ".join(r["env_vars"]) if r["env_vars"] else "-"
-        print(f"{idx:>2}. {r['name']:<26} {r['tier']:<11} {r['status']:<14} {env_str}")
+        access_str = _format_access_label(r)
+        print(f"{idx:>2}. {r['name']:<26} {access_str:<22} {r['status']:<14} {env_str}")
     ready = sum(1 for r in rows if r["status"] == "READY")
-    print("-" * 88)
-    print(f"Aktif: {ready}/{total} provider.\n")
+    print("-" * 100)
+    print(f"Ready: {ready}/{total} providers.")
+    print(
+        f"Breakdown: Free (No Key)={len(groups['free_no_key'])} | "
+        f"Free Key={len(groups['free_personal_key'])} | "
+        f"Freemium={len(groups['freemium_key'])} | "
+        f"Inst. Email={len(groups['institutional_email_key'])} | "
+        f"Paid Only={len(groups['paid_only'])} | "
+        f"With Paid Branches={len(groups['with_paid_branches'])}\n"
+    )
 
 
 def _read_input(prompt: str) -> str:
@@ -340,30 +157,30 @@ def _prompt_single_credential(
     current = get_line_env_value(lines, var)
     has_valid = is_valid_env_value(current)
     if has_valid and not reconfigure:
-        print(f"[OK] {title} ({var}) sudah terisi.")
+        print(f"[OK] {title} ({var}) is already configured.")
         return lines
 
     signup_url = KEY_SIGNUP_URLS.get(var, default_signup_url)
     print(f"\n-> {title} [{tier}]")
     if hint := LOGIN_HINTS.get(var):
-        print(f"   Panduan : {hint}")
+        print(f"   Guide   : {hint}")
     print(f"   Link    : {signup_url}")
     if has_valid and reconfigure:
-        print(f"   Saat ini: {mask_secret(current)} (tekan Enter untuk mempertahankan)")
+        print(f"   Current : {mask_secret(current)} (press Enter to keep)")
 
     while True:
-        val = _read_input(f"   Masukkan {var} ('o'=buka browser, Enter=skip): ")
+        val = _read_input(f"   Enter {var} ('o'=open browser, Enter=skip): ")
         if val.lower() == "o":
             opened = webbrowser.open(signup_url)
             if opened:
-                print(f"   [Browser dibuka] {signup_url}")
+                print(f"   [Browser opened] {signup_url}")
             else:
-                print(f"   [Gagal membuka browser] Silakan buka manual: {signup_url}")
+                print(f"   [Failed to open browser] Please open manually: {signup_url}")
             continue
         if not val:
             return lines
         if not is_valid_env_value(val):
-            print("   [INVALID] Nilai masih berupa placeholder. Masukkan key asli.")
+            print("   [INVALID] Value still looks like a placeholder. Enter a real key.")
             continue
 
         while True:
@@ -372,7 +189,7 @@ def _prompt_single_credential(
             if status == "valid":
                 return set_env_var(lines, var, val)
 
-            decision_raw = _read_input("   Pilihan: [r] coba lagi / [s] tetap simpan / [Enter] lewati: ")
+            decision_raw = _read_input("   Options: [r] retry / [s] save anyway / [Enter] skip: ")
             decision = decision_raw.lower()
             if decision == "r":
                 break
@@ -380,43 +197,43 @@ def _prompt_single_credential(
                 return set_env_var(lines, var, val)
             if len(decision_raw) > 8 and is_valid_env_value(decision_raw):
                 val = decision_raw
-                print("   [INFO] Mendeteksi key baru yang ditempel — menguji ulang...")
+                print("   [INFO] Detected newly pasted key — re-testing...")
                 continue
-            print(f"   [DILEWATI] {var} tidak disimpan.")
+            print(f"   [SKIPPED] {var} was not saved.")
             return lines
 
 
 def run_stage_1_email(lines: list[str], env_path: Path, reconfigure: bool) -> list[str]:
     print("\n=== STAGE 1/4: SHARED POLITE-POOL EMAIL ===")
-    print("Info: 14 provider gratis langsung jalan tanpa key/email (termasuk DataCite, PLOS, PMC OA, OpenCitations, S2 public, PubMed, Zenodo).")
-    print("      Mengisi 1 email mengaktifkan Unpaywall + OpenAlex/Crossref Polite Pool + NCBI = 18/25 provider!")
+    print("Info: 15 free providers work immediately without any key/email (including OpenAlex anonymous, DataCite, PLOS, PMC OA, OpenCitations, S2 public, PubMed, Zenodo).")
+    print("      Providing 1 email activates Unpaywall + Crossref Polite Pool + NCBI = 18/25 providers!")
 
     existing_emails = {var: get_line_env_value(lines, var) for var in SHARED_EMAIL_VARS}
     all_valid = all(_is_valid_email(v) for v in existing_emails.values())
     if all_valid and not reconfigure:
         sample = next(iter(existing_emails.values()))
-        print(f"[OK] Shared email sudah terisi ({sample}) untuk {', '.join(SHARED_EMAIL_VARS)}.")
+        print(f"[OK] Shared email is already set ({sample}) for {', '.join(SHARED_EMAIL_VARS)}.")
         return lines
 
     current_any = next((v for v in existing_emails.values() if _is_valid_email(v)), "")
     if current_any:
-        print(f"   Email saat ini: {current_any} (Enter untuk mempertahankan/melengkapi semua 4 var)")
+        print(f"   Current email: {current_any} (press Enter to keep/backfill all {len(SHARED_EMAIL_VARS)} vars)")
 
     while True:
-        email = _read_input("   Masukkan 1 email akademik/aktif Anda (Enter=pertahankan/lewati): ")
+        email = _read_input("   Enter 1 academic/active email (Enter=keep/skip): ")
         if not email:
             if current_any:
                 for var in SHARED_EMAIL_VARS:
                     if not _is_valid_email(existing_emails.get(var, "")):
                         lines = set_env_var(lines, var, current_any)
             break
-        status, msg = live_test_key("OPENALEX_EMAIL", email)
+        status, msg = live_test_key("CROSSREF_EMAIL", email)
         if status != "valid":
             print(f"   [INVALID] {msg}")
             continue
         for var in SHARED_EMAIL_VARS:
             lines = set_env_var(lines, var, email)
-        print(f"   [VALID] Email '{email}' diterapkan ke: {', '.join(SHARED_EMAIL_VARS)}")
+        print(f"   [VALID] Applied email '{email}' to: {', '.join(SHARED_EMAIL_VARS)}")
         break
 
     save_env_lines(env_path, lines)
@@ -424,19 +241,34 @@ def run_stage_1_email(lines: list[str], env_path: Path, reconfigure: bool) -> li
 
 
 def run_stage_2_packages(lines: list[str], env_path: Path, reconfigure: bool) -> list[str]:
-    print("\n=== STAGE 2/4: MODE TIER & PAKET API KEY ===")
-    print("  [1] Gratis Tanpa Daftar  (18 provider — paksa mode 'free', tanpa API key)")
-    print("  [2] + Free Key Pribadi   (21 provider — mode 'balanced', +CORE, NASA ADS/SciX, Scopus Free Dev)")
-    print("  [3] + Freemium Key       (23 provider — mode 'full', +SerpAPI 100/bln, Springer Meta)")
-    print("  [4] + Email Institusi    (24 provider — mode 'full', +IEEE Xplore & S2 Key [Wajib Email Kampus/Institusi])")
-    print("  [5] + Berbayar Penuh     (25 provider — mode 'full', +Web of Science Clarivate [Wajib Lisensi Berbayar])")
-    print("  [6] Custom               (pilih provider satu per satu)")
-    pkg = _read_input("Pilihan paket [1-6] (default: 2): ") or "2"
+    groups = summarize_provider_categories()
+    free_key_names = ", ".join(s.name for s in groups["free_personal_key"])
+    freemium_names = ", ".join(s.name for s in groups["freemium_key"])
+    inst_names = ", ".join(s.name for s in groups["institutional_priority"])
+    paid_names = ", ".join(s.name for s in groups["paid_only"])
+    paid_branch_names = ", ".join(s.name for s in groups["with_paid_branches"])
+
+    print("\n=== STAGE 2/4: TIER MODE & API KEY PACKAGES ===")
+    print("Provider Recommendations by Access Type:")
+    print(f"  - Free (No Key)      ({len(groups['free_no_key'])}): Ready out of the box (email activates Unpaywall + Crossref Polite Pool)")
+    print(f"  - Free Personal Key  ({len(groups['free_personal_key'])}): {free_key_names} (5,000 req/day free)")
+    print(f"  - Freemium           ({len(groups['freemium_key'])}): {freemium_names} (free tier + optional paid upgrade)")
+    print(f"  - Institutional      ({len(groups['institutional_priority'])}): {inst_names} (org email required/prioritized)")
+    print(f"  - Paid Only          ({len(groups['paid_only'])}): {paid_names} (Clarivate license; Starter 50/day Free Trial)")
+    print(f"  - With Paid Branches ({len(groups['with_paid_branches'])}): {paid_branch_names} (configured in Stage 3)")
+    print("")
+    print("  [1] Free No Signup           (18 providers — 'free' mode, zero API keys)")
+    print("  [2] + Free Key & Freemium*   (21 providers — 'balanced' mode, +NASA ADS/SciX [Free Key], CORE & Scopus Dev [Freemium] — Recommended)")
+    print("  [3] + All Freemium           (23 providers — 'full' mode, +Springer Nature Basic 500/day & Google Scholar SerpAPI 250/mo)")
+    print("  [4] + Institutional          (24 providers — 'full' mode, +IEEE Xplore & S2 Dedicated 1 RPS Key [Org Email Priority])")
+    print("  [5] + Full Paid & Commercial (25 providers — 'full' mode, +Web of Science Clarivate; paid branches continue in Stage 3)")
+    print("  [6] Custom                   (select providers one by one; auto-sets 'full' if paid/commercial selected)")
+    pkg = _read_input("Package choice [1-6] (default: 2): ") or "2"
 
     selected_ids: list[str] = []
     if pkg == "1":
         lines = set_env_var(lines, "SITAKA_TIER_MODE", "free")
-        print("  Paket [1] dipilih — SITAKA_TIER_MODE=free (18 provider gratis aktif).")
+        print("  Package [1] selected — SITAKA_TIER_MODE=free (18 free providers active).")
     elif pkg == "2":
         lines = set_env_var(lines, "SITAKA_TIER_MODE", "balanced")
         selected_ids = list(PACKAGE_FREE_KEY_PROVIDERS)
@@ -445,13 +277,14 @@ def run_stage_2_packages(lines: list[str], env_path: Path, reconfigure: bool) ->
         selected_ids = list(PACKAGE_FREE_KEY_PROVIDERS + PACKAGE_FREEMIUM_PROVIDERS)
     elif pkg == "4":
         lines = set_env_var(lines, "SITAKA_TIER_MODE", "full")
-        print("  [CATATAN] IEEE Xplore & Semantic Scholar Key menolak email pribadi (Gmail/Yahoo).")
+        print("  [NOTE] IEEE Xplore requires an institutional email; S2 Dedicated Key prioritizes institutions (S2 public pool remains free without a key).")
         selected_ids = list(
             PACKAGE_FREE_KEY_PROVIDERS + PACKAGE_FREEMIUM_PROVIDERS + PACKAGE_INSTITUTIONAL_PROVIDERS
         )
     elif pkg == "5":
         lines = set_env_var(lines, "SITAKA_TIER_MODE", "full")
-        print("  [CATATAN] Termasuk Web of Science (wajib lisensi berbayar Clarivate) & provider wajib email institusi.")
+        print("  [NOTE] Includes Web of Science (requires paid Clarivate license; Starter 50/day trial also supported) & institutional-email providers.")
+        print("  [PAID BRANCHES] Optional paid/commercial upgrades (OpenAlex Pay-as-you-go, Crossref Metadata Plus, Scopus COMPLETE / SCOPUS_INSTTOKEN, Springer/WoS modes) will be configured next in Stage 3.")
         selected_ids = list(
             PACKAGE_FREE_KEY_PROVIDERS
             + PACKAGE_FREEMIUM_PROVIDERS
@@ -459,20 +292,19 @@ def run_stage_2_packages(lines: list[str], env_path: Path, reconfigure: bool) ->
             + PACKAGE_PAID_PROVIDERS
         )
     elif pkg == "6":
-        lines = set_env_var(lines, "SITAKA_TIER_MODE", "balanced")
         all_keyed = (
             PACKAGE_FREE_KEY_PROVIDERS
             + PACKAGE_FREEMIUM_PROVIDERS
             + PACKAGE_INSTITUTIONAL_PROVIDERS
             + PACKAGE_PAID_PROVIDERS
         )
-        print("\nPilih provider yang ingin dikonfigurasi:")
+        print("\nSelect providers to configure:")
         for idx, pid in enumerate(all_keyed, start=1):
             spec = PROVIDER_SPECS_BY_ID[pid]
-            inst_note = " [EMAIL INSTITUSI]" if spec.requires_institutional_email else ""
-            paid_note = " [BERBAYAR]" if spec.access_model == "paid_only" else ""
+            inst_note = " [INSTITUTIONAL EMAIL]" if spec.requires_institutional_email else ""
+            paid_note = " [PAID]" if spec.access_model == "paid_only" else (" [+PAID BRANCH]" if spec.paid_branches else "")
             print(f"  {idx}. {spec.name} ({', '.join(spec.env_vars)}) [{spec.access_model}]{inst_note}{paid_note}")
-        raw_pick = _read_input("Masukkan nomor dipisah koma (mis. 1,2 atau Enter=skip): ")
+        raw_pick = _read_input("Enter comma-separated numbers (e.g., 1,2 or Enter=skip): ")
         for tok in raw_pick.replace(" ", ",").split(","):
             if tok.isdigit():
                 i = int(tok)
@@ -480,13 +312,21 @@ def run_stage_2_packages(lines: list[str], env_path: Path, reconfigure: bool) ->
                     pid = all_keyed[i - 1]
                     if pid not in selected_ids:
                         selected_ids.append(pid)
+        needs_full = any(
+            PROVIDER_SPECS_BY_ID[pid].tier == "commercial"
+            or PROVIDER_SPECS_BY_ID[pid].access_model == "paid_only"
+            for pid in selected_ids
+        )
+        custom_tier = "full" if needs_full else "balanced"
+        lines = set_env_var(lines, "SITAKA_TIER_MODE", custom_tier)
+        print(f"  Package [6] Custom — SITAKA_TIER_MODE={custom_tier}.")
     else:
-        print(f"  Pilihan '{pkg}' tidak dikenal; memakai paket [2] (SITAKA_TIER_MODE=balanced).")
+        print(f"  Unknown choice '{pkg}'; defaulting to package [2] (SITAKA_TIER_MODE=balanced).")
         lines = set_env_var(lines, "SITAKA_TIER_MODE", "balanced")
         selected_ids = list(PACKAGE_FREE_KEY_PROVIDERS)
 
     if selected_ids:
-        print("\nPanduan: ketik 'o' untuk buka link daftar di browser, atau Enter untuk skip.")
+        print("\nTip: enter 'o' to open the signup URL in your browser, or press Enter to skip.")
         for pid in selected_ids:
             spec = PROVIDER_SPECS_BY_ID[pid]
             for var in spec.env_vars:
@@ -504,68 +344,218 @@ def run_stage_2_packages(lines: list[str], env_path: Path, reconfigure: bool) ->
     return lines
 
 
+def _prompt_openaire_mode(lines: list[str], env_path: Path, reconfigure: bool) -> list[str]:
+    """Prompt optional OpenAIRE Graph v2 auth choice (60/hr free vs 7,200/hr authenticated)."""
+    oa_id = get_line_env_value(lines, "OPENAIRE_CLIENT_ID")
+    oa_sec = get_line_env_value(lines, "OPENAIRE_CLIENT_SECRET")
+    oa_ref = get_line_env_value(lines, "OPENAIRE_REFRESH_TOKEN")
+    oa_acc = get_line_env_value(lines, "OPENAIRE_ACCESS_TOKEN")
+    if is_valid_env_value(oa_id) and is_valid_env_value(oa_sec):
+        curr_oa = "Registered Service Basic (7,200 req/hr)"
+    elif is_valid_env_value(oa_ref):
+        curr_oa = "Personal Refresh Token (7,200 req/hr)"
+    elif is_valid_env_value(oa_acc):
+        curr_oa = "Personal Access Token (7,200 req/hr)"
+    else:
+        curr_oa = "Free without token (60 req/hr)"
+
+    print(f"\n-> OpenAIRE Graph v2 Mode (current: {curr_oa})")
+    print("   [1] Free No Signup           (60 req/hr — works immediately)")
+    print("   [2] Registered Service Basic (7,200 req/hr — OPENAIRE_CLIENT_ID + OPENAIRE_CLIENT_SECRET, long-lived)")
+    print("   [3] Personal Refresh Token   (7,200 req/hr — valid 1 month, OPENAIRE_REFRESH_TOKEN)")
+    print("   [4] Personal Access Token    (7,200 req/hr — valid 1 hour, OPENAIRE_ACCESS_TOKEN)")
+    pick = _read_input("   Choice [1-4] (Enter=keep): ")
+    if pick == "1":
+        for var in ("OPENAIRE_CLIENT_ID", "OPENAIRE_CLIENT_SECRET", "OPENAIRE_REFRESH_TOKEN", "OPENAIRE_ACCESS_TOKEN"):
+            if is_valid_env_value(get_line_env_value(lines, var)):
+                lines = set_env_var(lines, var, "")
+        print("   [OK] OpenAIRE set to free keyless mode (60 req/hr).")
+    elif pick == "2":
+        cid = _read_input("   Enter OPENAIRE_CLIENT_ID ('o'=open browser, Enter=cancel): ")
+        if cid.lower() == "o":
+            webbrowser.open(KEY_SIGNUP_URLS["OPENAIRE_CLIENT_ID"])
+            cid = _read_input("   Enter OPENAIRE_CLIENT_ID (Enter=cancel): ")
+        csec = _read_input("   Enter OPENAIRE_CLIENT_SECRET (Enter=cancel): ") if cid else ""
+        if is_valid_env_value(cid) and is_valid_env_value(csec):
+            status, msg = live_test_openaire_client_credentials(cid, csec)
+            print(f"   [{status.upper()}] {msg}")
+            if status == "valid" or _read_input("   Save anyway? [s] save / [Enter] skip: ").lower() == "s":
+                lines = set_env_var(lines, "OPENAIRE_CLIENT_ID", cid)
+                lines = set_env_var(lines, "OPENAIRE_CLIENT_SECRET", csec)
+    elif pick == "3":
+        oa_spec = PROVIDER_SPECS_BY_ID["openaire"]
+        lines = _prompt_single_credential(
+            lines=lines,
+            var="OPENAIRE_REFRESH_TOKEN",
+            title="OpenAIRE Refresh Token (1 month, 7,200 req/hr)",
+            tier=oa_spec.tier,
+            default_signup_url=KEY_SIGNUP_URLS["OPENAIRE_REFRESH_TOKEN"],
+            reconfigure=reconfigure,
+        )
+    elif pick == "4":
+        oa_spec = PROVIDER_SPECS_BY_ID["openaire"]
+        lines = _prompt_single_credential(
+            lines=lines,
+            var="OPENAIRE_ACCESS_TOKEN",
+            title="OpenAIRE Personal Access Token (1 hour, 7,200 req/hr)",
+            tier=oa_spec.tier,
+            default_signup_url=KEY_SIGNUP_URLS["OPENAIRE_ACCESS_TOKEN"],
+            reconfigure=reconfigure,
+        )
+    save_env_lines(env_path, lines)
+    return lines
+
+
 def run_stage_3_branches_and_upgrades(lines: list[str], env_path: Path, reconfigure: bool) -> list[str]:
-    print("\n=== STAGE 3/4: API CABANG & UPGRADE OPSIONAL ===")
+    print("\n=== STAGE 3/4: API BRANCHES & OPTIONAL UPGRADES ===")
+
+    curr_oa_key = get_line_env_value(lines, "OPENALEX_API_KEY")
+    oa_status = f"Active key ({mask_secret(curr_oa_key)})" if is_valid_env_value(curr_oa_key) else "Anonymous ($0.10/day)"
+    print(f"\n-> OpenAlex Access Mode (current: {oa_status})")
+    print("   [1] Free Anonymous       ($0.10/day, ~100 searches/day, no signup)")
+    print("   [2] Free API Key         ($1.00/day, 10x budget, free signup without credit card — recommended)")
+    print("   [3] Paid / Pay-as-you-go (already have a paid key)")
+    oa_pick = _read_input("   Choice [1-3] (Enter=keep): ")
+    if oa_pick == "1":
+        if is_valid_env_value(curr_oa_key):
+            lines = set_env_var(lines, "OPENALEX_API_KEY", "")
+        print("   [OK] OpenAlex set to Anonymous mode ($0.10/day).")
+    elif oa_pick in ("2", "3"):
+        oa_spec = PROVIDER_SPECS_BY_ID["openalex"]
+        lines = _prompt_single_credential(
+            lines=lines,
+            var="OPENALEX_API_KEY",
+            title="OpenAlex (Paid / Pay-as-you-go)" if oa_pick == "3" else "OpenAlex (Free API Key)",
+            tier=oa_spec.tier,
+            default_signup_url=oa_spec.signup_url,
+            reconfigure=reconfigure,
+        )
+        save_env_lines(env_path, lines)
 
     curr_crossref = get_line_env_value(lines, "CROSSREF_MODE") or "auto"
-    print(f"\n-> Crossref Access Mode (saat ini: {curr_crossref})")
-    print("   [1] auto   (default — pakai Plus jika ada key, else Polite Pool gratis)")
-    print("   [2] polite (paksa gratis Polite Pool via email)")
-    print("   [3] plus   (wajib CROSSREF_PLUS_API_KEY berbayar)")
-    pick = _read_input("   Pilihan [1-3] (Enter=pertahankan): ")
+    print(f"\n-> Crossref Access Mode (current: {curr_crossref})")
+    print("   [1] Polite Pool   (free via email — recommended for standard research)")
+    print("   [2] Metadata Plus (PAID — production SLA & higher rate limits, requires CROSSREF_PLUS_API_KEY)")
+    print("   [3] Auto          (use Metadata Plus if key is set, else Polite Pool)")
+    pick = _read_input("   Choice [1-3] (Enter=keep): ")
     if pick == "1":
-        lines = set_env_var(lines, "CROSSREF_MODE", "auto")
-    elif pick == "2":
         lines = set_env_var(lines, "CROSSREF_MODE", "polite")
+    elif pick == "2":
+        cr_spec = PROVIDER_SPECS_BY_ID["crossref"]
+        lines = _prompt_single_credential(
+            lines=lines,
+            var="CROSSREF_PLUS_API_KEY",
+            title="Crossref Metadata Plus (Paid)",
+            tier="commercial",
+            default_signup_url=cr_spec.signup_url,
+            reconfigure=reconfigure,
+        )
+        if is_valid_env_value(get_line_env_value(lines, "CROSSREF_PLUS_API_KEY")):
+            lines = set_env_var(lines, "CROSSREF_MODE", "plus")
+        else:
+            print("   [WARNING] CROSSREF_PLUS_API_KEY is not set; falling back to CROSSREF_MODE='auto' (free Polite Pool).")
+            lines = set_env_var(lines, "CROSSREF_MODE", "auto")
+        save_env_lines(env_path, lines)
     elif pick == "3":
-        lines = set_env_var(lines, "CROSSREF_MODE", "plus")
+        lines = set_env_var(lines, "CROSSREF_MODE", "auto")
 
     curr_s2 = get_line_env_value(lines, "SEMANTIC_SCHOLAR_MODE") or "auto"
-    print(f"\n-> Semantic Scholar Mode (saat ini: {curr_s2})")
-    print("   [1] auto   (default — pakai key jika ada, else public pool gratis)")
-    print("   [2] public (paksa public pool gratis tanpa key)")
-    print("   [3] key    (wajib SEMANTIC_SCHOLAR_API_KEY untuk kuota dedicated)")
-    pick = _read_input("   Pilihan [1-3] (Enter=pertahankan): ")
+    print(f"\n-> Semantic Scholar Mode (current: {curr_s2})")
+    print("   [1] auto   (default — use 1 RPS key if set, else free public pool)")
+    print("   [2] public (force free public pool without key/institutional email)")
+    print("   [3] key    (require SEMANTIC_SCHOLAR_API_KEY for dedicated 1 RPS quota)")
+    pick = _read_input("   Choice [1-3] (Enter=keep): ")
     if pick == "1":
         lines = set_env_var(lines, "SEMANTIC_SCHOLAR_MODE", "auto")
     elif pick == "2":
         lines = set_env_var(lines, "SEMANTIC_SCHOLAR_MODE", "public")
     elif pick == "3":
-        lines = set_env_var(lines, "SEMANTIC_SCHOLAR_MODE", "key")
+        if not is_valid_env_value(get_line_env_value(lines, "SEMANTIC_SCHOLAR_API_KEY")):
+            s2_spec = PROVIDER_SPECS_BY_ID["semantic_scholar"]
+            lines = _prompt_single_credential(
+                lines=lines,
+                var="SEMANTIC_SCHOLAR_API_KEY",
+                title="Semantic Scholar Dedicated Key (1 RPS)",
+                tier=s2_spec.tier,
+                default_signup_url=s2_spec.signup_url,
+                reconfigure=reconfigure,
+            )
+        if is_valid_env_value(get_line_env_value(lines, "SEMANTIC_SCHOLAR_API_KEY")):
+            lines = set_env_var(lines, "SEMANTIC_SCHOLAR_MODE", "key")
+        else:
+            print("   [WARNING] SEMANTIC_SCHOLAR_API_KEY is not set; falling back to SEMANTIC_SCHOLAR_MODE='auto' (free public pool).")
+            lines = set_env_var(lines, "SEMANTIC_SCHOLAR_MODE", "auto")
+        save_env_lines(env_path, lines)
 
     if is_valid_env_value(get_line_env_value(lines, "SPRINGER_API_KEY")):
-        lines = set_env_var(lines, "SPRINGER_API_MODE", "meta")
-        print("\n-> Springer Nature memakai endpoint 'meta' (Free Tier).")
-        print("   Catatan: endpoint 'openaccess' butuh entitlement/lisensi khusus (tidak aktif di Free Meta key).")
+        curr_springer = get_line_env_value(lines, "SPRINGER_API_MODE") or "meta"
+        print(f"\n-> Springer Nature API Mode (current: {curr_springer})")
+        print("   [1] meta       (default — Metadata API v2, all articles/books/protocols; Basic Plan 500/day)")
+        print("   [2] openaccess (Open Access API, OA content + PDF links; Basic Plan 500/day)")
+        pick = _read_input("   Choice [1-2] (Enter=keep): ")
+        if pick == "1":
+            lines = set_env_var(lines, "SPRINGER_API_MODE", "meta")
+        elif pick == "2":
+            lines = set_env_var(lines, "SPRINGER_API_MODE", "openaccess")
 
     if is_valid_env_value(get_line_env_value(lines, "NASA_ADS_API_KEY")):
         curr_ads = get_line_env_value(lines, "NASA_ADS_BASE_URL") or "https://api.scixplorer.org/v1/search/query"
-        print(f"\n-> NASA ADS / SciX Endpoint (saat ini: {curr_ads})")
-        print("   [1] scixplorer (default — https://api.scixplorer.org/v1/search/query, SSL stabil)")
+        print(f"\n-> NASA ADS / SciX Endpoint (current: {curr_ads})")
+        print("   [1] scixplorer (default — https://api.scixplorer.org/v1/search/query, stable SSL)")
         print("   [2] adsabs     (legacy mirror — https://api.adsabs.harvard.edu/v1/search/query)")
-        pick = _read_input("   Pilihan [1-2] (Enter=pertahankan): ")
+        pick = _read_input("   Choice [1-2] (Enter=keep): ")
         if pick == "1":
             lines = set_env_var(lines, "NASA_ADS_BASE_URL", "https://api.scixplorer.org/v1/search/query")
         elif pick == "2":
             lines = set_env_var(lines, "NASA_ADS_BASE_URL", "adsabs")
 
     curr_core = get_line_env_value(lines, "CORE_API_ENDPOINT") or "works"
-    print(f"\n-> CORE API v3 Endpoint (saat ini: {curr_core})")
-    print("   [1] works   (default — /v3/search/works)")
-    print("   [2] outputs (dokumen output — /v3/search/outputs/)")
-    pick = _read_input("   Pilihan [1-2] (Enter=pertahankan): ")
+    print(f"\n-> CORE API v3 Endpoint (current: {curr_core})")
+    print("   [1] works   (default — /v3/search/works/, deduplicated works & citationCount)")
+    print("   [2] outputs (raw repository outputs — /v3/search/outputs/)")
+    pick = _read_input("   Choice [1-2] (Enter=keep): ")
     if pick == "1":
         lines = set_env_var(lines, "CORE_API_ENDPOINT", "works")
     elif pick == "2":
         lines = set_env_var(lines, "CORE_API_ENDPOINT", "outputs")
 
-    print("\nKey upgrade opsional (Enter untuk lewati cepat):")
+    if is_valid_env_value(get_line_env_value(lines, "WOS_API_KEY")):
+        curr_wos = get_line_env_value(lines, "WOS_API_MODE") or "expanded"
+        print(f"\n-> Web of Science API Mode (current: {curr_wos})")
+        print("   [1] expanded (default — paid WoS API Expanded, /api/wos)")
+        print("   [2] starter  (WoS Starter API v1, supports 50 req/day Free Trial)")
+        pick = _read_input("   Choice [1-2] (Enter=keep): ")
+        if pick == "1":
+            lines = set_env_var(lines, "WOS_API_MODE", "expanded")
+        elif pick == "2":
+            lines = set_env_var(lines, "WOS_API_MODE", "starter")
+
+    if is_valid_env_value(get_line_env_value(lines, "SCOPUS_API_KEY")):
+        scopus_spec = PROVIDER_SPECS_BY_ID["scopus"]
+        lines = _prompt_single_credential(
+            lines=lines,
+            var="SCOPUS_INSTTOKEN",
+            title="Scopus Institutional Token (Optional COMPLETE View)",
+            tier=scopus_spec.tier,
+            default_signup_url=scopus_spec.signup_url,
+            reconfigure=reconfigure,
+        )
+        save_env_lines(env_path, lines)
+
+    lines = _prompt_openaire_mode(lines, env_path, reconfigure=reconfigure)
+
+    print("\nOptional upgrade keys (press Enter to skip quickly):")
     for var, pid in OPTIONAL_UPGRADE_VARS:
         spec = PROVIDER_SPECS_BY_ID[pid]
+        prompt_title = (
+            "DOAJ (Optional — Publisher Upload Only)"
+            if var == "DOAJ_API_KEY"
+            else f"{spec.name} (Optional Upgrade)"
+        )
         lines = _prompt_single_credential(
             lines=lines,
             var=var,
-            title=f"{spec.name} (Upgrade Opsional)",
+            title=prompt_title,
             tier=spec.tier,
             default_signup_url=spec.signup_url,
             reconfigure=reconfigure,
@@ -576,119 +566,15 @@ def run_stage_3_branches_and_upgrades(lines: list[str], env_path: Path, reconfig
     return lines
 
 
-def safe_merge_mcp_config(
-    config_path: Path,
-    new_servers: dict[str, dict],
-) -> tuple[Path, Optional[Path]]:
-    """Atomically merge new_servers into mcpServers in a JSON config, handling 0-byte files and creating backups."""
-    backup_path: Optional[Path] = None
-    data: dict = {}
-
-    if config_path.exists():
-        raw_bytes = config_path.read_bytes()
-        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}")
-        counter = 1
-        while backup_path.exists():
-            backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}_{counter}")
-            counter += 1
-        backup_path.write_bytes(raw_bytes)
-
-        raw_text = raw_bytes.decode("utf-8-sig").strip()
-        if raw_text:
-            parsed = json.loads(raw_text)
-            if not isinstance(parsed, dict):
-                raise ValueError(f"Expected JSON object in {config_path}")
-            data = parsed
-    else:
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-    existing_servers = data.get("mcpServers")
-    if existing_servers is None:
-        existing_servers = {}
-    if not isinstance(existing_servers, dict):
-        raise ValueError(f"'mcpServers' in {config_path} must be a JSON object")
-
-    merged_servers = dict(existing_servers)
-    merged_servers.update(new_servers)
-    data["mcpServers"] = merged_servers
-
-    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{config_path.name}.", suffix=".tmp", dir=str(config_path.parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(payload)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, config_path)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-
-    return config_path, backup_path
-
-
-def install_pubmed_mcp(target_dir: Optional[Path] = None) -> tuple[Path, Path]:
-    """Clone aeghnnsw/pubmed-mcp and install it into an isolated venv."""
-    install_dir = target_dir or (Path.home() / ".sitaka" / "mcp-servers" / "pubmed-mcp")
-    install_dir.parent.mkdir(parents=True, exist_ok=True)
-
-    if (install_dir / ".git").exists():
-        print(f"   Memperbarui pubmed-mcp di {install_dir}...")
-        subprocess.run(["git", "-C", str(install_dir), "pull", "--ff-only"], check=False)
-    else:
-        if install_dir.exists():
-            shutil.rmtree(install_dir)
-        print(f"   Cloning {PUBMED_MCP_REPO} ke {install_dir}...")
-        res = subprocess.run(["git", "clone", PUBMED_MCP_REPO, str(install_dir)], check=False)
-        if res.returncode != 0:
-            raise RuntimeError(f"git clone pubmed-mcp gagal (exit {res.returncode})")
-
-    venv_dir = install_dir / ".venv"
-    venv_python = (
-        venv_dir / "Scripts" / "python.exe"
-        if os.name == "nt"
-        else venv_dir / "bin" / "python"
-    )
-    if not venv_python.exists():
-        print("   Membuat venv terisolasi untuk pubmed-mcp...")
-        res = subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=False)
-        if res.returncode != 0:
-            raise RuntimeError(f"Gagal membuat venv pubmed-mcp (exit {res.returncode})")
-
-    req_file = install_dir / "requirements.txt"
-    pyproject_file = install_dir / "pyproject.toml"
-    if req_file.exists():
-        pip_res = subprocess.run([str(venv_python), "-m", "pip", "install", "-r", str(req_file)], check=False)
-        if pip_res.returncode == 0:
-            # Pin mcp<2 because aeghnnsw/pubmed-mcp imports mcp.server.fastmcp (removed in mcp 2.x).
-            pip_res = subprocess.run([str(venv_python), "-m", "pip", "install", "mcp[cli]>=1.4.0,<2"], check=False)
-    elif pyproject_file.exists():
-        pip_res = subprocess.run([str(venv_python), "-m", "pip", "install", "-e", str(install_dir)], check=False)
-    else:
-        pip_res = subprocess.run([str(venv_python), "-m", "pip", "install", "mcp[cli]>=1.4.0,<2", "httpx"], check=False)
-    if pip_res.returncode != 0:
-        raise RuntimeError(f"pip install dependensi pubmed-mcp gagal (exit {pip_res.returncode})")
-
-    server_py = install_dir / "server.py"
-    if not server_py.exists():
-        candidates = [
-            p for p in install_dir.rglob("server.py")
-            if ".venv" not in p.parts and "site-packages" not in p.parts
-        ]
-        if candidates:
-            server_py = candidates[0]
-    if not server_py.is_file():
-        raise FileNotFoundError(f"server.py tidak ditemukan di {install_dir}")
-
-    return venv_python.resolve(), server_py.resolve()
-
-
 def _print_mcp_prereq_status() -> tuple[bool, bool]:
     has_uv = shutil.which("uv") is not None and shutil.which("uvx") is not None
     has_git = shutil.which("git") is not None
-    print(f"   Prasyarat MCP: uv/uvx={'OK' if has_uv else 'TIDAK ADA'} | git={'OK' if has_git else 'TIDAK ADA'}")
+    has_npx = shutil.which("npx") is not None
+    print(
+        f"   MCP Prerequisites: uv/uvx={'OK' if has_uv else 'MISSING'} | "
+        f"git={'OK' if has_git else 'MISSING'} | "
+        f"npx={'OK' if has_npx else 'MISSING (scix-mcp only)'}"
+    )
     if not has_uv:
         print("   Install uv:")
         if os.name == "nt":
@@ -706,51 +592,6 @@ def _print_mcp_prereq_status() -> tuple[bool, bool]:
         else:
             print("     Linux     : sudo apt install git")
     return has_uv, has_git
-
-
-def _build_mcp_payloads(
-    selected_mcps: list[str],
-    env_map: dict[str, str],
-    pubmed_paths: Optional[tuple[Path, Path]],
-    arxiv_storage: Path,
-) -> dict[str, dict]:
-    """Build host-agnostic MCP server specs (for Antigravity / Claude JSON)."""
-    servers: dict[str, dict] = {}
-    for mid in selected_mcps:
-        if mid == "pubmed-mcp" and pubmed_paths is not None:
-            py_path, srv_path = pubmed_paths
-            env_dict = {}
-            if env_map.get("NCBI_API_KEY"):
-                env_dict["NCBI_API_KEY"] = env_map["NCBI_API_KEY"]
-            if env_map.get("NCBI_EMAIL"):
-                env_dict["NCBI_EMAIL"] = env_map["NCBI_EMAIL"]
-            servers["pubmed-mcp"] = {
-                "command": str(py_path),
-                "args": [str(srv_path)],
-                "env": env_dict,
-            }
-        elif mid == "arxiv-mcp-server":
-            servers["arxiv-mcp-server"] = {
-                "command": "uvx",
-                "args": ["arxiv-mcp-server", "--storage-path", str(arxiv_storage)],
-            }
-        elif mid == "paper-search-mcp":
-            env_dict = {}
-            for k in ("SEMANTIC_SCHOLAR_API_KEY", "CORE_API_KEY", "IEEE_API_KEY"):
-                if env_map.get(k):
-                    env_dict[k] = env_map[k]
-            servers["paper-search-mcp"] = {
-                "command": "uvx",
-                "args": ["--with", "mcp<2", "paper-search-mcp"],
-                "env": env_dict,
-            }
-        elif mid == "serpapi-mcp":
-            key = env_map.get("SERPAPI_API_KEY", "").strip()
-            url_key = key if is_valid_env_value(key) else "${SERPAPI_API_KEY}"
-            servers["serpapi-mcp"] = {
-                "serverUrl": f"https://mcp.serpapi.com/{url_key}/mcp",
-            }
-    return servers
 
 
 def _hermes_saved_server_names(hermes_cli: str) -> set[str]:
@@ -780,12 +621,14 @@ def _configure_hermes_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
         for name, cfg in servers.items():
             if name == "serpapi-mcp":
                 if serpapi_key:
-                    print(f"   [INFO] Hermes akan meminta konfirmasi auth & paste Bearer token SERPAPI_API_KEY ({mask_secret(serpapi_key)}).")
+                    print(f"   [INFO] Hermes will prompt for auth confirmation & pasting Bearer token SERPAPI_API_KEY ({mask_secret(serpapi_key)}).")
                 cmd = [
                     hermes_cli, "mcp", "add", name,
                     "--url", "https://mcp.serpapi.com/mcp",
                     "--auth", "header",
                 ]
+            elif "serverUrl" in cfg:
+                cmd = [hermes_cli, "mcp", "add", name, "--url", cfg["serverUrl"]]
             else:
                 cmd = [hermes_cli, "mcp", "add", name, "--command", cfg["command"]]
                 env_items = cfg.get("env") or {}
@@ -809,31 +652,47 @@ def _configure_hermes_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
             saved_names = _hermes_saved_server_names(hermes_cli)
             missing_or_failed = {n: c for n, c in servers.items() if n not in saved_names}
             if not missing_or_failed:
-                print("   [OK] Hermes MCP ditambahkan via 'hermes mcp add'.")
+                print("   [OK] Hermes MCP added via 'hermes mcp add'.")
                 return
             if len(missing_or_failed) < len(servers):
                 added = [n for n in servers if n not in missing_or_failed]
-                print(f"   [OK] Hermes MCP ditambahkan via 'hermes mcp add': {', '.join(added)}")
+                print(f"   [OK] Hermes MCP added via 'hermes mcp add': {', '.join(added)}")
         else:
             saved_names = _hermes_saved_server_names(hermes_cli)
             missing_or_failed = {n: c for n, c in servers.items() if n not in saved_names} or dict(servers)
 
-    print("\n   [Hermes Fallback] Tambahkan snippet berikut ke ~/.hermes/config.yaml (pastikan 'pip install mcp'):")
+    print("\n   [Hermes Fallback] Add the following snippet to ~/.hermes/config.yaml (ensure 'pip install mcp'):")
+    print("   # Replace ${VAR} placeholders with your values from .env")
     print("   mcp_servers:")
     for name, cfg in missing_or_failed.items():
         if name == "serpapi-mcp":
             print("     serpapi-mcp:")
             print("       url: \"https://mcp.serpapi.com/mcp\"")
             print("       headers:")
-            print(f"         Authorization: \"Bearer {serpapi_key or '${SERPAPI_API_KEY}'}\"")
+            print("         Authorization: \"Bearer ${SERPAPI_API_KEY}\"")
+        elif "serverUrl" in cfg:
+            print(f"     {name}:")
+            print(f"       url: \"{cfg['serverUrl']}\"")
         else:
             print(f"     {name}:")
             print(f"       command: \"{cfg['command']}\"")
             print(f"       args: {json.dumps(cfg.get('args', []))}")
             if cfg.get("env"):
                 print("       env:")
-                for ek, ev in cfg["env"].items():
-                    print(f"         {ek}: \"{ev}\"")
+                for ek in cfg["env"]:
+                    print(f"         {ek}: \"${{{ek}}}\"")
+
+
+def _merge_json_host_mcp(host: str, label: str, servers: dict[str, dict], serpapi_key: str) -> None:
+    cfg_path = setup_core._json_host_path(host)
+    if cfg_path is None:
+        raise ValueError(f"Unsupported JSON MCP host: {host}")
+    host_servers, root_key = setup_core._host_specific_servers(host, servers, serpapi_key)
+    if root_key == "mcpServers":
+        path, bak = safe_merge_mcp_config(cfg_path, host_servers)
+    else:
+        path, bak = safe_merge_mcp_config(cfg_path, host_servers, root_key=root_key)
+    print(f"   [OK] {label} MCP merged into {path}" + (f" (backup: {bak})" if bak else ""))
 
 
 def _configure_claude_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
@@ -846,6 +705,11 @@ def _configure_claude_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
                     claude_cli, "mcp", "add", "-s", "user", "--transport", "http",
                     name, "https://mcp.serpapi.com/mcp",
                     "--header", f"Authorization: Bearer {serpapi_key or '${SERPAPI_API_KEY}'}",
+                ]
+            elif "serverUrl" in cfg:
+                cmd = [
+                    claude_cli, "mcp", "add", "-s", "user", "--transport", "http",
+                    name, cfg["serverUrl"],
                 ]
             else:
                 cmd = [claude_cli, "mcp", "add", "-s", "user", name]
@@ -863,22 +727,10 @@ def _configure_claude_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
                 all_ok = False
                 break
         if all_ok:
-            print("   [OK] Claude Code MCP ditambahkan via 'claude mcp add -s user'.")
+            print("   [OK] Claude Code MCP added via 'claude mcp add -s user'.")
             return
 
-    claude_cfg = Path.home() / ".claude.json"
-    claude_servers = {}
-    for name, cfg in servers.items():
-        if name == "serpapi-mcp":
-            claude_servers[name] = {
-                "type": "http",
-                "url": "https://mcp.serpapi.com/mcp",
-                "headers": {"Authorization": f"Bearer {serpapi_key or '${SERPAPI_API_KEY}'}"},
-            }
-        else:
-            claude_servers[name] = cfg
-    path, bak = safe_merge_mcp_config(claude_cfg, claude_servers)
-    print(f"   [OK] Claude Code MCP digabungkan ke {path}" + (f" (backup: {bak})" if bak else ""))
+    _merge_json_host_mcp("claude", "Claude Code", servers, serpapi_key)
 
 
 def _configure_codex_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
@@ -888,6 +740,8 @@ def _configure_codex_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
         for name, cfg in servers.items():
             if name == "serpapi-mcp":
                 cmd = [codex_cli, "mcp", "add", name, "--url", "https://mcp.serpapi.com/mcp"]
+            elif "serverUrl" in cfg:
+                cmd = [codex_cli, "mcp", "add", name, "--url", cfg["serverUrl"]]
             else:
                 cmd = [codex_cli, "mcp", "add", name]
                 for ek, ev in (cfg.get("env") or {}).items():
@@ -904,212 +758,351 @@ def _configure_codex_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
                 all_ok = False
                 break
         if all_ok:
-            print("   [OK] Codex MCP ditambahkan via 'codex mcp add'.")
+            print("   [OK] Codex MCP added via 'codex mcp add'.")
             if "serpapi-mcp" in servers:
-                print("   [Catatan Codex] Tambahkan header otorisasi berikut di ~/.codex/config.toml untuk serpapi-mcp:")
+                print("   [Codex Note] Add the following authorization header to ~/.codex/config.toml for serpapi-mcp:")
+                print("   # Replace ${SERPAPI_API_KEY} with your key from .env")
                 print("   [mcp_servers.serpapi-mcp.http_headers]")
-                print(f'   Authorization = "Bearer {serpapi_key or "${SERPAPI_API_KEY}"}"')
+                print('   Authorization = "Bearer ${SERPAPI_API_KEY}"')
             return
 
-    print("\n   [Codex Fallback] Tambahkan snippet berikut ke ~/.codex/config.toml:")
+    print("\n   [Codex Fallback] Add the following snippet to ~/.codex/config.toml:")
+    print("   # Replace ${VAR} placeholders with your values from .env")
     for name, cfg in servers.items():
         print(f"   [mcp_servers.{name}]")
         if name == "serpapi-mcp":
             print('   url = "https://mcp.serpapi.com/mcp"')
             print('   [mcp_servers.serpapi-mcp.http_headers]')
-            print(f'   Authorization = "Bearer {serpapi_key or "${SERPAPI_API_KEY}"}"')
+            print('   Authorization = "Bearer ${SERPAPI_API_KEY}"')
+        elif "serverUrl" in cfg:
+            print(f'   url = "{cfg["serverUrl"]}"')
         else:
             print(f'   command = {json.dumps(cfg["command"])}')
             print(f'   args = {json.dumps(cfg.get("args", []))}')
             if cfg.get("env"):
                 print(f"   [mcp_servers.{name}.env]")
-                for ek, ev in cfg["env"].items():
-                    print(f'   {ek} = {json.dumps(ev)}')
+                for ek in cfg["env"]:
+                    print(f'   {ek} = "${{{ek}}}"')
+
+
+def _configure_cursor_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
+    _merge_json_host_mcp("cursor", "Cursor", servers, serpapi_key)
+
+
+def _configure_windsurf_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
+    _merge_json_host_mcp("windsurf", "Windsurf", servers, serpapi_key)
+
+
+def _configure_gemini_cli_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
+    _merge_json_host_mcp("gemini", "Gemini CLI", servers, serpapi_key)
+
+
+def _configure_opencode_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
+    _merge_json_host_mcp("opencode", "OpenCode", servers, serpapi_key)
+
+
+def _configure_copilot_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
+    _merge_json_host_mcp("copilot", "GitHub Copilot", servers, serpapi_key)
+
+
+def _parse_mcp_selection(raw_tokens: list[str]) -> list[str]:
+    """Resolve MCP server names, numbers (1-10), or 'all' into canonical MCP IDs."""
+    return setup_core._parse_mcp_selection(
+        raw_tokens,
+        on_unknown=lambda tok: print(f"   [WARNING] Unknown MCP server '{tok}' (ignored)."),
+    )
 
 
 def run_stage_4_mcp(
     lines: list[str],
     default_platforms: list[str],
+    selected_mcp_ids: Optional[list[str]] = None,
+    dry_run: bool = False,
 ) -> None:
-    print("\n=== STAGE 4/4: MCP AUTO-SETUP & SAFE MERGE ===")
+    print("\n=== STAGE 4/4: MCP AUTO-SETUP & SAFE MERGE" + (" (DRY-RUN)" if dry_run else "") + " ===")
     has_uv, has_git = _print_mcp_prereq_status()
 
-    print("\nPilih MCP Server untuk dipasang:")
-    print("  [1] pubmed-mcp        (auto-clone aeghnnsw/pubmed-mcp + venv terisolasi)")
-    print("  [2] arxiv-mcp-server  (uvx, storage absolut, butuh Python 3.11+)")
-    print("  [3] paper-search-mcp  (uvx, multi-database)")
-    print("  [4] serpapi-mcp       (Remote Streamable HTTP untuk Google Scholar)")
-    print("  [5] Semua")
-    print("  [0] Lewati (default)")
-    mcp_pick = _read_input("Pilihan MCP [0-5, pisah koma] (default: 0): ") or "0"
-
-    mcp_map = {
-        "1": "pubmed-mcp",
-        "2": "arxiv-mcp-server",
-        "3": "paper-search-mcp",
-        "4": "serpapi-mcp",
-    }
-    selected_mcps: list[str] = []
-    for tok in mcp_pick.replace(" ", ",").split(","):
-        tok = tok.strip()
-        if not tok or tok == "0":
-            continue
-        if tok == "5":
-            for mid in mcp_map.values():
-                if mid not in selected_mcps:
-                    selected_mcps.append(mid)
-        elif tok in mcp_map:
-            mid = mcp_map[tok]
-            if mid not in selected_mcps:
-                selected_mcps.append(mid)
+    if selected_mcp_ids is not None:
+        selected_mcps = _parse_mcp_selection(selected_mcp_ids)
+        if selected_mcps:
+            print(f"   Selected MCP server(s) (--mcp): {', '.join(selected_mcps)}")
+    else:
+        print("\nSelect MCP Server(s) to install:")
+        print("  [1] pubmed-mcp        (auto-clone aeghnnsw/pubmed-mcp + isolated venv)")
+        print("  [2] arxiv-mcp-server  (uvx, absolute storage path, requires Python 3.11+)")
+        print("  [3] paper-search-mcp  (uvx, multi-database)")
+        print("  [4] serpapi-mcp       (Remote Streamable HTTP for Google Scholar)")
+        print("  [5] openalex-mcp      (Official OpenAlex Remote Streamable HTTP + OAuth 2.1)")
+        print("  [6] hal-mcp           (Official CCSD HAL Remote Streamable HTTP, free without auth)")
+        print("  [7] scix-mcp          (Official adsabs/scix-mcp via npx, requires Node.js & NASA_ADS_API_KEY)")
+        print("  [8] sitaka-mcp        (Built-in zero-dependency stdio server for all 25 providers + SUPP.AI + Shamela)")
+        print("  [9] shamela-mcp       (Official Maktabah Shamela Remote Streamable HTTP, 8,000+ books, free without auth)")
+        print(" [10] All")
+        print("  [0] Skip (default)")
+        mcp_pick = _read_input("MCP choices [0-10, comma-separated] (default: 0): ") or "0"
+        selected_mcps = _parse_mcp_selection([mcp_pick])
 
     if not selected_mcps:
-        print("   Stage 4 MCP dilewati.")
+        print("   Stage 4 MCP skipped.")
         return
 
     # Host selection
-    valid_hosts = ("antigravity", "hermes", "claude", "codex")
+    valid_hosts = (
+        "antigravity",
+        "hermes",
+        "claude",
+        "codex",
+        "cursor",
+        "windsurf",
+        "gemini",
+        "opencode",
+        "copilot",
+    )
     normalized_defaults = [p.lower() for p in default_platforms if p.lower() in valid_hosts]
     if normalized_defaults:
         hosts = normalized_defaults
-        print(f"   Target host MCP (dari installer): {', '.join(hosts)}")
+        print(f"   Target MCP host(s) (from installer): {', '.join(hosts)}")
     else:
-        print("\nPilih host AI Agent tujuan MCP:")
-        print("  1. Antigravity (~/.gemini/config/mcp_config.json)")
-        print("  2. Hermes")
-        print("  3. Claude Code")
-        print("  4. Codex")
-        print("  5. Semua")
-        host_pick = _read_input("Pilihan host [1-5, pisah koma] (default: 1): ") or "1"
-        host_map = {"1": "antigravity", "2": "hermes", "3": "claude", "4": "codex"}
+        print("\nSelect target AI Agent host(s) for MCP:")
+        print("  1. Antigravity     (~/.gemini/config/mcp_config.json)")
+        print("  2. Hermes          (~/.hermes/config.yaml)")
+        print("  3. Claude Code     (~/.claude.json)")
+        print("  4. Codex           (~/.codex/config.toml)")
+        print("  5. Cursor          (~/.cursor/mcp.json)")
+        print("  6. Windsurf        (~/.codeium/windsurf/mcp_config.json)")
+        print("  7. Gemini CLI      (~/.gemini/settings.json)")
+        print("  8. OpenCode        (~/.config/opencode/opencode.json)")
+        print("  9. GitHub Copilot  (~/.copilot/mcp-config.json)")
+        print(" 10. All")
+        host_pick = _read_input("Host choices [1-10, comma-separated] (default: 1): ") or "1"
+        host_map = {
+            "1": "antigravity",
+            "2": "hermes",
+            "3": "claude",
+            "4": "codex",
+            "5": "cursor",
+            "6": "windsurf",
+            "7": "gemini",
+            "8": "opencode",
+            "9": "copilot",
+        }
+        host_aliases = {
+            "claude-code": "claude",
+            "gemini-cli": "gemini",
+            "github-copilot": "copilot",
+        }
         hosts = []
         for tok in host_pick.replace(" ", ",").split(","):
             tok = tok.strip().lower()
-            if tok in ("5", "all"):
+            if tok in ("10", "all"):
                 hosts = list(valid_hosts)
                 break
-            if tok in host_map and host_map[tok] not in hosts:
-                hosts.append(host_map[tok])
-            elif tok in valid_hosts and tok not in hosts:
-                hosts.append(tok)
+            resolved = host_map.get(tok) or host_aliases.get(tok) or (tok if tok in valid_hosts else None)
+            if resolved and resolved not in hosts:
+                hosts.append(resolved)
 
     if not hosts:
-        print("   Tidak ada host dipilih; MCP setup dibatalkan.")
+        print("   No host selected; MCP setup cancelled.")
         return
 
-    env_map = {
-        k: (val if is_valid_env_value(val := get_line_env_value(lines, k)) else "")
-        for k in (
-            "NCBI_API_KEY",
-            "NCBI_EMAIL",
-            "SEMANTIC_SCHOLAR_API_KEY",
-            "CORE_API_KEY",
-            "IEEE_API_KEY",
-            "SERPAPI_API_KEY",
-        )
-    }
+    env_map = setup_core._extract_mcp_env_map(lines)
 
     pubmed_paths: Optional[tuple[Path, Path]] = None
     if "pubmed-mcp" in selected_mcps:
-        if not has_git:
-            print("   [SKIP] pubmed-mcp dilewati karena 'git' tidak ditemukan.")
+        if dry_run:
+            install_dir = Path.home() / ".sitaka" / "mcp-servers" / "pubmed-mcp"
+            venv_py = (
+                install_dir / ".venv" / "Scripts" / "python.exe"
+                if os.name == "nt"
+                else install_dir / ".venv" / "bin" / "python"
+            )
+            pubmed_paths = (venv_py, install_dir / "server.py")
+            print(f"   [DRY-RUN] Would clone/update pubmed-mcp at {install_dir}")
+        elif not has_git:
+            print("   [SKIP] pubmed-mcp skipped because 'git' was not found.")
             selected_mcps = [m for m in selected_mcps if m != "pubmed-mcp"]
         else:
             try:
                 pubmed_paths = install_pubmed_mcp()
-                print(f"   [OK] pubmed-mcp siap di {pubmed_paths[1]}")
+                print(f"   [OK] pubmed-mcp ready at {pubmed_paths[1]}")
             except Exception as exc:  # noqa: BLE001
-                print(f"   [PERINGATAN] Gagal install pubmed-mcp: {exc}")
+                print(f"   [WARNING] Failed to install pubmed-mcp: {exc}")
                 selected_mcps = [m for m in selected_mcps if m != "pubmed-mcp"]
 
     if any(m in selected_mcps for m in ("arxiv-mcp-server", "paper-search-mcp")) and not has_uv:
-        print("   [PERINGATAN] 'uv/uvx' belum terpasang — arxiv-mcp-server & paper-search-mcp butuh uvx saat runtime.")
+        print("   [WARNING] 'uv/uvx' is not installed — arxiv-mcp-server & paper-search-mcp require uvx at runtime.")
+    if "scix-mcp" in selected_mcps and shutil.which("npx") is None:
+        print("   [WARNING] 'npx' is not installed — scix-mcp requires Node.js (npx) at runtime.")
 
     arxiv_storage = (Path.home() / ".sitaka" / "arxiv_papers").resolve()
     if "arxiv-mcp-server" in selected_mcps:
-        arxiv_storage.mkdir(parents=True, exist_ok=True)
-        print(f"   [OK] Folder penyimpanan arXiv dibuat: {arxiv_storage}")
+        if dry_run:
+            print(f"   [DRY-RUN] Would ensure arXiv storage directory: {arxiv_storage}")
+        else:
+            arxiv_storage.mkdir(parents=True, exist_ok=True)
+            print(f"   [OK] Created arXiv storage directory: {arxiv_storage}")
 
     if "serpapi-mcp" in selected_mcps and not is_valid_env_value(env_map.get("SERPAPI_API_KEY")):
-        print("   [INFO] SERPAPI_API_KEY belum terisi; serpapi-mcp memakai placeholder ${SERPAPI_API_KEY}.")
+        print("   [INFO] SERPAPI_API_KEY is not set; serpapi-mcp will use placeholder ${SERPAPI_API_KEY}.")
 
     servers = _build_mcp_payloads(selected_mcps, env_map, pubmed_paths, arxiv_storage)
     if not servers:
-        print("   Tidak ada MCP server yang siap dikonfigurasi.")
+        print("   No MCP servers ready to configure.")
+        return
+
+    if dry_run:
+        secret_values = [
+            v
+            for k, v in env_map.items()
+            if not k.endswith("_EMAIL") and is_valid_env_value(v)
+        ]
+        preview = _redact_preview_value(servers, secret_values)
+        print("\n   [DRY-RUN] No files were modified and no external CLIs were executed.")
+        for host in hosts:
+            target = HOST_CONFIG_TARGETS.get(host, host)
+            print(f"   [DRY-RUN] Host '{host}' -> {target}")
+        print(json.dumps({"mcpServers": preview}, indent=2, ensure_ascii=False))
         return
 
     serpapi_key = env_map.get("SERPAPI_API_KEY", "") if is_valid_env_value(env_map.get("SERPAPI_API_KEY")) else ""
 
     for host in hosts:
-        if host == "antigravity":
-            cfg_path = Path.home() / ".gemini" / "config" / "mcp_config.json"
-            path, bak = safe_merge_mcp_config(cfg_path, servers)
-            print(f"   [OK] Antigravity MCP digabungkan ke {path}" + (f" (backup: {bak})" if bak else ""))
-        elif host == "hermes":
-            _configure_hermes_mcp(servers, serpapi_key)
-        elif host == "claude":
-            _configure_claude_mcp(servers, serpapi_key)
-        elif host == "codex":
-            _configure_codex_mcp(servers, serpapi_key)
+        try:
+            if host == "antigravity":
+                _merge_json_host_mcp("antigravity", "Antigravity", servers, serpapi_key)
+            elif host == "hermes":
+                _configure_hermes_mcp(servers, serpapi_key)
+            elif host == "claude":
+                _configure_claude_mcp(servers, serpapi_key)
+            elif host == "codex":
+                _configure_codex_mcp(servers, serpapi_key)
+            elif host == "cursor":
+                _configure_cursor_mcp(servers, serpapi_key)
+            elif host == "windsurf":
+                _configure_windsurf_mcp(servers, serpapi_key)
+            elif host == "gemini":
+                _configure_gemini_cli_mcp(servers, serpapi_key)
+            elif host == "opencode":
+                _configure_opencode_mcp(servers, serpapi_key)
+            elif host == "copilot":
+                _configure_copilot_mcp(servers, serpapi_key)
+        except (json.JSONDecodeError, ValueError, OSError) as exc:
+            print(f"   [ERROR] Failed to configure MCP for '{host}': {exc}")
 
 
 def run_interactive(
     env_path: Path,
     reconfigure: bool = False,
     platforms: Optional[list[str]] = None,
+    stage: Optional[int] = None,
+    mcps: Optional[list[str]] = None,
+    dry_run: bool = False,
 ) -> None:
-    lines = sync_env_template(env_path)
+    if dry_run and stage == 4:
+        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
+    else:
+        lines = sync_env_template(env_path, example_path=REPO_ROOT / ".env.example")
     load_env(env_path, override=True)
     print_status_table()
 
-    lines = run_stage_1_email(lines, env_path, reconfigure=reconfigure)
-    lines = run_stage_2_packages(lines, env_path, reconfigure=reconfigure)
-    lines = run_stage_3_branches_and_upgrades(lines, env_path, reconfigure=reconfigure)
-    run_stage_4_mcp(lines, default_platforms=platforms or [])
+    if stage in (None, 1):
+        lines = run_stage_1_email(lines, env_path, reconfigure=reconfigure)
+    if stage in (None, 2):
+        lines = run_stage_2_packages(lines, env_path, reconfigure=reconfigure)
+    if stage in (None, 3):
+        lines = run_stage_3_branches_and_upgrades(lines, env_path, reconfigure=reconfigure)
+    if stage in (None, 4):
+        run_stage_4_mcp(lines, default_platforms=platforms or [], selected_mcp_ids=mcps, dry_run=dry_run)
+
+    if dry_run and stage == 4:
+        return
 
     save_env_lines(env_path, lines)
     load_env(env_path, override=True)
     print_status_table()
-    print(f"Konfigurasi tersimpan ke: {env_path}")
+    print(f"Configuration saved to: {env_path}")
     if shutil.which("sitaka-research"):
         doctor_cmd = "sitaka-research doctor"
     elif os.name == "nt":
         doctor_cmd = r".\.venv\Scripts\sitaka-research.exe doctor"
     else:
         doctor_cmd = "./.venv/bin/sitaka-research doctor"
-    print(f"Jalankan '{doctor_cmd}' kapan saja untuk mengecek status API Key.")
+    print(f"Run '{doctor_cmd}' anytime to check API Key status.")
 
 
 def _parse_platforms(raw_platforms: Optional[list[str]]) -> list[str]:
-    if not raw_platforms:
-        return []
-    parsed: list[str] = []
-    for item in raw_platforms:
-        for tok in item.replace(",", " ").split():
-            cleaned = tok.strip().lower()
-            if cleaned and cleaned not in parsed:
-                parsed.append(cleaned)
-    return parsed
+    return setup_core._parse_platforms(raw_platforms)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Sitaka Academic Research Suite 4-Stage Setup Wizard")
-    parser.add_argument("--check", action="store_true", help="Tampilkan status provider tanpa prompt")
-    parser.add_argument("--reconfigure", action="store_true", help="Izinkan mengganti API key/email yang sudah ada")
-    parser.add_argument("--platforms", nargs="*", default=[], help="Host MCP default (antigravity, hermes, claude, codex)")
-    parser.add_argument("--env", type=Path, default=REPO_ROOT / ".env", help="Path file .env target")
+    parser.add_argument("--check", action="store_true", help="Show provider status without prompting")
+    parser.add_argument("--reconfigure", action="store_true", help="Allow updating existing API keys/emails")
+    parser.add_argument(
+        "--sync-env",
+        action="store_true",
+        help="Create or sync .env from .env.example without prompting",
+    )
+    parser.add_argument(
+        "--platforms",
+        nargs="*",
+        default=[],
+        help="Default MCP hosts (antigravity, hermes, claude, codex, cursor, windsurf, gemini, opencode, copilot)",
+    )
+    parser.add_argument(
+        "--stage",
+        type=int,
+        choices=[1, 2, 3, 4],
+        default=None,
+        help="Run only a specific setup stage (1=Email, 2=Packages, 3=Branches, 4=MCP)",
+    )
+    parser.add_argument(
+        "--mcp",
+        nargs="*",
+        default=None,
+        help="Pre-select MCP servers for Stage 4 (e.g., sitaka-mcp hal-mcp or 'all')",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview Stage 4 MCP host changes without cloning, invoking CLIs, or writing config files",
+    )
+    parser.add_argument("--env", type=Path, default=REPO_ROOT / ".env", help="Target .env file path")
     args = parser.parse_args(argv)
+
+    if args.sync_env:
+        existed = args.env.exists()
+        before = args.env.read_text(encoding="utf-8") if existed else ""
+        sync_env_template(args.env, example_path=REPO_ROOT / ".env.example")
+        after = args.env.read_text(encoding="utf-8")
+        if not existed:
+            print(f"  Created {args.env.name} from .env.example.")
+        elif after != before:
+            print(f"  Synced new variables from .env.example into {args.env.name}.")
+        else:
+            print(f"  {args.env.name} is already up to date with .env.example.")
+        return 0
 
     load_env(args.env)
     if args.check:
         print_status_table()
         return 0
 
-    run_interactive(
-        env_path=args.env,
-        reconfigure=args.reconfigure,
-        platforms=_parse_platforms(args.platforms),
-    )
+    try:
+        run_interactive(
+            env_path=args.env,
+            reconfigure=args.reconfigure,
+            platforms=_parse_platforms(args.platforms),
+            stage=args.stage,
+            mcps=args.mcp,
+            dry_run=args.dry_run,
+        )
+    except KeyboardInterrupt:
+        print("\n[INTERRUPTED] Setup stopped by user. Any completed stages were already saved to .env.")
+        return 130
+    except EOFError:
+        print("\n[EOF] Input stream ended. Any completed stages were already saved to .env.")
+        return 0
     return 0
 
 

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "scix-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "scix-mcp"
+      ],
+      "env": {
+        "SCIX_API_TOKEN": "${NASA_ADS_API_KEY}"
+      }
+    }
+  }
+}
