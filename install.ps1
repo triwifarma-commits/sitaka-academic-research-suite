@@ -147,7 +147,7 @@ function Resolve-PlatformSelection {
         [Parameter(Mandatory = $true)][System.Collections.IDictionary]$PlatformMap,
         [string[]]$DetectedKeys = @("shared")
     )
-    $tokens = $RawChoice.ToLower().Split(@(",", " "), [System.StringSplitOptions]::RemoveEmptyEntries)
+    $tokens = @($RawChoice.ToLower() -split '[,\s]+' | Where-Object { $_ -ne "" })
     if ($tokens.Count -eq 0) {
         return @{ Ok = $false; Error = "Platform choice cannot be empty." }
     }
