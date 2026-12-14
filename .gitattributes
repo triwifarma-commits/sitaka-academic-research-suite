@@ -1,0 +1,25 @@
+# Default: normalize all text files to LF across OS (overrides Windows core.autocrlf=true)
+* text=auto eol=lf
+
+# Explicit shell & Windows script line endings
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Generated / vendored artifacts (keep GitHub PR diffs & language stats accurate)
+src/sitaka_research/ui/setup_wizard.html text eol=lf linguist-generated=true
+uv.lock text eol=lf linguist-generated=true
+
+# Binary files (never perform EOL conversion or text diff)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.zip binary
+*.tar.gz binary
+*.sqlite binary
+*.sqlite3 binary

@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: windows-latest
+            python-version: "3.12"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package with dev and export extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,export]"
+
+      - name: Run Ruff on src, scripts, and tests
+        run: ruff check src scripts tests
+
+      - name: Run Ruff across entire repository
+        run: ruff check .
+
+      - name: Run pytest
+        run: pytest -v
+
+  build-and-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/setup-wizard/package-lock.json
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[dev]"
+
+      - name: Build sdist and wheel without isolation
+        run: python -m build --no-isolation --outdir dist
+
+      - name: Inspect sdist and wheel contents
+        run: |
+          python - <<'PY'
+          import glob
+          import posixpath
+          import tarfile
+          import zipfile
+
+          sdists = glob.glob("dist/*.tar.gz")
+          wheels = glob.glob("dist/*.whl")
+          assert len(sdists) == 1, f"Expected 1 sdist, found {sdists}"
+          assert len(wheels) == 1, f"Expected 1 wheel, found {wheels}"
+
+          with tarfile.open(sdists[0], "r:gz") as tf:
+              sdist_names = [m.name for m in tf.getmembers()]
+
+          for req in (
+              "src/sitaka_research/py.typed",
+              "src/sitaka_research/ui/setup_wizard.html",
+              "LICENSE",
+              "THIRD_PARTY_NOTICES.md",
+          ):
+              assert any(n.endswith("/" + req) for n in sdist_names), f"Missing {req} in sdist"
+          assert not any(posixpath.basename(n) == ".env" for n in sdist_names), "Unexpected .env in sdist"
+
+          with zipfile.ZipFile(wheels[0], "r") as zf:
+              wheel_names = zf.namelist()
+
+          for req in (
+              "sitaka_research/py.typed",
+              "sitaka_research/ui/setup_wizard.html",
+          ):
+              assert req in wheel_names, f"Missing {req} in wheel"
+          for lic in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+              assert any(n.endswith("/" + lic) or n == lic for n in wheel_names), f"Missing {lic} in wheel"
+          assert not any(posixpath.basename(n) == ".env" for n in wheel_names), "Unexpected .env in wheel"
+
+          print(f"Verified sdist ({len(sdist_names)} entries) and wheel ({len(wheel_names)} entries)")
+          PY
+
+      - name: Install setup-wizard UI dependencies
+        run: npm --prefix ui/setup-wizard ci
+
+      - name: Build setup-wizard UI bundle
+        run: npm --prefix ui/setup-wizard run build
+
+      - name: Verify committed setup_wizard.html matches UI build
+        run: git diff --exit-code -- src/sitaka_research/ui/setup_wizard.html
