@@ -3,43 +3,49 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Iterable, Optional
+import platform
+import shutil
+from dataclasses import replace
+from typing import Any, Iterable, Optional
 
 import httpx
 
-from ..config import PROVIDER_SPECS_BY_ID, get_tier_mode
+from ..config import PROVIDER_SPECS_BY_ID, get_branch_modes, get_env, get_tier_mode, load_env
 from ..models import PaperRecord, ProviderSearchResult
-from .base import BaseProvider
-from .free_providers import (
-    ArxivProvider,
-    BioRxivProvider,
-    CrossrefProvider,
-    DataCiteProvider,
-    DBLPProvider,
-    DOAJProvider,
-    ERICProvider,
+from ..shamela import get_shamela_url
+from ..supp_ai import resolve_data_dir
+from .base import BaseProvider, Phase2Enricher
+from .biomedical import (
     EuropePMCProvider,
-    HALProvider,
-    OpenAIREProvider,
-    OpenAlexProvider,
-    OpenCitationsProvider,
     PLOSProvider,
     PubMedCentralProvider,
-    UnpaywallProvider,
-    ZenodoProvider,
+    PubMedProvider,
 )
-from .keyed_providers import (
+from .commercial import (
     COREProvider,
     GoogleScholarSerpAPIProvider,
     IEEEXploreProvider,
     NASAADSProvider,
-    PubMedProvider,
     ScopusProvider,
     SemanticScholarProvider,
     SpringerNatureProvider,
     WebOfScienceProvider,
 )
-
+from .enrichers import OpenCitationsProvider, UnpaywallProvider
+from .general import (
+    CrossrefProvider,
+    DataCiteProvider,
+    DBLPProvider,
+    DOAJProvider,
+    OpenAlexProvider,
+)
+from .preprints import ArxivProvider, BioRxivProvider
+from .repositories import (
+    ERICProvider,
+    HALProvider,
+    OpenAIREProvider,
+    ZenodoProvider,
+)
 
 _PROVIDER_CLASSES: dict[str, type[BaseProvider]] = {
     "openalex": OpenAlexProvider,
@@ -102,86 +108,103 @@ def list_provider_statuses() -> list[dict]:
     return rows
 
 
+def _supp_ai_status() -> dict[str, Any]:
+    raw_dir = get_env("SUPP_AI_DATA_DIR")
+    if not raw_dir:
+        return {"mode": "live_api", "data_dir": None}
+    try:
+        resolved = resolve_data_dir()
+        return {"mode": "local_sqlite", "data_dir": str(resolved) if resolved else raw_dir}
+    except FileNotFoundError as exc:
+        return {"mode": "misconfigured", "data_dir": raw_dir, "error": str(exc)}
+
+
+def collect_doctor_status() -> dict[str, Any]:
+    """Build the canonical doctor diagnostics payload shared by CLI and MCP."""
+    from .. import __version__
+
+    env_path = load_env()
+    rows = list_provider_statuses()
+    ready = [r["id"] for r in rows if r["status"] == "READY"]
+    needs_email = [{"id": r["id"], "env_vars": r["env_vars"]} for r in rows if r["status"] == "NEEDS_EMAIL"]
+    needs_key = [
+        {"id": r["id"], "env_vars": r["env_vars"], "signup_url": r["signup_url"]}
+        for r in rows
+        if r["status"] == "NEEDS_API_KEY"
+    ]
+    return {
+        "env_path": str(env_path) if env_path else None,
+        "ready_count": len(ready),
+        "total_providers": len(rows),
+        "ready_providers": ready,
+        "needs_email": needs_email,
+        "needs_api_key": needs_key,
+        "modes": get_branch_modes(),
+        "tools": {
+            "uv": shutil.which("uv") is not None,
+            "uvx": shutil.which("uvx") is not None,
+            "git": shutil.which("git") is not None,
+            "npx": shutil.which("npx") is not None,
+        },
+        "supp_ai": _supp_ai_status(),
+        "shamela": {"mode": "remote_mcp", "endpoint": get_shamela_url()},
+        "server_version": __version__,
+        "python_version": platform.python_version(),
+    }
+
+
 def deduplicate_papers(papers: Iterable[PaperRecord]) -> list[PaperRecord]:
-    """Deduplicate papers by normalized DOI first, then normalized title."""
-    seen_dois: set[str] = set()
-    seen_titles: set[str] = set()
+    """Deduplicate and non-destructively merge papers by DOI, PMID, PMCID, arXiv ID, then title+year."""
+    doi_idx: dict[str, int] = {}
+    pmid_idx: dict[str, int] = {}
+    pmcid_idx: dict[str, int] = {}
+    arxiv_idx: dict[str, int] = {}
+    title_idx: dict[str, list[int]] = {}
     unique: list[PaperRecord] = []
+
+    def _register(idx: int, rec: PaperRecord, extra_title: str = "") -> None:
+        if doi := rec.normalized_doi():
+            doi_idx.setdefault(doi, idx)
+        if pmid := rec.normalized_pmid():
+            pmid_idx.setdefault(pmid, idx)
+        if pmcid := rec.normalized_pmcid():
+            pmcid_idx.setdefault(pmcid, idx)
+        if arxiv_id := rec.normalized_arxiv_id():
+            arxiv_idx.setdefault(arxiv_id, idx)
+        for tkey in (rec.normalized_title(), extra_title):
+            if tkey:
+                slots = title_idx.setdefault(tkey, [])
+                if idx not in slots:
+                    slots.append(idx)
+
+    def _find_match(rec: PaperRecord) -> Optional[int]:
+        if (doi := rec.normalized_doi()) and doi in doi_idx:
+            return doi_idx[doi]
+        if (pmid := rec.normalized_pmid()) and pmid in pmid_idx:
+            return pmid_idx[pmid]
+        if (pmcid := rec.normalized_pmcid()) and pmcid in pmcid_idx:
+            return pmcid_idx[pmcid]
+        if (arxiv_id := rec.normalized_arxiv_id()) and arxiv_id in arxiv_idx:
+            return arxiv_idx[arxiv_id]
+        if (tkey := rec.normalized_title()) and tkey in title_idx:
+            for candidate_idx in title_idx[tkey]:
+                existing = unique[candidate_idx]
+                if existing.year is None or rec.year is None or abs(existing.year - rec.year) <= 1:
+                    return candidate_idx
+        return None
+
     for p in papers:
-        doi = p.normalized_doi()
-        norm_title = " ".join(p.title.lower().split())
-        if doi and doi in seen_dois:
-            continue
-        if norm_title and norm_title in seen_titles:
-            continue
-        if doi:
-            seen_dois.add(doi)
-        if norm_title:
-            seen_titles.add(norm_title)
-        unique.append(p)
+        match_idx = _find_match(p)
+        if match_idx is not None:
+            merged = unique[match_idx].merge_with(p)
+            unique[match_idx] = merged
+            _register(match_idx, merged, extra_title=p.normalized_title())
+        else:
+            cloned = replace(p, authors=list(p.authors), sources=list(p.sources))
+            new_idx = len(unique)
+            unique.append(cloned)
+            _register(new_idx, cloned)
     return unique
-
-
-_PHASE2_ENRICHERS = {"unpaywall", "opencitations"}
-
-
-async def _enrich_unpaywall(
-    provider: BaseProvider, unique_papers: list[PaperRecord], client: httpx.AsyncClient
-) -> ProviderSearchResult:
-    if not provider.is_configured():
-        return ProviderSearchResult(
-            provider_id="unpaywall",
-            status="skipped_missing_key",
-            message=provider.missing_key_hint(),
-        )
-    targets = [p for p in unique_papers if p.normalized_doi() and not p.pdf_url][:10]
-    if not targets:
-        return ProviderSearchResult(
-            provider_id="unpaywall",
-            status="ok",
-            message="DOI->PDF enricher (no DOIs missing PDF to enrich).",
-        )
-    resolved = await asyncio.gather(
-        *[provider.resolve_doi(p.normalized_doi() or "", client) for p in targets],  # type: ignore[attr-defined]
-        return_exceptions=True,
-    )
-    enriched = 0
-    for paper, pdf_or_err in zip(targets, resolved):
-        if isinstance(pdf_or_err, str) and pdf_or_err:
-            paper.pdf_url = pdf_or_err
-            paper.open_access = True
-            enriched += 1
-    return ProviderSearchResult(
-        provider_id="unpaywall",
-        status="ok",
-        message=f"DOI->PDF enricher (resolved {enriched}/{len(targets)} OA PDFs).",
-    )
-
-
-async def _enrich_opencitations(
-    provider: BaseProvider, unique_papers: list[PaperRecord], client: httpx.AsyncClient
-) -> ProviderSearchResult:
-    targets = [p for p in unique_papers if p.normalized_doi() and p.citations is None][:10]
-    if not targets:
-        return ProviderSearchResult(
-            provider_id="opencitations",
-            status="ok",
-            message="DOI->Citation enricher (no DOIs missing citation count).",
-        )
-    resolved = await asyncio.gather(
-        *[provider.resolve_citations(p.normalized_doi() or "", client) for p in targets],  # type: ignore[attr-defined]
-        return_exceptions=True,
-    )
-    enriched = 0
-    for paper, count_or_err in zip(targets, resolved):
-        if isinstance(count_or_err, int):
-            paper.citations = count_or_err
-            enriched += 1
-    return ProviderSearchResult(
-        provider_id="opencitations",
-        status="ok",
-        message=f"DOI->Citation enricher (resolved {enriched}/{len(targets)} counts).",
-    )
 
 
 async def search_all(
@@ -195,30 +218,49 @@ async def search_all(
     selected = [get_provider(pid) for pid in selected_ids]
     effective_tier = get_tier_mode(tier_mode)
 
-    phase1_providers = [p for p in selected if p.spec.id not in _PHASE2_ENRICHERS]
-    unpaywall_provider = next((p for p in selected if p.spec.id == "unpaywall"), None)
-    opencitations_provider = next((p for p in selected if p.spec.id == "opencitations"), None)
+    phase1_providers = [p for p in selected if not isinstance(p, Phase2Enricher)]
+    phase2_enrichers = [p for p in selected if isinstance(p, Phase2Enricher)]
 
-    async def _run_provider(p: BaseProvider, client: httpx.AsyncClient) -> ProviderSearchResult:
+    def _tier_skipped(p: BaseProvider) -> Optional[ProviderSearchResult]:
         if effective_tier == "free" and p.spec.tier != "free":
             return ProviderSearchResult(
                 provider_id=p.spec.id,
                 status="skipped_missing_key",
                 message="Skipped in tier mode 'free' (requires API key / commercial tier).",
             )
+        return None
+
+    async def _run_provider(p: BaseProvider, client: httpx.AsyncClient) -> ProviderSearchResult:
+        if skipped := _tier_skipped(p):
+            return skipped
         return await p.safe_search(query=query, limit=limit_per_provider, client=client)
+
+    async def _run_enricher(
+        enricher: Phase2Enricher,
+        papers: list[PaperRecord],
+        client: httpx.AsyncClient,
+    ) -> ProviderSearchResult:
+        if skipped := _tier_skipped(enricher):
+            return skipped
+        return await enricher.enrich_papers(papers, client)
 
     async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
         results = list(await asyncio.gather(*[_run_provider(p, client) for p in phase1_providers]))
         all_papers = [paper for res in results for paper in res.papers]
         unique_papers = deduplicate_papers(all_papers)
 
-        phase2_tasks = []
-        if unpaywall_provider is not None:
-            phase2_tasks.append(_enrich_unpaywall(unpaywall_provider, unique_papers, client))
-        if opencitations_provider is not None:
-            phase2_tasks.append(_enrich_opencitations(opencitations_provider, unique_papers, client))
-        if phase2_tasks:
-            results.extend(await asyncio.gather(*phase2_tasks))
+        if phase2_enrichers:
+            if phase1_providers:
+                phase2_results = await asyncio.gather(
+                    *[_run_enricher(enricher, unique_papers, client) for enricher in phase2_enrichers]
+                )
+                results.extend(phase2_results)
+            else:
+                direct_results = await asyncio.gather(
+                    *[_run_provider(enricher, client) for enricher in phase2_enrichers]
+                )
+                results.extend(direct_results)
+                direct_papers = [paper for res in direct_results for paper in res.papers]
+                unique_papers = deduplicate_papers([*unique_papers, *direct_papers])
 
     return unique_papers, results

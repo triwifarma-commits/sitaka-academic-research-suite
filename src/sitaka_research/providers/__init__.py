@@ -1,5 +1,21 @@
-"""Academic search provider implementations and registry."""
+"""Academic provider implementations, base interfaces, and central async registry."""
 
-from .registry import PROVIDERS, get_provider, list_provider_statuses, search_all
+from .base import BaseProvider, Phase2Enricher, ProviderBlockedError
+from .registry import (
+    PROVIDERS,
+    deduplicate_papers,
+    get_provider,
+    list_provider_statuses,
+    search_all,
+)
 
-__all__ = ["PROVIDERS", "get_provider", "list_provider_statuses", "search_all"]
+__all__ = [
+    "BaseProvider",
+    "PROVIDERS",
+    "Phase2Enricher",
+    "ProviderBlockedError",
+    "deduplicate_papers",
+    "get_provider",
+    "list_provider_statuses",
+    "search_all",
+]
