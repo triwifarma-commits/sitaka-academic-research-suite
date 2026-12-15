@@ -297,7 +297,7 @@ def sync_env_template(env_path: Path, example_path: Optional[Path] = None) -> li
         merged = list(existing_lines)
         if merged and merged[-1].strip():
             merged.append("")
-        merged.append("# --- Added from .env.example ---")
+        merged.append("# Added from .env.example")
         merged.extend(missing_lines)
         save_env_lines(env_path, merged)
         return merged

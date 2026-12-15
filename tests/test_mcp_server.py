@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -992,3 +993,51 @@ def test_setup_wizard_test_key_use_saved_reads_env_without_exposing_secret(tmp_p
     assert seen_calls == [("CORE_API_KEY", "saved_core_secret_8888")]
     assert "saved_core_secret_8888" not in json.dumps(resp)
     assert resp["result"]["structuredContent"]["status"] == "valid"
+
+
+def test_setup_wizard_test_key_openaire_secret_pairs_with_client_id(tmp_path: Path, monkeypatch) -> None:
+    from sitaka_research import setup_core
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("", encoding="utf-8")
+    monkeypatch.setattr(setup_core, "default_env_path", lambda: env_file)
+    for var in ("OPENAIRE_CLIENT_ID", "OPENAIRE_CLIENT_SECRET"):
+        monkeypatch.delenv(var, raising=False)
+
+    missing_resp = mcp_server.handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 904,
+            "method": "tools/call",
+            "params": {
+                "name": "setup_wizard_test_key",
+                "arguments": {"var": "OPENAIRE_CLIENT_SECRET", "value": "oa_sec_123"},
+            },
+        }
+    )
+    assert missing_resp is not None and missing_resp["result"]["isError"] is False
+    assert missing_resp["result"]["structuredContent"]["status"] == "unverified"
+    assert "OPENAIRE_CLIENT_ID" in missing_resp["result"]["structuredContent"]["message"]
+
+    env_file.write_text("OPENAIRE_CLIENT_ID=oa_id_456\n", encoding="utf-8")
+    paired_calls: list[tuple[str, str]] = []
+
+    def fake_pair_test(client_id: str, client_secret: str):
+        paired_calls.append((client_id, client_secret))
+        return "valid", "VALID (HTTP 200)"
+
+    monkeypatch.setattr(mcp_server, "live_test_openaire_client_credentials", fake_pair_test)
+    paired_resp = mcp_server.handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 905,
+            "method": "tools/call",
+            "params": {
+                "name": "setup_wizard_test_key",
+                "arguments": {"var": "OPENAIRE_CLIENT_SECRET", "value": "oa_sec_123"},
+            },
+        }
+    )
+    assert paired_resp is not None and paired_resp["result"]["isError"] is False
+    assert paired_calls == [("oa_id_456", "oa_sec_123")]
+    assert paired_resp["result"]["structuredContent"]["status"] == "valid"

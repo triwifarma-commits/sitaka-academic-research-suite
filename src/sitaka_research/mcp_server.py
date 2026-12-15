@@ -1296,10 +1296,25 @@ async def _call_tool_async(
                 {"error": "Parameters 'var' and 'value' (or 'use_saved=true') must be provided."},
                 is_error=True,
             )
-        if var == "OPENAIRE_CLIENT_ID" and not secondary:
-            secondary = get_saved_env_value("OPENAIRE_CLIENT_SECRET")
-        if var == "OPENAIRE_CLIENT_ID" and secondary:
-            status, message = await asyncio.to_thread(live_test_openaire_client_credentials, value, secondary)
+        if var == "OPENAIRE_CLIENT_ID":
+            if not secondary:
+                secondary = get_saved_env_value("OPENAIRE_CLIENT_SECRET")
+            if secondary:
+                status, message = await asyncio.to_thread(live_test_openaire_client_credentials, value, secondary)
+            else:
+                status, message = (
+                    "unverified",
+                    "Save or enter OPENAIRE_CLIENT_SECRET to test OpenAIRE Basic credentials.",
+                )
+        elif var == "OPENAIRE_CLIENT_SECRET":
+            client_id = secondary or get_saved_env_value("OPENAIRE_CLIENT_ID")
+            if client_id:
+                status, message = await asyncio.to_thread(live_test_openaire_client_credentials, client_id, value)
+            else:
+                status, message = (
+                    "unverified",
+                    "Save or enter OPENAIRE_CLIENT_ID to test OpenAIRE Basic credentials.",
+                )
         else:
             status, message = await asyncio.to_thread(live_test_key, var, value)
         return _tool_result({"status": status, "message": message})
