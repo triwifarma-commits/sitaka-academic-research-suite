@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -103,17 +102,23 @@ def test_doctor_human_escapes_bracketed_paths_and_lists_missing(monkeypatch: pyt
     assert "Scopus (Elsevier) (SCOPUS_API_KEY) -> https://dev.elsevier.com/" in rendered
 
 
-def test_setup_forwards_flags_and_supports_cwd_fallback(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_setup_forwards_flags_and_supports_cli_and_headless_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from sitaka_research import setup_cli
+
     _, err_buf = _bind_consoles(monkeypatch)
-    captured: list[list[str]] = []
+    captured_argv: list[list[str]] = []
 
-    def fake_run(cmd: list[str], check: bool = False) -> subprocess.CompletedProcess[str]:
-        captured.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0)
+    def fake_setup_cli_main(argv: list[str] | None = None) -> int:
+        captured_argv.append(list(argv or []))
+        return 0
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(setup_cli, "main", fake_setup_cli_main)
     env_file = tmp_path / ".env"
 
+    # Non-interactive flags always route to setup_cli in-process.
     rc = cli.main(
         [
             "setup",
@@ -133,9 +138,8 @@ def test_setup_forwards_flags_and_supports_cwd_fallback(monkeypatch: pytest.Monk
         ]
     )
     assert rc == 0
-    assert len(captured) == 1
-    cmd = captured[0]
-    assert cmd[1].endswith("setup_wizard.py")
+    assert len(captured_argv) == 1
+    cmd = captured_argv[0]
     assert "--check" in cmd
     assert "--reconfigure" in cmd
     assert "--sync-env" in cmd
@@ -143,28 +147,100 @@ def test_setup_forwards_flags_and_supports_cwd_fallback(monkeypatch: pytest.Monk
     assert "--platforms" in cmd and "cursor" in cmd and "windsurf" in cmd
     assert "--stage" in cmd and "4" in cmd
     assert "--mcp" in cmd and "sitaka-mcp" in cmd and "hal-mcp" in cmd
+
+    # --cli forces terminal setup_cli even on desktop; headless auto-falls back to CLI.
+    monkeypatch.setattr(cli, "_can_launch_desktop_gui", lambda: True)
+    assert cli.main(["setup", "--cli", "--reconfigure"]) == 0
+    assert captured_argv[-1] == ["--reconfigure"]
+
+    monkeypatch.setattr(cli, "_can_launch_desktop_gui", lambda: False)
+    assert cli.main(["setup", "--env", str(env_file)]) == 0
+    assert captured_argv[-1] == ["--env", str(env_file)]
     assert err_buf.getvalue() == ""
 
-    # Missing wizard path should print clean error on stderr and return 1.
-    monkeypatch.setattr(cli, "_find_setup_wizard", lambda: None)
-    assert cli.main(["setup"]) == 1
-    assert "Setup wizard not found" in err_buf.getvalue()
-    assert "[red]" not in err_buf.getvalue()
 
+def test_setup_gui_default_desktop_and_flag_validation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from sitaka_research import setup_cli, setup_gui
 
-def test_find_setup_wizard_cwd_fallback(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    fake_pkg_cli = tmp_path / "site-packages" / "sitaka_research" / "cli.py"
-    fake_pkg_cli.parent.mkdir(parents=True)
-    fake_pkg_cli.write_text("# stub\n", encoding="utf-8")
+    _, err_buf = _bind_consoles(monkeypatch)
+    calls: list[dict[str, object]] = []
 
-    cwd_dir = tmp_path / "checkout"
-    cwd_wizard = cwd_dir / "scripts" / "setup_wizard.py"
-    cwd_wizard.parent.mkdir(parents=True)
-    cwd_wizard.write_text("# wizard\n", encoding="utf-8")
+    def fake_run_standalone(**kwargs: object) -> int:
+        calls.append(kwargs)
+        return 0
 
-    monkeypatch.setattr(cli, "__file__", str(fake_pkg_cli))
-    monkeypatch.chdir(cwd_dir)
-    assert cli._find_setup_wizard() == cwd_wizard
+    monkeypatch.setattr(setup_gui, "run_standalone_wizard", fake_run_standalone)
+
+    env_file = tmp_path / ".env"
+
+    # On a desktop session, `sitaka-research setup` defaults to GUI mode.
+    monkeypatch.setattr(cli, "_can_launch_desktop_gui", lambda: True)
+    assert cli.main(["setup", "--env", str(env_file)]) == 0
+    assert calls[-1] == {
+        "env_path": env_file,
+        "stage": None,
+        "platforms": [],
+        "mcps": None,
+        "open_browser": True,
+    }
+
+    # --gui and --window work even in headless environments when explicitly requested.
+    monkeypatch.setattr(cli, "_can_launch_desktop_gui", lambda: False)
+    rc = cli.main(
+        [
+            "setup",
+            "--gui",
+            "--no-browser",
+            "--env",
+            str(env_file),
+            "--stage",
+            "4",
+            "--platforms",
+            "claude",
+            "antigravity",
+            "--mcp",
+            "sitaka-mcp",
+        ]
+    )
+    assert rc == 0
+    assert calls[-1] == {
+        "env_path": env_file,
+        "stage": 4,
+        "platforms": ["claude", "antigravity"],
+        "mcps": ["sitaka-mcp"],
+        "open_browser": False,
+    }
+
+    assert cli.main(["setup", "--window"]) == 0
+    assert calls[-1]["open_browser"] is True
+
+    # Fail-fast on invalid flag combinations.
+    assert cli.main(["setup", "--gui", "--cli"]) == 1
+    assert cli.main(["setup", "--cli", "--no-browser"]) == 1
+    assert cli.main(["setup", "--no-browser"]) == 1  # headless without --gui
+    assert "--no-browser" in err_buf.getvalue()
+
+    for bad_flag in ("--check", "--sync-env", "--dry-run"):
+        assert cli.main(["setup", "--gui", bad_flag]) == 1
+
+    assert cli.main(["setup", "--gui", "--stage", "5"]) == 0
+    assert calls[-1]["stage"] == 5
+    assert cli.main(["setup", "--cli", "--stage", "5"]) == 1
+
+    # Direct setup_cli.main --gui delegates to setup_gui.run_standalone_wizard.
+    assert setup_cli.main(["--gui", "--no-browser", "--env", str(env_file), "--stage", "2", "--platforms", "cursor"]) == 0
+    assert calls[-1] == {
+        "env_path": env_file,
+        "stage": 2,
+        "platforms": ["cursor"],
+        "mcps": None,
+        "open_browser": False,
+    }
+    assert setup_cli.main(["--no-browser"]) == 1
+    assert setup_cli.main(["--gui", "--check"]) == 1
 
 
 def test_search_human_output_surfaces_errors_blocked_skipped_and_escapes_markup(

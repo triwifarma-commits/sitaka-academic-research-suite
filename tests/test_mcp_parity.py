@@ -1,4 +1,4 @@
-"""Cross-file parity tests aligning mcp_server.py, scripts/setup_wizard.py, config.py, and mcp/."""
+"""Cross-file parity tests aligning mcp_server.py, setup_cli.py, config.py, and mcp/."""
 
 from __future__ import annotations
 
@@ -6,9 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from scripts import setup_wizard
-
 from sitaka_research import config, mcp_server
+from sitaka_research import setup_cli as setup_wizard
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MCP_DIR = REPO_ROOT / "mcp"

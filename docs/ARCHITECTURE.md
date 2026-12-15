@@ -7,7 +7,8 @@ flowchart TD
     Clients["AI Agents (10 Platforms) / Antigravity Plugin / Standalone CLI"] --> Entry["SKILL.md, 11 Sitaka Skills & CLI (cli.py)"]
     Clients --> MCP["Built-in MCP Server (mcp_server.py + mcp_prompts.py)"]
     Entry --> SetupCore["Shared Onboarding Core (setup_core.py)"]
-    CLIWizard["CLI 4-Stage Wizard (scripts/setup_wizard.py)"] --> SetupCore
+    CLIWizard["CLI 4-Stage Wizard (setup_cli.py)"] --> SetupCore
+    GuiWizard["Standalone Desktop Window (setup_gui.py)"] --> SetupCore
     MCP --> SetupApp["Setup Wizard MCP App (ui://sitaka/setup-wizard.html)"]
     SetupApp --> SetupCore
     SetupCore --> Env[".env (synced from .env.example) & Host MCP Configs"]
@@ -30,10 +31,10 @@ flowchart TD
    - Provides portable manifests and stage-and-swap installers (`install.ps1`, `install.sh`) across **10 platforms**: Antigravity, Hermes, Claude Code, Codex, Shared Agents (`~/.agents/skills/`), Cursor, Windsurf, Gemini CLI, OpenCode, and GitHub Copilot.
    - Ships **11 Sitaka command skills** (`skills/sitaka` central router + Modes A–J: `sitaka-research`, `sitaka-cite`, `sitaka-doi`, `sitaka-gap`, `sitaka-write`, `sitaka-polish`, `sitaka-publish`, `sitaka-export`, `sitaka-audit`, `sitaka-extract`).
    - Bundles the **Sitaka GSD Suite** (**27 workflows**, **12 methodology skills**, **5 subagent specs**), **9 verified MCP templates** (`sitaka-mcp` built-in stdio server + `pubmed-mcp`, `arxiv-mcp`, `paper-search-mcp`, `serpapi-mcp`, `openalex-mcp`, `hal-mcp`, `scix-mcp`, `shamela-mcp`), and a ready-to-deploy **Antigravity plugin bundle** (`mcp/antigravity-plugin/`).
-2. **Configuration, Onboarding & Setup Wizard UI (`.env.example`, `config.py`, `setup_core.py`, `scripts/setup_wizard.py`, `ui/setup-wizard/`)**
+2. **Configuration, Onboarding & Setup Wizard UI (`.env.example`, `config.py`, `setup_core.py`, `setup_cli.py`, `setup_gui.py`, `ui/setup-wizard/`)**
    - Classifies all 25 providers by real-world access model: `free_no_key`, `free_personal_key`, `freemium_key`, `institutional_email_key`, and `paid_only`.
-   - `src/sitaka_research/setup_core.py` centralizes `.env` syncing, 3-state live key validation (`VALID`, `INVALID`, `UNVERIFIED`), and atomic multi-platform MCP installation (`*.bak.<timestamp>` backups).
-   - Shared by both the interactive **4-Stage CLI Setup Wizard** (`scripts/setup_wizard.py`) and the self-contained **Setup Wizard MCP App** (`ui/setup-wizard/` bundled via esbuild + `@modelcontextprotocol/ext-apps` into `src/sitaka_research/ui/setup_wizard.html`).
+   - `src/sitaka_research/setup_core.py` centralizes canonical `.env` syncing, 3-state live key validation (`VALID`, `INVALID`, `UNVERIFIED`), stage-and-swap 11-skill + GSD installation, Desktop shortcut generation, and atomic multi-platform MCP installation (`*.bak.<timestamp>` backups).
+   - Shared across three frontends: the **Standalone Desktop Window** (`src/sitaka_research/setup_gui.py`, default on desktop via `sitaka-research setup` — loopback stdlib HTTP server + Chromium/Edge App Mode `--app=` with browser fallback), the interactive **4-Stage CLI Setup Wizard** (`src/sitaka_research/setup_cli.py` via `--cli` or headless sessions), and the self-contained **Setup Wizard MCP App** (`ui/setup-wizard/` bundled via esbuild + `@modelcontextprotocol/ext-apps` into `src/sitaka_research/ui/setup_wizard.html`).
 3. **Two-Phase Async Search Engine (`src/sitaka_research/providers/`)**
    - **Shared HTTP, Locking & Parsing Layer (`http.py`, `parsing.py`, `base.py`):**
      - `request_with_retry()` centralizes bounded `Retry-After` (seconds & HTTP-date) backoff for HTTP `429`/`503` and transient `httpx` network errors (`TimeoutException`, `ConnectError`, `RemoteProtocolError`), while enforcing per-provider timeouts even on shared `httpx.AsyncClient` instances.

@@ -19,13 +19,14 @@ from .models import PaperRecord
 from .providers.registry import PROVIDERS, collect_doctor_status, list_provider_statuses, search_all
 from .resolver import VALID_ID_TYPES, resolve_identifier, verify_doi
 from .setup_core import (
-    get_saved_env_value,
     get_wizard_state,
     live_test_key,
     live_test_openaire_client_credentials,
     preview_or_apply_stage4_mcp,
+    resolve_assets_root,
     save_env_updates,
     save_shared_email,
+    test_wizard_key,
 )
 from .shamela import VALID_DIFFICULTIES, open_shamela_page, search_shamela
 from .supp_ai import query_supp_ai
@@ -69,7 +70,7 @@ _WRITE_LOCAL = {
 
 SETUP_WIZARD_APP_URI = "ui://sitaka/setup-wizard.html"
 SETUP_WIZARD_APP_MIME = "text/html;profile=mcp-app"
-_SETUP_WIZARD_STAGES = ("overview", "stage1", "stage2", "stage3", "stage4")
+_SETUP_WIZARD_STAGES = ("overview", "stage1", "stage2", "stage3", "stage4", "stage5")
 _SETUP_APP_META_PANE = {
     "ui": {"resourceUri": SETUP_WIZARD_APP_URI},
     "com.google.antigravity/ui": {
@@ -525,7 +526,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "initial_stage": {
                     "type": "string",
                     "enum": list(_SETUP_WIZARD_STAGES),
-                    "description": "Optional initial tab ('overview', 'stage1', 'stage2', 'stage3', or 'stage4').",
+                    "description": "Optional initial tab ('overview', 'stage1', 'stage2', 'stage3', 'stage4', or 'stage5').",
                 },
             },
         },
@@ -636,6 +637,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "mcps": {"type": "array", "items": {"type": "string"}},
                 "hosts": {"type": "array", "items": {"type": "string"}},
+                "install_skills": {"type": "boolean", "default": False},
+                "include_shared_skills": {"type": "boolean", "default": False},
             },
             "required": ["mcps", "hosts"],
         },
@@ -648,7 +651,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "setup_wizard_apply_mcp",
         "title": "Setup Wizard: Apply Stage 4 MCP Merge",
-        "description": "App-only: install/merge selected MCP servers into selected hosts with timestamped backups.",
+        "description": "App-only: install/merge selected MCP servers (and optional Skills/GSD) into selected hosts with timestamped backups.",
         "annotations": _WRITE_LOCAL,
         "_meta": _APP_ONLY_META,
         "inputSchema": {
@@ -656,6 +659,8 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "properties": {
                 "mcps": {"type": "array", "items": {"type": "string"}},
                 "hosts": {"type": "array", "items": {"type": "string"}},
+                "install_skills": {"type": "boolean", "default": False},
+                "include_shared_skills": {"type": "boolean", "default": False},
             },
             "required": ["mcps", "hosts"],
         },
@@ -857,9 +862,9 @@ def _read_setup_wizard_html() -> Optional[str]:
 
 
 def _read_provider_doc(provider_id: str) -> Optional[str]:
-    repo_root = Path(__file__).resolve().parents[2]
+    assets_root = resolve_assets_root()
     doc_stem = _PROVIDER_DOC_ALIASES.get(provider_id, provider_id)
-    doc_path = repo_root / "docs" / "providers" / f"{doc_stem}.md"
+    doc_path = assets_root / "docs" / "providers" / f"{doc_stem}.md"
     if doc_path.is_file():
         return doc_path.read_text(encoding="utf-8", errors="replace")
     return None
@@ -1285,39 +1290,18 @@ async def _call_tool_async(
         value = str(arguments.get("value") or "").strip()
         use_saved = bool(arguments.get("use_saved"))
         secondary = str(arguments.get("secondary_value") or "").strip()
-        if not var:
-            return _tool_result({"error": "Parameter 'var' must be a non-empty string."}, is_error=True)
-        if use_saved and not value:
-            value = get_saved_env_value(var)
-            if not value:
-                return _tool_result({"error": f"No saved value configured for {var}."}, is_error=True)
-        if not value:
-            return _tool_result(
-                {"error": "Parameters 'var' and 'value' (or 'use_saved=true') must be provided."},
-                is_error=True,
-            )
-        if var == "OPENAIRE_CLIENT_ID":
-            if not secondary:
-                secondary = get_saved_env_value("OPENAIRE_CLIENT_SECRET")
-            if secondary:
-                status, message = await asyncio.to_thread(live_test_openaire_client_credentials, value, secondary)
-            else:
-                status, message = (
-                    "unverified",
-                    "Save or enter OPENAIRE_CLIENT_SECRET to test OpenAIRE Basic credentials.",
-                )
-        elif var == "OPENAIRE_CLIENT_SECRET":
-            client_id = secondary or get_saved_env_value("OPENAIRE_CLIENT_ID")
-            if client_id:
-                status, message = await asyncio.to_thread(live_test_openaire_client_credentials, client_id, value)
-            else:
-                status, message = (
-                    "unverified",
-                    "Save or enter OPENAIRE_CLIENT_ID to test OpenAIRE Basic credentials.",
-                )
-        else:
-            status, message = await asyncio.to_thread(live_test_key, var, value)
-        return _tool_result({"status": status, "message": message})
+        res = await asyncio.to_thread(
+            test_wizard_key,
+            var,
+            value,
+            secondary_value=secondary,
+            use_saved=use_saved,
+            key_tester=live_test_key,
+            openaire_tester=live_test_openaire_client_credentials,
+        )
+        if not res.get("ok"):
+            return _tool_result({"error": res.get("error", "Live key test failed.")}, is_error=True)
+        return _tool_result({"status": res["status"], "message": res["message"]})
 
     if name == "setup_wizard_save_env":
         raw_updates = arguments.get("updates")
@@ -1337,15 +1321,27 @@ async def _call_tool_async(
             return _tool_result({"error": "Parameter 'mcps' must be an array of strings."}, is_error=True)
         if not isinstance(raw_hosts, list) or not all(isinstance(h, str) for h in raw_hosts):
             return _tool_result({"error": "Parameter 'hosts' must be an array of strings."}, is_error=True)
+        install_skills = bool(arguments.get("install_skills", False))
+        include_shared_skills = bool(arguments.get("include_shared_skills", False))
         is_dry_run = name == "setup_wizard_preview_mcp"
-        res = await asyncio.to_thread(preview_or_apply_stage4_mcp, raw_mcps, raw_hosts, dry_run=is_dry_run)
+        extra_kwargs: dict[str, Any] = {}
+        if install_skills or include_shared_skills:
+            extra_kwargs["install_skills"] = install_skills
+            extra_kwargs["include_shared_skills"] = include_shared_skills
+        res = await asyncio.to_thread(
+            preview_or_apply_stage4_mcp,
+            raw_mcps,
+            raw_hosts,
+            dry_run=is_dry_run,
+            **extra_kwargs,
+        )
         if res.get("ok"):
             return _tool_result(res)
         err_payload = dict(res)
         if not err_payload.get("error"):
             failed_hosts = [
                 f"{r.get('host')}: {r.get('message')}"
-                for r in (err_payload.get("results") or [])
+                for r in [*(err_payload.get("results") or []), *(err_payload.get("skills_results") or [])]
                 if isinstance(r, dict) and r.get("status") == "error"
             ]
             err_payload["error"] = (

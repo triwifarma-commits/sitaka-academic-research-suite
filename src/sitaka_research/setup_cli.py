@@ -22,11 +22,8 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "src"))
-
-from sitaka_research import setup_core  # noqa: E402
-from sitaka_research.config import (  # noqa: E402
+from . import setup_core
+from .config import (
     PROVIDER_SPECS,
     PROVIDER_SPECS_BY_ID,
     get_env,
@@ -35,7 +32,7 @@ from sitaka_research.config import (  # noqa: E402
     load_env,
     parse_dotenv_line,
 )
-from sitaka_research.setup_core import (  # noqa: E402
+from .setup_core import (
     ACCESS_MODEL_LABELS,
     HOST_CONFIG_TARGETS,
     KEY_SIGNUP_URLS,
@@ -57,6 +54,7 @@ from sitaka_research.setup_core import (  # noqa: E402
     _resolve_sitaka_python,
     _sanitize_error_text,
     _substitute_placeholders,
+    default_env_path,
     format_env_value,
     get_line_env_value,
     install_pubmed_mcp,
@@ -64,12 +62,22 @@ from sitaka_research.setup_core import (  # noqa: E402
     live_test_key,
     live_test_openaire_client_credentials,
     mask_secret,
+    resolve_assets_root,
     safe_merge_mcp_config,
     save_env_lines,
     set_env_var,
     summarize_provider_categories,
     sync_env_template,
 )
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _resolve_example_env() -> Path:
+    local_example = REPO_ROOT / ".env.example"
+    if local_example.is_file():
+        return local_example
+    return resolve_assets_root() / ".env.example"
 
 __all__ = [
     "ACCESS_MODEL_LABELS",
@@ -1001,7 +1009,7 @@ def run_interactive(
     if dry_run and stage == 4:
         lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
     else:
-        lines = sync_env_template(env_path, example_path=REPO_ROOT / ".env.example")
+        lines = sync_env_template(env_path, example_path=_resolve_example_env())
     load_env(env_path, override=True)
     print_status_table()
 
@@ -1052,9 +1060,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--stage",
         type=int,
-        choices=[1, 2, 3, 4],
+        choices=[1, 2, 3, 4, 5],
         default=None,
-        help="Run only a specific setup stage (1=Email, 2=Packages, 3=Branches, 4=MCP)",
+        help="Run or open a specific setup stage (1=Email, 2=Packages, 3=Branches, 4=Connect AI, 5=Finish [GUI])",
     )
     parser.add_argument(
         "--mcp",
@@ -1067,30 +1075,65 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="Preview Stage 4 MCP host changes without cloning, invoking CLIs, or writing config files",
     )
-    parser.add_argument("--env", type=Path, default=REPO_ROOT / ".env", help="Target .env file path")
+    parser.add_argument(
+        "--gui",
+        "--window",
+        dest="gui",
+        action="store_true",
+        help="Open the standalone desktop Setup Wizard window (local HTTP server + Chromium/Edge App Mode)",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="With --gui, print the local wizard URL without auto-opening a browser window",
+    )
+    parser.add_argument("--env", type=Path, default=None, help="Target .env file path")
     args = parser.parse_args(argv)
+    target_env = args.env if args.env is not None else default_env_path()
+
+    if args.no_browser and not args.gui:
+        print("Error: --no-browser can only be used together with --gui / --window.", file=sys.stderr)
+        return 1
+
+    if not args.gui and args.stage == 5:
+        print("Error: --stage 5 (Finish & Verify) is only available with --gui / --window.", file=sys.stderr)
+        return 1
+
+    if args.gui:
+        if args.check or args.sync_env or args.dry_run:
+            print("Error: --gui / --window cannot be combined with --check, --sync-env, or --dry-run.", file=sys.stderr)
+            return 1
+        from .setup_gui import run_standalone_wizard
+
+        return run_standalone_wizard(
+            env_path=target_env,
+            stage=args.stage,
+            platforms=_parse_platforms(args.platforms),
+            mcps=_parse_mcp_selection(args.mcp) if args.mcp is not None else None,
+            open_browser=not args.no_browser,
+        )
 
     if args.sync_env:
-        existed = args.env.exists()
-        before = args.env.read_text(encoding="utf-8") if existed else ""
-        sync_env_template(args.env, example_path=REPO_ROOT / ".env.example")
-        after = args.env.read_text(encoding="utf-8")
+        existed = target_env.exists()
+        before = target_env.read_text(encoding="utf-8") if existed else ""
+        sync_env_template(target_env, example_path=_resolve_example_env())
+        after = target_env.read_text(encoding="utf-8")
         if not existed:
-            print(f"  Created {args.env.name} from .env.example.")
+            print(f"  Created {target_env.name} from .env.example.")
         elif after != before:
-            print(f"  Synced new variables from .env.example into {args.env.name}.")
+            print(f"  Synced new variables from .env.example into {target_env.name}.")
         else:
-            print(f"  {args.env.name} is already up to date with .env.example.")
+            print(f"  {target_env.name} is already up to date with .env.example.")
         return 0
 
-    load_env(args.env)
+    load_env(target_env)
     if args.check:
         print_status_table()
         return 0
 
     try:
         run_interactive(
-            env_path=args.env,
+            env_path=target_env,
             reconfigure=args.reconfigure,
             platforms=_parse_platforms(args.platforms),
             stage=args.stage,

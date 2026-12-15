@@ -35,8 +35,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,export]"
 
-      - name: Run Ruff on src, scripts, and tests
-        run: ruff check src scripts tests
+      - name: Run Ruff on src and tests
+        run: ruff check src tests
 
       - name: Run Ruff across entire repository
         run: ruff check .
@@ -101,6 +101,10 @@ jobs:
           for req in (
               "sitaka_research/py.typed",
               "sitaka_research/ui/setup_wizard.html",
+              "sitaka_research/_assets/SKILL.md",
+              "sitaka_research/_assets/.env.example",
+              "sitaka_research/_assets/skills/sitaka-research/SKILL.md",
+              "sitaka_research/_assets/gsd/README.md",
           ):
               assert req in wheel_names, f"Missing {req} in wheel"
           for lic in ("LICENSE", "THIRD_PARTY_NOTICES.md"):

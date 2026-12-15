@@ -1,0 +1,39 @@
+"""Minimal setuptools hook to bundle Sitaka skills, GSD workflows, MCP templates, and docs into wheels."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from setuptools import setup
+from setuptools.command.build_py import build_py
+
+_ROOT = Path(__file__).resolve().parent
+_ASSET_FILES = ("SKILL.md", ".env.example")
+_ASSET_DIRS = ("skills", "gsd", "mcp", "docs")
+
+
+def _ignore_junk(_src: str, names: list[str]) -> set[str]:
+    return {n for n in names if n in ("__pycache__", "node_modules") or n.endswith((".pyc", ".pyo"))}
+
+
+class _BuildPyWithAssets(build_py):
+    def run(self) -> None:
+        super().run()
+        assets_dst = Path(self.build_lib) / "sitaka_research" / "_assets"
+        if assets_dst.exists():
+            shutil.rmtree(assets_dst)
+        assets_dst.mkdir(parents=True, exist_ok=True)
+
+        for fname in _ASSET_FILES:
+            src = _ROOT / fname
+            if src.is_file():
+                shutil.copy2(src, assets_dst / fname)
+
+        for dname in _ASSET_DIRS:
+            src_dir = _ROOT / dname
+            if src_dir.is_dir():
+                shutil.copytree(src_dir, assets_dst / dname, ignore=_ignore_junk)
+
+
+setup(cmdclass={"build_py": _BuildPyWithAssets})

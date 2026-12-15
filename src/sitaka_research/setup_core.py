@@ -31,6 +31,7 @@ from .config import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+PACKAGE_ASSETS_DIR = Path(__file__).resolve().parent / "_assets"
 PingStatus = Literal["valid", "invalid", "unverified"]
 
 SHARED_EMAIL_VARS: tuple[str, ...] = (
@@ -145,6 +146,22 @@ HOST_CONFIG_TARGETS: dict[str, str] = {
 
 VALID_HOSTS: tuple[str, ...] = tuple(HOST_CONFIG_TARGETS.keys())
 
+SKILL_ASSET_DIRS: tuple[str, ...] = ("skills", "gsd", "mcp", "docs")
+LEGACY_SKILL_ASSET_DIRS: tuple[str, ...] = ("workflows", "agents")
+TOP_LEVEL_SKILLS: tuple[str, ...] = (
+    "sitaka",
+    "sitaka-research",
+    "sitaka-cite",
+    "sitaka-doi",
+    "sitaka-gap",
+    "sitaka-write",
+    "sitaka-polish",
+    "sitaka-publish",
+    "sitaka-export",
+    "sitaka-audit",
+    "sitaka-extract",
+)
+
 ALLOWED_ENV_KEYS: frozenset[str] = frozenset(
     {
         *SHARED_EMAIL_VARS,
@@ -176,18 +193,35 @@ ALLOWED_ENV_KEYS: frozenset[str] = frozenset(
 )
 
 
+def resolve_assets_root(repo_root: Optional[Path] = None) -> Path:
+    """Resolve the Sitaka assets directory (explicit root, repo checkout, or bundled wheel _assets)."""
+    if repo_root is not None:
+        return repo_root
+    if (REPO_ROOT / "SKILL.md").is_file() or (REPO_ROOT / ".env.example").is_file():
+        return REPO_ROOT
+    if PACKAGE_ASSETS_DIR.is_dir():
+        return PACKAGE_ASSETS_DIR
+    return REPO_ROOT
+
+
 def default_env_path() -> Path:
-    """Resolve the active .env file path (existing loaded .env or repo root .env)."""
-    for candidate in (
-        Path.cwd() / ".env",
-        Path.home() / ".config" / "sitaka-research" / ".env",
-        REPO_ROOT / ".env",
-    ):
-        if candidate.is_file():
-            return candidate
+    """Resolve the canonical Sitaka .env path without picking an unrelated CWD .env."""
+    home_cfg = Path.home() / ".config" / "sitaka-research" / ".env"
+    repo_env = REPO_ROOT / ".env"
+    try:
+        cwd_is_repo = Path.cwd().resolve() == REPO_ROOT.resolve()
+    except OSError:
+        cwd_is_repo = False
+
+    if cwd_is_repo and repo_env.is_file():
+        return repo_env
+    if home_cfg.is_file():
+        return home_cfg
+    if repo_env.is_file():
+        return repo_env
     if (REPO_ROOT / ".env.example").is_file():
-        return REPO_ROOT / ".env"
-    return Path.home() / ".config" / "sitaka-research" / ".env"
+        return repo_env
+    return home_cfg
 
 
 def mask_secret(value: str) -> str:
@@ -267,7 +301,7 @@ def save_env_lines(env_path: Path, lines: list[str]) -> None:
 
 def sync_env_template(env_path: Path, example_path: Optional[Path] = None) -> list[str]:
     """Ensure .env exists and includes any newly added variables from .env.example without overwriting."""
-    template = example_path or (REPO_ROOT / ".env.example")
+    template = example_path or (resolve_assets_root() / ".env.example")
     if not env_path.exists():
         env_path.parent.mkdir(parents=True, exist_ok=True)
         if template.exists():
@@ -699,7 +733,7 @@ def _load_mcp_template_entry(mcp_id: str, mcp_dir: Optional[Path] = None) -> Opt
     filename = MCP_TEMPLATE_FILES.get(mcp_id)
     if not filename:
         return None
-    template_path = (mcp_dir or (REPO_ROOT / "mcp")) / filename
+    template_path = (mcp_dir or (resolve_assets_root() / "mcp")) / filename
     if not template_path.is_file():
         return None
     try:
@@ -1038,6 +1072,280 @@ def _json_host_path(host: str) -> Optional[Path]:
     return mapping.get(host)
 
 
+def _skill_platform_paths() -> dict[str, Path]:
+    home = Path.home()
+    return {
+        "antigravity": home / ".gemini" / "config" / "skills" / "sitaka-academic-research-suite",
+        "hermes": home / ".hermes" / "skills" / "sitaka-academic-research-suite",
+        "claude": home / ".claude" / "skills" / "sitaka-academic-research-suite",
+        "codex": home / ".codex" / "skills" / "sitaka-academic-research-suite",
+        "shared": home / ".agents" / "skills" / "sitaka-academic-research-suite",
+        "cursor": home / ".cursor" / "skills" / "sitaka-academic-research-suite",
+        "windsurf": home / ".codeium" / "windsurf" / "skills" / "sitaka-academic-research-suite",
+        "gemini": home / ".gemini" / "skills" / "sitaka-academic-research-suite",
+        "opencode": home / ".config" / "opencode" / "skills" / "sitaka-academic-research-suite",
+        "copilot": home / ".copilot" / "skills" / "sitaka-academic-research-suite",
+    }
+
+
+def detect_installed_hosts() -> list[str]:
+    """Auto-detect installed AI agent hosts on disk or PATH (matching install.ps1/install.sh)."""
+    home = Path.home()
+    checks: tuple[tuple[str, bool], ...] = (
+        ("antigravity", (home / ".gemini" / "config").exists() or (home / ".gemini" / "antigravity").exists()),
+        ("hermes", (home / ".hermes").exists() or shutil.which("hermes") is not None),
+        (
+            "claude",
+            (home / ".claude").exists() or (home / ".claude.json").exists() or shutil.which("claude") is not None,
+        ),
+        ("codex", (home / ".codex").exists() or shutil.which("codex") is not None),
+        ("cursor", (home / ".cursor").exists() or shutil.which("cursor") is not None),
+        ("windsurf", (home / ".codeium" / "windsurf").exists() or shutil.which("windsurf") is not None),
+        (
+            "gemini",
+            (home / ".gemini" / "settings.json").exists()
+            or (home / ".gemini" / "skills").exists()
+            or shutil.which("gemini") is not None,
+        ),
+        ("opencode", (home / ".config" / "opencode").exists() or shutil.which("opencode") is not None),
+        ("copilot", (home / ".copilot").exists() or shutil.which("copilot") is not None),
+    )
+    return [host for host, present in checks if present]
+
+
+def get_skills_install_status() -> dict[str, bool]:
+    """Return mapping of skill platform ID -> True when Sitaka SKILL.md is installed there."""
+    return {host: (dest / "SKILL.md").is_file() for host, dest in _skill_platform_paths().items()}
+
+
+def install_skills_for_hosts(
+    hosts: list[str],
+    *,
+    dry_run: bool = False,
+    repo_root: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Stage-and-swap install Sitaka SKILL.md, GSD suite, and 11 top-level command skills."""
+    src_root = resolve_assets_root(repo_root)
+    manifest_src = src_root / "SKILL.md"
+    platform_paths = _skill_platform_paths()
+
+    normalized: list[str] = []
+    aliases = {"claude-code": "claude", "gemini-cli": "gemini", "github-copilot": "copilot"}
+    for raw in hosts:
+        cleaned = aliases.get(raw.strip().lower(), raw.strip().lower())
+        if cleaned in platform_paths and cleaned not in normalized:
+            normalized.append(cleaned)
+
+    if not normalized:
+        return {"ok": False, "error": "Select at least one target platform for skill installation.", "results": []}
+
+    if not manifest_src.is_file():
+        return {
+            "ok": False,
+            "error": f"Sitaka skill source assets (SKILL.md) not found at {src_root}.",
+            "results": [],
+        }
+
+    available_top_skills = [
+        name for name in TOP_LEVEL_SKILLS if (src_root / "skills" / name / "SKILL.md").is_file()
+    ]
+
+    if dry_run:
+        preview_items = [
+            {
+                "host": host,
+                "dest": str(platform_paths[host]),
+                "skills_root": str(platform_paths[host].parent),
+                "top_level_skills": len(available_top_skills),
+                "status": "would_install",
+            }
+            for host in normalized
+        ]
+        return {
+            "ok": True,
+            "dry_run": True,
+            "top_level_skills": len(available_top_skills),
+            "preview": preview_items,
+            "warnings": [],
+        }
+
+    results: list[dict[str, Any]] = []
+    pid = os.getpid()
+    for host in normalized:
+        dest = platform_paths[host]
+        stage_dir = dest / f".sitaka-stage-{pid}"
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            if stage_dir.exists():
+                shutil.rmtree(stage_dir)
+            stage_dir.mkdir(parents=True, exist_ok=True)
+
+            shutil.copy2(manifest_src, stage_dir / "SKILL.md")
+            for sub in SKILL_ASSET_DIRS:
+                src_sub = src_root / sub
+                if src_sub.is_dir():
+                    shutil.copytree(src_sub, stage_dir / sub)
+
+            os.replace(stage_dir / "SKILL.md", dest / "SKILL.md")
+            for sub in SKILL_ASSET_DIRS:
+                staged_sub = stage_dir / sub
+                dst_sub = dest / sub
+                if staged_sub.exists():
+                    if dst_sub.exists():
+                        shutil.rmtree(dst_sub)
+                    shutil.move(str(staged_sub), str(dst_sub))
+            for legacy_sub in LEGACY_SKILL_ASSET_DIRS:
+                dst_legacy = dest / legacy_sub
+                if dst_legacy.exists():
+                    shutil.rmtree(dst_legacy)
+
+            skills_root = dest.parent
+            synced_count = 0
+            for cmd_skill in available_top_skills:
+                src_cmd = src_root / "skills" / cmd_skill
+                dst_cmd = skills_root / cmd_skill
+                cmd_stage = skills_root / f".sitaka-cmd-stage-{cmd_skill}-{pid}"
+                if cmd_stage.exists():
+                    shutil.rmtree(cmd_stage)
+                try:
+                    shutil.copytree(src_cmd, cmd_stage)
+                    if dst_cmd.exists():
+                        shutil.rmtree(dst_cmd)
+                    shutil.move(str(cmd_stage), str(dst_cmd))
+                    synced_count += 1
+                finally:
+                    if cmd_stage.exists():
+                        shutil.rmtree(cmd_stage, ignore_errors=True)
+
+            results.append(
+                {
+                    "host": host,
+                    "status": "installed",
+                    "dest": str(dest),
+                    "skills_root": str(skills_root),
+                    "top_level_skills": synced_count,
+                    "message": f"Installed Sitaka suite + {synced_count} command skills to {skills_root}",
+                }
+            )
+        except OSError as exc:
+            results.append({"host": host, "status": "error", "dest": str(dest), "message": str(exc)})
+        finally:
+            if stage_dir.exists():
+                shutil.rmtree(stage_dir, ignore_errors=True)
+
+    return {
+        "ok": all(r["status"] != "error" for r in results),
+        "dry_run": False,
+        "results": results,
+        "warnings": [],
+    }
+
+
+def _resolve_desktop_dir() -> Path:
+    """Resolve user Desktop directory (honoring Windows OneDrive folder redirection)."""
+    if os.name == "nt":
+        ps = shutil.which("powershell.exe") or shutil.which("powershell") or shutil.which("pwsh")
+        if ps:
+            try:
+                res = subprocess.run(
+                    [ps, "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+                candidate = res.stdout.strip()
+                if res.returncode == 0 and candidate:
+                    return Path(candidate)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return Path.home() / "Desktop"
+
+
+def create_desktop_shortcut(
+    repo_root: Optional[Path] = None,
+    *,
+    desktop_dir: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Create an OS-native Desktop shortcut to reopen the standalone Sitaka Setup Wizard."""
+    root = repo_root or REPO_ROOT
+    desktop = desktop_dir or _resolve_desktop_dir()
+    desktop.mkdir(parents=True, exist_ok=True)
+    cli_exe = shutil.which("sitaka-research")
+
+    if os.name == "nt":
+        shortcut_path = desktop / "Sitaka Setup Wizard.lnk"
+        if cli_exe:
+            target = cli_exe
+            arguments = "setup --gui"
+            workdir = str(Path.home())
+        else:
+            py_exe = Path(_resolve_sitaka_python(repo_root=root))
+            pythonw = py_exe.with_name("pythonw.exe")
+            target = str(pythonw if pythonw.is_file() else py_exe)
+            arguments = "-m sitaka_research.cli setup --gui"
+            workdir = str(root if root.is_dir() else Path.home())
+
+        ps = shutil.which("powershell.exe") or shutil.which("powershell") or shutil.which("pwsh")
+        if not ps:
+            return {"ok": False, "error": "PowerShell was not found to create a Windows .lnk shortcut."}
+
+        def _ps_quote(s: str) -> str:
+            return "'" + s.replace("'", "''") + "'"
+
+        script = (
+            "$ws = New-Object -ComObject WScript.Shell; "
+            f"$sc = $ws.CreateShortcut({_ps_quote(str(shortcut_path))}); "
+            f"$sc.TargetPath = {_ps_quote(target)}; "
+            f"$sc.Arguments = {_ps_quote(arguments)}; "
+            f"$sc.WorkingDirectory = {_ps_quote(workdir)}; "
+            "$sc.Description = 'Launch Sitaka Academic Research Setup Wizard'; "
+            "$sc.Save()"
+        )
+        try:
+            res = subprocess.run([ps, "-NoProfile", "-Command", script], capture_output=True, text=True, check=False)
+        except OSError as exc:
+            return {"ok": False, "error": f"Failed to create Desktop shortcut: {exc}"}
+        if res.returncode != 0:
+            detail = _format_quiet_stderr(res)
+            return {"ok": False, "error": f"Failed to create Desktop shortcut (exit {res.returncode}){detail}"}
+        return {
+            "ok": True,
+            "path": str(shortcut_path),
+            "message": f"Created Desktop shortcut: {shortcut_path}",
+        }
+
+    if sys.platform == "darwin":
+        shortcut_path = desktop / "Sitaka Setup Wizard.command"
+        if cli_exe:
+            content = f'#!/usr/bin/env bash\nexec "{cli_exe}" setup --gui\n'
+        else:
+            py = _resolve_sitaka_python(repo_root=root)
+            content = f'#!/usr/bin/env bash\nexec "{py}" -m sitaka_research.cli setup --gui\n'
+        shortcut_path.write_text(content, encoding="utf-8", newline="\n")
+        os.chmod(shortcut_path, 0o755)
+        return {"ok": True, "path": str(shortcut_path), "message": f"Created Desktop shortcut: {shortcut_path}"}
+
+    shortcut_path = desktop / "sitaka-setup-wizard.desktop"
+    if cli_exe:
+        exec_line = f'"{cli_exe}" setup --gui'
+    else:
+        py = _resolve_sitaka_python(repo_root=root)
+        exec_line = f'"{py}" -m sitaka_research.cli setup --gui'
+    desktop_entry = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Sitaka Setup Wizard\n"
+        "Comment=Configure Sitaka scholarly databases, skills, and MCP servers\n"
+        f"Exec={exec_line}\n"
+        "Terminal=false\n"
+        "Categories=Education;Science;Utility;\n"
+    )
+    shortcut_path.write_text(desktop_entry, encoding="utf-8", newline="\n")
+    os.chmod(shortcut_path, 0o755)
+    return {"ok": True, "path": str(shortcut_path), "message": f"Created Desktop shortcut: {shortcut_path}"}
+
+
 def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
     """Return full masked setup wizard state (never exposes raw secret values)."""
     target_env = env_path or default_env_path()
@@ -1056,13 +1364,30 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
     for var in sorted(ALLOWED_ENV_KEYS):
         raw = get_line_env_value(lines, var)
         is_set = _is_valid_email(raw) if var.endswith("_EMAIL") else is_valid_env_value(raw)
-        if var in BRANCH_MODE_OPTIONS or var in ("NASA_ADS_BASE_URL", "SUPP_AI_DATA_DIR", "WOS_DATABASE_ID") or var.endswith("_EMAIL"):
+        is_plain_var = (
+            var in BRANCH_MODE_OPTIONS
+            or var in ("NASA_ADS_BASE_URL", "SUPP_AI_DATA_DIR", "WOS_DATABASE_ID")
+            or var.endswith("_EMAIL")
+        )
+        if is_plain_var:
             display = raw if is_set else ""
         else:
             display = mask_secret(raw) if is_set else ""
+
+        env_configured = False
+        env_display = ""
+        if not is_set:
+            env_val = get_env(var) or ""
+            env_valid = _is_valid_email(env_val) if var.endswith("_EMAIL") else is_valid_env_value(env_val)
+            if env_valid:
+                env_configured = True
+                env_display = env_val.strip() if is_plain_var else mask_secret(env_val)
+
         masked_vars[var] = {
             "configured": is_set,
             "display": display,
+            "env_configured": env_configured,
+            "env_display": env_display,
             "signup_url": KEY_SIGNUP_URLS.get(var, ""),
             "hint": LOGIN_HINTS.get(var, ""),
         }
@@ -1094,6 +1419,9 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
         "npx": shutil.which("npx") is not None,
     }
 
+    skills_status = get_skills_install_status()
+    skills_installed_hosts = [h for h, installed in skills_status.items() if installed]
+
     return {
         "env_path": str(target_env),
         "env_exists": target_env.is_file(),
@@ -1120,6 +1448,11 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
             "optional_upgrades": [{"var": v, "provider_id": pid} for v, pid in OPTIONAL_UPGRADE_VARS],
         },
         "mcp_prereqs": prereqs,
+        "global_cli_available": shutil.which("sitaka-research") is not None,
+        "detected_hosts": detect_installed_hosts(),
+        "skills_source_available": (resolve_assets_root() / "SKILL.md").is_file(),
+        "skills_installed_hosts": skills_installed_hosts,
+        "shared_skills_target": str(_skill_platform_paths()["shared"]),
         "mcp_catalog": [
             {"id": mid, "template": fname, "description": MCP_DESCRIPTIONS.get(mid, "")}
             for mid, fname in MCP_TEMPLATE_FILES.items()
@@ -1147,6 +1480,61 @@ def save_shared_email(email: str, env_path: Optional[Path] = None) -> dict[str, 
         "message": f"Applied '{cleaned}' to {', '.join(SHARED_EMAIL_VARS)}.",
         "state": get_wizard_state(target_env),
     }
+
+
+def test_wizard_key(
+    var: str,
+    value: str = "",
+    *,
+    secondary_value: str = "",
+    use_saved: bool = False,
+    env_path: Optional[Path] = None,
+    key_tester: Optional[Callable[[str, str], tuple[PingStatus, str]]] = None,
+    openaire_tester: Optional[Callable[[str, str], tuple[PingStatus, str]]] = None,
+) -> dict[str, Any]:
+    """Run a 3-state live credential test (supporting saved values and OpenAIRE Basic pairing)."""
+    cleaned_var = var.strip()
+    cleaned_val = value.strip()
+    cleaned_secondary = secondary_value.strip()
+    if not cleaned_var:
+        return {"ok": False, "error": "Parameter 'var' must be a non-empty string."}
+
+    if use_saved and not cleaned_val:
+        cleaned_val = get_saved_env_value(cleaned_var, env_path=env_path)
+        if not cleaned_val:
+            return {"ok": False, "error": f"No saved value configured for {cleaned_var}."}
+
+    if not cleaned_val:
+        return {
+            "ok": False,
+            "error": "Parameters 'var' and 'value' (or 'use_saved=true') must be provided.",
+        }
+
+    test_key_fn = key_tester or live_test_key
+    test_openaire_fn = openaire_tester or live_test_openaire_client_credentials
+
+    if cleaned_var == "OPENAIRE_CLIENT_ID":
+        secret = cleaned_secondary or get_saved_env_value("OPENAIRE_CLIENT_SECRET", env_path=env_path)
+        if secret:
+            status, message = test_openaire_fn(cleaned_val, secret)
+        else:
+            status, message = (
+                "unverified",
+                "Save or enter OPENAIRE_CLIENT_SECRET to test OpenAIRE Basic credentials.",
+            )
+    elif cleaned_var == "OPENAIRE_CLIENT_SECRET":
+        client_id = cleaned_secondary or get_saved_env_value("OPENAIRE_CLIENT_ID", env_path=env_path)
+        if client_id:
+            status, message = test_openaire_fn(client_id, cleaned_val)
+        else:
+            status, message = (
+                "unverified",
+                "Save or enter OPENAIRE_CLIENT_ID to test OpenAIRE Basic credentials.",
+            )
+    else:
+        status, message = test_key_fn(cleaned_var, cleaned_val)
+
+    return {"ok": True, "status": status, "message": message}
 
 
 def save_env_updates(updates: dict[str, str], env_path: Optional[Path] = None) -> dict[str, Any]:
@@ -1204,20 +1592,55 @@ def preview_or_apply_stage4_mcp(
     *,
     dry_run: bool,
     env_path: Optional[Path] = None,
+    install_skills: bool = False,
+    include_shared_skills: bool = False,
+    repo_root: Optional[Path] = None,
 ) -> dict[str, Any]:
-    """Structured Stage 4 preview (dry-run) or atomic apply for MCP App tools."""
+    """Structured Stage 4 preview (dry-run) or atomic apply for MCP servers and optional Skills/GSD."""
     canonical_mcps = _parse_mcp_selection(selected_mcps)
     canonical_hosts = _parse_platforms(hosts)
-    if not canonical_mcps:
-        return {"ok": False, "error": "Select at least one MCP server."}
-    if not canonical_hosts:
+    if not canonical_hosts and not (install_skills and include_shared_skills):
         return {"ok": False, "error": "Select at least one target AI host."}
+    if not canonical_mcps and not install_skills:
+        return {"ok": False, "error": "Select at least one MCP server or enable Skills installation."}
+
+    skill_hosts: list[str] = list(canonical_hosts)
+    if install_skills and include_shared_skills and "shared" not in skill_hosts:
+        skill_hosts.append("shared")
+
+    skills_payload: Optional[dict[str, Any]] = None
+    warnings: list[str] = []
+    if install_skills and skill_hosts:
+        skills_payload = install_skills_for_hosts(skill_hosts, dry_run=dry_run, repo_root=repo_root)
+        if not skills_payload.get("ok") and skills_payload.get("error"):
+            warnings.append(str(skills_payload["error"]))
+
+    if not canonical_mcps:
+        if dry_run:
+            return {
+                "ok": bool(skills_payload and skills_payload.get("ok")),
+                "dry_run": True,
+                "mcps": [],
+                "hosts": [{"host": h, "target": HOST_CONFIG_TARGETS.get(h, h)} for h in canonical_hosts],
+                "preview": {},
+                "skills_preview": (skills_payload or {}).get("preview", []),
+                "warnings": warnings,
+                **({"error": skills_payload["error"]} if skills_payload and not skills_payload.get("ok") else {}),
+            }
+        return {
+            "ok": bool(skills_payload and skills_payload.get("ok")),
+            "dry_run": False,
+            "mcps": [],
+            "results": [],
+            "skills_results": (skills_payload or {}).get("results", []),
+            "warnings": warnings,
+            **({"error": skills_payload["error"]} if skills_payload and not skills_payload.get("ok") else {}),
+        }
 
     target_env = env_path or default_env_path()
     lines = target_env.read_text(encoding="utf-8").splitlines() if target_env.is_file() else []
     env_map = _extract_mcp_env_map(lines)
     serpapi_key = env_map.get("SERPAPI_API_KEY", "") if is_valid_env_value(env_map.get("SERPAPI_API_KEY")) else ""
-    warnings: list[str] = []
 
     pubmed_paths: Optional[tuple[Path, Path]] = None
     if "pubmed-mcp" in canonical_mcps:
@@ -1243,7 +1666,7 @@ def preview_or_apply_stage4_mcp(
     if "arxiv-mcp-server" in canonical_mcps and not dry_run:
         arxiv_storage.mkdir(parents=True, exist_ok=True)
 
-    servers = _build_mcp_payloads(canonical_mcps, env_map, pubmed_paths, arxiv_storage)
+    servers = _build_mcp_payloads(canonical_mcps, env_map, pubmed_paths, arxiv_storage, repo_root=repo_root)
     if not servers:
         return {"ok": False, "error": "No MCP servers ready to configure.", "warnings": warnings}
 
@@ -1262,14 +1685,17 @@ def preview_or_apply_stage4_mcp(
                     "command": f"sitaka-research setup --stage 4 --mcp {' '.join(servers.keys())} --platforms {host}",
                     "servers": redacted_preview,
                 }
-        return {
-            "ok": True,
+        out_preview: dict[str, Any] = {
+            "ok": True if (skills_payload is None or skills_payload.get("ok")) else False,
             "dry_run": True,
             "mcps": list(servers.keys()),
             "hosts": [{"host": h, "target": HOST_CONFIG_TARGETS.get(h, h)} for h in canonical_hosts],
             "preview": host_previews,
             "warnings": warnings,
         }
+        if skills_payload is not None:
+            out_preview["skills_preview"] = skills_payload.get("preview", [])
+        return out_preview
 
     results: list[dict[str, Any]] = []
     for host in canonical_hosts:
@@ -1299,10 +1725,14 @@ def preview_or_apply_stage4_mcp(
                 }
             )
 
-    return {
-        "ok": all(r["status"] != "error" for r in results),
+    skills_ok = True if skills_payload is None else bool(skills_payload.get("ok"))
+    out_apply: dict[str, Any] = {
+        "ok": all(r["status"] != "error" for r in results) and skills_ok,
         "dry_run": False,
         "mcps": list(servers.keys()),
         "results": results,
         "warnings": warnings,
     }
+    if skills_payload is not None:
+        out_apply["skills_results"] = skills_payload.get("results", [])
+    return out_apply

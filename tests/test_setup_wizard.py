@@ -11,8 +11,8 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
-from scripts import setup_wizard
 
+from sitaka_research import setup_cli as setup_wizard
 from sitaka_research import setup_core
 
 
@@ -922,14 +922,11 @@ def test_stage4_dry_run_is_non_mutating_and_masks_secrets(tmp_path: Path, monkey
 
 
 def test_cli_setup_forwards_dry_run(monkeypatch) -> None:
-    from sitaka_research import cli
+    from sitaka_research import cli, setup_cli
 
     seen_cmds: list[list[str]] = []
 
-    class DummyRes:
-        returncode = 0
-
-    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, check=False: (seen_cmds.append(cmd), DummyRes())[1])
+    monkeypatch.setattr(setup_cli, "main", lambda argv=None: (seen_cmds.append(list(argv or [])), 0)[1])
     rc = cli.main(["setup", "--stage", "4", "--mcp", "sitaka-mcp", "--platforms", "antigravity", "--dry-run"])
     assert rc == 0
     assert seen_cmds and "--dry-run" in seen_cmds[0]

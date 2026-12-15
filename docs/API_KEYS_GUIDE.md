@@ -1,6 +1,6 @@
 # Access & API Key Guide (25 Providers — Real-World Classification)
 
-Run `sitaka-research setup` (or `python scripts/setup_wizard.py`) for an interactive 4-Stage walkthrough with automatic live key checks — or launch the interactive **Setup Wizard MCP App** via `open_setup_wizard` inside an MCP App host (Antigravity `aux_pane` / `global` sidebar). Use `--reconfigure` to update existing keys, `--check` to inspect the status of all 25 providers, or set `SITAKA_TIER_MODE=free` in `.env` (or pass `--tier free`) to restrict searches to free providers only (`all` is the default).
+Run `sitaka-research setup` for the interactive Setup Wizard desktop window (or `sitaka-research setup --cli` for terminal mode) with automatic live key checks — or launch the interactive **Setup Wizard MCP App** via `open_setup_wizard` inside an MCP App host (Antigravity `aux_pane` / `global` sidebar). Use `--reconfigure` to update existing keys, `--check` to inspect the status of all 25 providers, or set `SITAKA_TIER_MODE=free` in `.env` (or pass `--tier free`) to restrict searches to free providers only (`all` is the default).
 
 ---
 

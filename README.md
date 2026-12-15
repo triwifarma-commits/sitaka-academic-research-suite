@@ -27,53 +27,42 @@ Full architectural details are available in [docs/ARCHITECTURE.md](docs/ARCHITEC
 
 ## Prerequisites
 
-- **Required:** **Python >= 3.10** (`python` / `py -3` on Windows, `python3` + `python3-venv` on Linux/macOS).
-- **Recommended (for Global CLI & MCP):**
-  - [`uv` / `uvx`](https://docs.astral.sh/uv/) — for global `sitaka-research` registration (`uv tool install --editable`) and running `arxiv-mcp-server` (requires Python 3.11+) and `paper-search-mcp`.
-  - `git` — required if installing `pubmed-mcp` (`aeghnnsw/pubmed-mcp`) in Stage 4 of the wizard.
-  - [Node.js](https://nodejs.org/) (`node` / `npm` / `npx`) — required for `scix-mcp` (`npx -y scix-mcp` in `mcp/scix-mcp.json`) and rebuilding `ui/setup-wizard/`.
+- **None for 1-Line Install!** Both `install.ps1` and `install.sh` automatically install Astral [`uv`](https://docs.astral.sh/uv/) (which supplies an isolated Python >= 3.10) and launch the **Sitaka Setup Wizard** desktop window.
+- **Optional (shown in Step 4 if needed):**
+  - `git` — only needed if installing `pubmed-mcp` (`aeghnnsw/pubmed-mcp`).
+  - [Node.js](https://nodejs.org/) (`npx`) — only needed if installing `scix-mcp`.
 
 ---
 
-## Quick Installation (6-Step Installer + 4-Stage Wizard)
+## Quick Installation (1-Line Install -> Desktop Setup Wizard)
 
-### Windows (PowerShell)
-If PowerShell blocks local script execution, pass `-ExecutionPolicy Bypass`:
+### Option 1: 1-Line Install (Recommended)
+
+**Windows (PowerShell):**
 ```powershell
-git clone https://github.com/triwifarma-commits/sitaka-academic-research-suite.git
-cd sitaka-academic-research-suite
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/main/install.ps1 | iex
 ```
 
-Optional Windows installer flags:
-- `-Dev` — install development dependencies (`pytest`, `pytest-asyncio`, `build`, `ruff`)
-- `-SkipWizard` — skip the interactive wizard (still syncs `.env` from `.env.example`)
-- `-Reconfigure` — launch the setup wizard in `--reconfigure` mode
-- `-Global` / `-NoGlobal` — register or skip the global `sitaka-research` CLI via `uv` without prompting
-- `-Platform <choices>` — e.g., `-Platform auto` (default), `-Platform 1,6`, `-Platform cursor,windsurf`, `-Platform all`, or `-Platform 0` / `-Platform cli` (standalone CLI)
-- `-Check` — check prerequisites & run `sitaka-research doctor` without modifying files
-- `-Help` — display usage information
-
-### Linux / macOS (Bash)
+**macOS / Linux:**
 ```bash
-git clone https://github.com/triwifarma-commits/sitaka-academic-research-suite.git
-cd sitaka-academic-research-suite
-chmod +x install.sh && ./install.sh
+curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/main/install.sh | sh
 ```
 
-Optional Linux/macOS installer flags: `--dev`, `--skip-wizard`, `--reconfigure`, `--global`, `--no-global`, `--platform <choices>`, `--check`, `--help`.
+The installer ensures `uv` is available, installs `sitaka-research` (including all 25 providers, 11 Sitaka skills, GSD workflows, and MCP templates), and opens the **Sitaka Setup Wizard** window:
+1. **Overview:** Inspect all 25 scholarly databases and readiness progress.
+2. **1. Email:** Enter 1 email -> 18/25 free databases immediately ready (`CROSSREF_EMAIL`, `UNPAYWALL_EMAIL`, `NCBI_EMAIL`).
+3. **2. API Keys (Optional):** Add free/freemium/institutional keys with 3-state live validation (`VALID`/`INVALID`/`UNVERIFIED`).
+4. **3. Advanced (Optional):** Fine-tune API branch modes and optional rate-limit upgrades.
+5. **4. Connect AI:** Select your AI app(s) once -> **Preview Setup** -> **Apply Setup** to sync **11 Sitaka Skills + GSD** and merge **MCP servers** together (with `*.bak.<timestamp>` backups).
+6. **5. Finish:** Run a live quick check (`doctor` + DOI verification), optionally create a Desktop shortcut, and click **Finish & Close**.
 
-### What the 6-Step Installer Does
-1. **Step 0 — Preflight Check:** Verifies Python >= 3.10, `git`, and `uv`/`uvx`.
-2. **Step 1 — Virtualenv & Package:** Creates `.venv` and runs `pip install -e .` (or `pip install -e ".[dev]"` with `--dev` / `-Dev`; optional `pip install -e ".[export]"` adds `python-docx` for `/sitaka-export`).
-3. **Step 2 — Global CLI Registration:** If `uv` is available, offers `uv tool install --editable` so `sitaka-research` can be invoked from any directory.
-4. **Step 3 — Multi-Platform Skill Install (Stage-and-Swap Idempotent):** Cleanly copies `SKILL.md`, `skills/`, `gsd/`, `mcp/`, and `docs/` via a per-target staging directory to **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Shared Agents** (`~/.agents/skills/`), **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, and/or **GitHub Copilot** (defaults to `auto`, detecting installed agents + Shared Agents), and syncs the 11 Sitaka command skills top-level (router + Modes A–J).
-5. **Step 4 — Sync `.env` & 4-Stage Setup Wizard:**
-   - **Stage 1 (Shared Email):** Sets 1 email -> `CROSSREF_EMAIL`, `UNPAYWALL_EMAIL`, and `NCBI_EMAIL` (**18/25 providers immediately READY**; OpenAlex no longer uses polite pool emails).
-   - **Stage 2 (Tier Mode & API Key Packages + 3-State Live Ping):** Choose package `[1]` Free No Signup (`SITAKA_TIER_MODE=free`, 18 providers), `[2]` +Free Personal Key (CORE, NASA ADS/SciX, Scopus Free Dev = 21), `[3]` +Freemium Key (SerpAPI, Springer Nature = 23), `[4]` +Institutional Email (IEEE Xplore, S2 Dedicated Key = 24), `[5]` +Full Paid (Web of Science Clarivate = 25), or `[6]` Custom; press `'o'` to open signup URLs in your browser; 3-state live ping (`VALID`/`INVALID`/`UNVERIFIED`).
-   - **Stage 3 (API Branches & Optional Upgrades):** Configures OpenAlex mode (Anonymous `$0.10/day` / Free API Key `$1.00/day` / Paid Pay-as-you-go), `CROSSREF_MODE` (`polite` free / `plus` paid with `CROSSREF_PLUS_API_KEY` / `auto`), `SEMANTIC_SCHOLAR_MODE` (`auto`/`public`/`key`), `SPRINGER_API_MODE` (`meta`/`openaccess` — both included in the free Basic Plan), `NASA_ADS_BASE_URL` (`scixplorer`/`adsabs`), `CORE_API_ENDPOINT` (`works`/`outputs`), `WOS_API_MODE` (`expanded`/`starter`), OpenAIRE Graph v2 auth mode, plus optional upgrade/publisher keys (`NCBI_API_KEY`, `ZENODO_ACCESS_TOKEN`, `DOAJ_API_KEY`, `SCOPUS_INSTTOKEN`).
-   - **Stage 4 (MCP Auto-Setup):** Safely installs/merges `sitaka-mcp` (built-in 25-provider + SUPP.AI + Shamela server via `sitaka-research mcp`), `pubmed-mcp`, `arxiv-mcp-server`, `paper-search-mcp`, `serpapi-mcp`, `openalex-mcp`, `hal-mcp`, `scix-mcp`, and `shamela-mcp` (official Maktabah Shamela Remote MCP) into **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, and **GitHub Copilot** with `*.bak.<timestamp>` backups.
-6. **Step 5 — Auto-Doctor & Final Summary:** Runs `sitaka-research doctor` and reminds you to restart your agent if MCP servers were added.
+### Option 2: Already Have `uv`? (2 Lines, No Clone Required)
+```bash
+uv tool install https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/heads/main.zip
+sitaka-research setup
+```
+
+*(Pass `--cli` to use the interactive terminal wizard instead of the desktop window, or `--no-wizard` / `-NoWizard` to install without launching setup.)*
 
 ---
 
@@ -127,9 +116,11 @@ sitaka-research doctor --json
 sitaka-research list-providers
 sitaka-research list-providers --json
 
-# Run the 4-Stage Setup Wizard anytime (add --reconfigure to update existing keys)
+# Launch the Setup Wizard anytime (opens the standalone desktop window by default; use --cli for terminal)
 sitaka-research setup
-sitaka-research setup --reconfigure
+sitaka-research setup --cli
+sitaka-research setup --gui --stage 4 --platforms antigravity claude
+sitaka-research setup --cli --reconfigure
 sitaka-research setup --check
 sitaka-research setup --sync-env
 sitaka-research setup --stage 4 --mcp sitaka-mcp hal-mcp --platforms cursor windsurf
@@ -214,11 +205,12 @@ sitaka-academic-research-suite/
 ├── THIRD_PARTY_NOTICES.md    # Upstream MIT / Apache-2.0 / CC BY-NC 4.0 notices
 ├── MANIFEST.in               # Source distribution (sdist) inclusion rules
 ├── pyproject.toml            # Python packaging (zero pydantic / Rust build)
+├── setup.py                  # Bundles skills, GSD, MCP templates & docs into wheels
 ├── requirements.txt          # Editable install requirement (-e .)
 ├── uv.lock                   # Locked dependency graph
 ├── .env.example              # API key template, 25-provider branch options, & SUPP_AI_DATA_DIR
-├── install.ps1               # 6-step Windows installer
-├── install.sh                # 6-step Linux/macOS installer
+├── install.ps1               # 1-line Windows uv bootstrap & setup launcher
+├── install.sh                # 1-line Linux/macOS uv bootstrap & setup launcher
 ├── src/sitaka_research/      # 25-provider engine + SUPP.AI + Shamela + Setup Core + MCP App UI + CLI
 │   ├── __init__.py
 │   ├── py.typed              # PEP 561 typed package marker
@@ -228,7 +220,9 @@ sitaka-academic-research-suite/
 │   ├── resolver.py
 │   ├── supp_ai.py
 │   ├── shamela.py            # Maktabah al-Shamela remote MCP companion client
-│   ├── setup_core.py         # Shared 4-stage setup & MCP config core
+│   ├── setup_core.py         # Shared 4-stage setup, skills stage-and-swap & MCP config core
+│   ├── setup_cli.py          # Interactive terminal 4-stage setup wizard CLI
+│   ├── setup_gui.py          # Zero-dependency standalone window server (local HTTP + App Mode)
 │   ├── mcp_prompts.py        # Prompts & completions for Sitaka Modes A-J
 │   ├── mcp_server.py
 │   ├── cli.py
@@ -253,8 +247,6 @@ sitaka-academic-research-suite/
 │   ├── styles.css
 │   ├── main.ts
 │   └── build.mjs
-├── scripts/
-│   └── setup_wizard.py       # 4-stage setup wizard CLI + MCP auto-setup
 ├── mcp/                      # Verified MCP templates, README, & Antigravity plugin
 │   └── antigravity-plugin/   # Ready-to-deploy Antigravity plugin bundle
 ├── skills/                   # 11 Sitaka command skills (router + Modes A-J)

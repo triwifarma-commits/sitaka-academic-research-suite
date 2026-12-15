@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import subprocess
+import os
 import sys
 from pathlib import Path
 
@@ -54,15 +54,13 @@ def _validate_limit(limit: int) -> str | None:
     return None
 
 
-def _find_setup_wizard() -> Path | None:
-    candidates = (
-        Path(__file__).resolve().parents[2] / "scripts" / "setup_wizard.py",
-        Path.cwd() / "scripts" / "setup_wizard.py",
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    return None
+def _can_launch_desktop_gui() -> bool:
+    """Return True when the current session has an interactive desktop display."""
+    if os.environ.get("CI") or os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"):
+        return False
+    if os.name == "nt" or sys.platform == "darwin":
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def cmd_list_providers(as_json: bool = False) -> int:
@@ -183,33 +181,77 @@ def cmd_setup(
     stage: int | None = None,
     mcps: list[str] | None = None,
     dry_run: bool = False,
+    gui: bool = False,
+    cli_mode: bool = False,
+    no_browser: bool = False,
 ) -> int:
-    wizard_path = _find_setup_wizard()
-    if wizard_path is None:
-        err_console.print(
-            "[red]Setup wizard not found[/red] (expected scripts/setup_wizard.py in package root or current directory)."
+    if gui and cli_mode:
+        return _emit_error(
+            "Cannot combine --gui / --window with --cli.",
+            as_json=False,
+            prefix="Setup error",
         )
-        return 1
-    cmd = [sys.executable, str(wizard_path)]
+    if no_browser and cli_mode:
+        return _emit_error(
+            "--no-browser cannot be combined with --cli.",
+            as_json=False,
+            prefix="Setup error",
+        )
+    non_interactive = check or sync_env or dry_run
+    if gui and non_interactive:
+        return _emit_error(
+            "--gui / --window cannot be combined with --check, --sync-env, or --dry-run.",
+            as_json=False,
+            prefix="Setup error",
+        )
+
+    use_gui = gui or (not cli_mode and not non_interactive and _can_launch_desktop_gui())
+    if no_browser and not use_gui:
+        return _emit_error(
+            "--no-browser requires GUI mode (--gui / --window on a desktop session).",
+            as_json=False,
+            prefix="Setup error",
+        )
+    if not use_gui and stage == 5:
+        return _emit_error(
+            "--stage 5 (Finish & Verify) is only available in GUI mode (--gui / --window).",
+            as_json=False,
+            prefix="Setup error",
+        )
+
+    if use_gui:
+        from .setup_gui import run_standalone_wizard
+
+        return run_standalone_wizard(
+            env_path=env_file,
+            stage=stage,
+            platforms=platforms,
+            mcps=mcps,
+            open_browser=not no_browser,
+        )
+
+    from . import setup_cli
+
+    cli_argv: list[str] = []
     if check:
-        cmd.append("--check")
+        cli_argv.append("--check")
     if reconfigure:
-        cmd.append("--reconfigure")
+        cli_argv.append("--reconfigure")
     if sync_env:
-        cmd.append("--sync-env")
+        cli_argv.append("--sync-env")
     if env_file is not None:
-        cmd.extend(["--env", str(env_file)])
+        cli_argv.extend(["--env", str(env_file)])
     if platforms:
-        cmd.append("--platforms")
-        cmd.extend(platforms)
+        cli_argv.append("--platforms")
+        cli_argv.extend(platforms)
     if stage is not None:
-        cmd.extend(["--stage", str(stage)])
+        cli_argv.extend(["--stage", str(stage)])
     if mcps is not None:
-        cmd.append("--mcp")
-        cmd.extend(mcps)
+        cli_argv.append("--mcp")
+        cli_argv.extend(mcps)
     if dry_run:
-        cmd.append("--dry-run")
-    return subprocess.run(cmd, check=False).returncode
+        cli_argv.append("--dry-run")
+    return setup_cli.main(cli_argv)
 
 
 def cmd_search(
@@ -646,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
     p_doctor = sub.add_parser("doctor", help="Check .env configuration, tools, and missing API keys")
     p_doctor.add_argument("--json", action="store_true", help="Output raw JSON (matches sitaka-mcp doctor)")
 
-    p_setup = sub.add_parser("setup", help="Launch the 4-stage interactive setup wizard")
+    p_setup = sub.add_parser("setup", help="Launch the Sitaka Setup Wizard (GUI window by default on desktop)")
     p_setup.add_argument("--check", action="store_true", help="Show provider status without prompting")
     p_setup.add_argument("--reconfigure", action="store_true", help="Allow updating already-configured keys")
     p_setup.add_argument("--sync-env", action="store_true", help="Create or sync .env from .env.example without prompting")
@@ -660,9 +702,9 @@ def main(argv: list[str] | None = None) -> int:
     p_setup.add_argument(
         "--stage",
         type=int,
-        choices=[1, 2, 3, 4],
+        choices=[1, 2, 3, 4, 5],
         default=None,
-        help="Run only a specific setup stage (1=Email, 2=Packages, 3=Branches, 4=MCP)",
+        help="Run or open a specific setup stage (1=Email, 2=Packages, 3=Branches, 4=Connect AI, 5=Finish [GUI])",
     )
     p_setup.add_argument(
         "--mcp",
@@ -674,6 +716,24 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run",
         action="store_true",
         help="Preview Stage 4 MCP host changes without modifying files or invoking external CLIs",
+    )
+    p_setup.add_argument(
+        "--gui",
+        "--window",
+        dest="gui",
+        action="store_true",
+        help="Force opening the standalone desktop Setup Wizard window",
+    )
+    p_setup.add_argument(
+        "--cli",
+        dest="cli_mode",
+        action="store_true",
+        help="Force terminal interactive CLI wizard instead of the desktop window",
+    )
+    p_setup.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="In GUI mode, print the local wizard URL without auto-opening a browser window",
     )
 
     p_search = sub.add_parser("search", help="Search across configured academic providers")
@@ -753,6 +813,9 @@ def main(argv: list[str] | None = None) -> int:
                 stage=args.stage,
                 mcps=args.mcp,
                 dry_run=args.dry_run,
+                gui=args.gui,
+                cli_mode=args.cli_mode,
+                no_browser=args.no_browser,
             )
         if args.command == "search":
             return cmd_search(args.query, args.limit, args.providers, args.json, args.tier, args.compact)

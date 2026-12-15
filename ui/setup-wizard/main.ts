@@ -4,7 +4,7 @@ import {
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
 
-type TabId = "overview" | "stage1" | "stage2" | "stage3" | "stage4";
+type TabId = "overview" | "stage1" | "stage2" | "stage3" | "stage4" | "stage5";
 
 interface ProviderRow {
   id: string;
@@ -22,6 +22,8 @@ interface ProviderRow {
 interface VarInfo {
   configured: boolean;
   display: string;
+  env_configured?: boolean;
+  env_display?: string;
   signup_url: string;
   hint: string;
 }
@@ -45,6 +47,11 @@ interface WizardState {
     optional_upgrades: Array<{ var: string; provider_id: string }>;
   };
   mcp_prereqs: Record<string, boolean>;
+  global_cli_available?: boolean;
+  detected_hosts?: string[];
+  skills_source_available?: boolean;
+  skills_installed_hosts?: string[];
+  shared_skills_target?: string;
   mcp_catalog: Array<{ id: string; template: string; description: string }>;
   host_catalog: Array<{ id: string; target: string }>;
 }
@@ -54,11 +61,29 @@ interface PingResult {
   message: string;
 }
 
+interface SkillPreviewItem {
+  host: string;
+  dest: string;
+  skills_root: string;
+  top_level_skills: number;
+  status: string;
+}
+
+interface SkillApplyItem {
+  host: string;
+  status: string;
+  dest: string;
+  skills_root?: string;
+  top_level_skills?: number;
+  message: string;
+}
+
 interface Stage4Preview {
   ok: boolean;
   mcps?: string[];
   hosts?: Array<{ host: string; target: string }>;
   preview?: Record<string, unknown>;
+  skills_preview?: SkillPreviewItem[];
   warnings?: string[];
   error?: string;
 }
@@ -72,14 +97,57 @@ interface Stage4ApplyResult {
     backup_path?: string | null;
     message: string;
   }>;
+  skills_results?: SkillApplyItem[];
   warnings?: string[];
   error?: string;
 }
 
-const app = new App({ name: "Sitaka Setup Wizard", version: "1.0.0" }, {});
-const root = document.getElementById("app") as HTMLElement;
+interface QuickCheckResult {
+  ok: boolean;
+  doiStatus: string;
+  title?: string;
+  year?: number | string | null;
+  venue?: string;
+  oaPdf?: boolean;
+  readyCount?: number;
+  totalProviders?: number;
+  tierMode?: string;
+  error?: string;
+}
 
-const TAB_IDS: readonly TabId[] = ["overview", "stage1", "stage2", "stage3", "stage4"];
+interface ShortcutResult {
+  ok: boolean;
+  path?: string;
+  message?: string;
+  error?: string;
+}
+
+interface StandaloneConfig {
+  token: string;
+  initialStage?: TabId;
+  initialPlatforms?: string[];
+  initialMcps?: string[];
+  autoShutdown?: boolean;
+}
+
+interface WizardTransport {
+  readonly mode: "mcp" | "standalone";
+  connect(): Promise<{ canOpenLinks: boolean }>;
+  callTool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  openLink(url: string): Promise<void>;
+  shutdown?(): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    __SITAKA_STANDALONE__?: StandaloneConfig;
+  }
+}
+
+const root = document.getElementById("app") as HTMLElement;
+let transport: WizardTransport;
+
+const TAB_IDS: readonly TabId[] = ["overview", "stage1", "stage2", "stage3", "stage4", "stage5"];
 
 interface FocusSnapshot {
   selector: string;
@@ -118,6 +186,7 @@ let busyRestoreFocus: FocusSnapshot | null = null;
 let overviewFilter: OverviewFilter = "all";
 let overviewQuery = "";
 let bulkTestProgress: string | null = null;
+let wizardClosed = false;
 const revealedVars = new Set<string>();
 
 function captureFocusSnapshot(): FocusSnapshot | null {
@@ -163,9 +232,15 @@ const pingResults: Record<string, PingResult> = {};
 const pingTestedValues: Record<string, string> = {};
 const selectedMcps = new Set<string>(["sitaka-mcp"]);
 const selectedHosts = new Set<string>(["antigravity"]);
+let explicitHostsFromCli = false;
+let hostsAutoDetected = false;
+let installSkillsEnabled = true;
+let includeSharedSkills = false;
 let stage4Preview: Stage4Preview | null = null;
 let stage4ApplyResult: Stage4ApplyResult | null = null;
 let previewKey = "";
+let quickCheckResult: QuickCheckResult | null = null;
+let shortcutResult: ShortcutResult | null = null;
 
 function esc(value: unknown): string {
   return String(value ?? "")
@@ -184,6 +259,10 @@ const STATUS_LABELS: Record<string, string> = {
   invalid: "Invalid",
   unverified: "Unverified",
   merged: "Merged",
+  installed: "Installed",
+  VERIFIED: "Verified",
+  PARTIAL: "Partial",
+  UNVERIFIED: "Unverified",
   manual_cli: "Manual CLI",
   error: "Error",
 };
@@ -209,17 +288,17 @@ function formatAccessModel(p: ProviderRow): string {
 
 function statusPill(status: string): string {
   const label = STATUS_LABELS[status] || status;
-  if (status === "READY" || status === "valid" || status === "merged") {
+  if (status === "READY" || status === "valid" || status === "merged" || status === "installed" || status === "VERIFIED") {
     return `<span class="pill ok">${esc(label)}</span>`;
   }
-  if (status === "NEEDS_EMAIL" || status === "unverified" || status === "manual_cli") {
+  if (status === "NEEDS_EMAIL" || status === "unverified" || status === "manual_cli" || status === "PARTIAL" || status === "UNVERIFIED") {
     return `<span class="pill warn">${esc(label)}</span>`;
   }
   return `<span class="pill err">${esc(label)}</span>`;
 }
 
 function currentSelectionKey(): string {
-  return `${[...selectedMcps].sort().join(",")}|${[...selectedHosts].sort().join(",")}`;
+  return `${[...selectedMcps].sort().join(",")}|${[...selectedHosts].sort().join(",")}|${installSkillsEnabled ? "1" : "0"}|${includeSharedSkills ? "1" : "0"}`;
 }
 
 function parseToolPayload(result: { structuredContent?: unknown; content?: Array<{ type: string; text?: string }> }): Record<string, unknown> {
@@ -242,8 +321,7 @@ async function callAppTool(name: string, args: Record<string, unknown> = {}): Pr
   busy = true;
   render();
   try {
-    const res = await app.callServerTool({ name, arguments: args });
-    return parseToolPayload(res as { structuredContent?: unknown; content?: Array<{ type: string; text?: string }> });
+    return await transport.callTool(name, args);
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   } finally {
@@ -256,6 +334,21 @@ async function callAppTool(name: string, args: Record<string, unknown> = {}): Pr
   }
 }
 
+function applyStateDefaults(nextState: WizardState): void {
+  state = nextState;
+  if (draftValues["__SHARED_EMAIL__"] === undefined || !draftValues["__SHARED_EMAIL__"]) {
+    draftValues["__SHARED_EMAIL__"] = state.shared_email || "";
+  }
+  if (!hostsAutoDetected) {
+    hostsAutoDetected = true;
+    installSkillsEnabled = state.skills_source_available !== false;
+    if (!explicitHostsFromCli && Array.isArray(state.detected_hosts) && state.detected_hosts.length > 0) {
+      selectedHosts.clear();
+      state.detected_hosts.forEach((h) => selectedHosts.add(h));
+    }
+  }
+}
+
 async function refreshState(): Promise<void> {
   pendingClearVar = null;
   stage4Preview = null;
@@ -263,13 +356,13 @@ async function refreshState(): Promise<void> {
   previewKey = "";
   const payload = await callAppTool("setup_wizard_get_state", {});
   if (payload.providers) {
-    state = payload as unknown as WizardState;
-    draftValues["__SHARED_EMAIL__"] = state.shared_email || "";
+    applyStateDefaults(payload as unknown as WizardState);
+    draftValues["__SHARED_EMAIL__"] = state!.shared_email || "";
     banner = null;
   } else if (payload.error) {
     banner = { kind: "err", text: String(payload.error) };
   } else {
-    banner = { kind: "err", text: "Failed to load setup wizard state from sitaka-mcp." };
+    banner = { kind: "err", text: "Failed to load setup wizard state." };
   }
   render();
 }
@@ -312,6 +405,7 @@ const HOST_DISPLAY_NAMES: Record<string, string> = {
   hermes: "Hermes",
   claude: "Claude Code",
   codex: "Codex",
+  shared: "Shared Agents",
   cursor: "Cursor",
   windsurf: "Windsurf",
   gemini: "Gemini CLI",
@@ -325,35 +419,70 @@ const TIER_LABELS: Record<string, string> = {
   full: "Full (All 25 databases)",
 };
 
+function getEffectiveTheme(): "light" | "dark" {
+  const attr = document.documentElement.dataset.theme;
+  if (attr === "light" || attr === "dark") return attr;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function initStandaloneTheme(): void {
+  try {
+    const saved = window.localStorage?.getItem("sitaka-wizard-theme");
+    if (saved === "light" || saved === "dark") {
+      document.documentElement.dataset.theme = saved;
+    }
+  } catch {
+    // Ignore storage restrictions.
+  }
+}
+
+function toggleStandaloneTheme(): void {
+  const next = getEffectiveTheme() === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try {
+    window.localStorage?.setItem("sitaka-wizard-theme", next);
+  } catch {
+    // Ignore storage restrictions.
+  }
+  render();
+}
+
 function renderKeyCard(varName: string, title: string, signupFallback: string): string {
   if (!state) return "";
-  const info = state.vars[varName] || { configured: false, display: "", signup_url: "", hint: "" };
+  const info = state.vars[varName] || { configured: false, display: "", env_configured: false, env_display: "", signup_url: "", hint: "" };
+  const hasSaved = Boolean(info.configured || info.env_configured);
   const signup = info.signup_url || signupFallback;
   const ping = pingResults[varName];
   const draft = draftValues[varName] ?? "";
   const hasDraft = draft.trim().length > 0;
-  const canTest = hasDraft || info.configured;
-  const testLabel = hasDraft ? "Test Key" : info.configured ? "Test Saved" : "Test Key";
+  const canTest = hasDraft || hasSaved;
+  const testLabel = hasDraft ? "Test Key" : hasSaved ? "Test Saved" : "Test Key";
   const isRevealed = revealedVars.has(varName);
   const confirmingClear = info.configured && pendingClearVar === varName;
   const hintText = ACADEMIC_KEY_HINTS[varName] || info.hint;
+
+  const statusBadge = info.configured
+    ? `<span class="pill ok">Saved: ${esc(info.display)}</span>`
+    : info.env_configured
+      ? `<span class="pill ok">Active (env): ${esc(info.env_display || "set")}</span>`
+      : `<span class="pill warn">Not set</span>`;
 
   const clearControls = info.configured
     ? confirmingClear
       ? `<button type="button" class="btn danger" data-confirm-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Confirm Clear</button>
          <button type="button" class="btn" data-cancel-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Cancel</button>`
-      : `<button type="button" class="btn" data-request-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Clear</button>`
+      : `<button type="button" class="btn subtle" data-request-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Clear</button>`
     : "";
 
   return `
     <div class="key-card" data-key-card="${esc(varName)}">
       <div class="key-head">
-        <div>
+        <div class="key-title-row">
           <strong>${esc(title)}</strong>
+          ${statusBadge}
+          ${ping ? statusPill(ping.status) : ""}
         </div>
         <div class="row">
-          ${info.configured ? `<span class="pill ok">Saved: ${esc(info.display)}</span>` : `<span class="pill warn">Not set</span>`}
-          ${ping ? statusPill(ping.status) : ""}
           ${signup && canOpenLinks ? `<button type="button" class="btn ghost" data-open-url="${esc(signup)}">Get Key</button>` : ""}
         </div>
       </div>
@@ -441,16 +570,17 @@ function renderOverviewTableContent(): string {
     .map((p) => {
       const idx = state!.providers.indexOf(p) + 1;
       const action = resolveProviderAction(p);
+      const btnClass = p.status === "READY" ? "btn subtle" : "btn accent-outline";
       const actionHtml = action
-        ? `<button type="button" class="btn" data-jump-tab="${action.tab}" data-jump-var="${esc(action.targetVar || "")}">${action.label}</button>`
-        : `<span class="muted">Ready to use</span>`;
+        ? `<button type="button" class="${btnClass}" data-jump-tab="${action.tab}" data-jump-var="${esc(action.targetVar || "")}">${action.label}</button>`
+        : `<span class="action-ready-label">Ready to use</span>`;
       return `
       <tr>
-        <td>${idx}</td>
+        <td class="col-num">${idx}</td>
         <td><strong>${esc(p.name)}</strong></td>
         <td>${esc(formatAccessModel(p))}</td>
         <td>${statusPill(p.status)}</td>
-        <td>${actionHtml}</td>
+        <td class="col-action">${actionHtml}</td>
       </tr>
     `;
     })
@@ -460,7 +590,7 @@ function renderOverviewTableContent(): string {
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>#</th><th>Database</th><th>Access</th><th>Status</th><th>Action</th></tr>
+          <tr><th class="col-num">#</th><th>Database</th><th>Access</th><th>Status</th><th class="col-action">Action</th></tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
       </table>
@@ -472,6 +602,7 @@ function renderOverview(): string {
   if (!state) return "";
   const b = state.breakdown;
   const needsCount = state.total_providers - state.ready_count;
+  const readyPct = Math.round((state.ready_count / Math.max(1, state.total_providers)) * 100);
   const tierKey = state.modes.SITAKA_TIER_MODE || "balanced";
   const tierLabel = TIER_LABELS[tierKey] || tierKey;
 
@@ -485,6 +616,9 @@ function renderOverview(): string {
         <div class="muted">
           Access Level: <strong>${esc(tierLabel)}</strong>
         </div>
+      </div>
+      <div class="progress-track" role="progressbar" aria-label="Configured scholarly databases" aria-valuenow="${state.ready_count}" aria-valuemin="0" aria-valuemax="${state.total_providers}">
+        <div class="progress-fill" style="width: ${readyPct}%"></div>
       </div>
       <div class="summary-line">
         Free (No Key): <strong>${b.free_no_key ?? 0}</strong> ·
@@ -504,7 +638,7 @@ function renderOverview(): string {
       <input id="overview-search" type="search" aria-label="Search scholarly databases" placeholder="Search databases by name or access type..." value="${esc(overviewQuery)}" />
       <div class="filter-chips" role="group" aria-label="Filter by status">
         <button type="button" class="btn ${overviewFilter === "all" ? "active-chip" : ""}" data-overview-filter="all" aria-pressed="${overviewFilter === "all" ? "true" : "false"}">All (${state.total_providers})</button>
-        <button type="button" class="btn ${overviewFilter === "needs_setup" ? "active-chip" : ""}" data-overview-filter="needs_setup" aria-pressed="${overviewFilter === "needs_setup" ? "true" : "false"}">Needs Setup (${needsCount})</button>
+        <button type="button" class="btn ${overviewFilter === "needs_setup" ? "active-chip" : needsCount > 0 ? "warn-chip" : ""}" data-overview-filter="needs_setup" aria-pressed="${overviewFilter === "needs_setup" ? "true" : "false"}">Needs Setup (${needsCount})</button>
         <button type="button" class="btn ${overviewFilter === "ready" ? "active-chip" : ""}" data-overview-filter="ready" aria-pressed="${overviewFilter === "ready" ? "true" : "false"}">Ready (${state.ready_count})</button>
       </div>
     </div>
@@ -525,7 +659,7 @@ function renderStage1(): string {
     ? confirmingClear
       ? `<button type="button" class="btn danger" id="btn-confirm-clear-email" ${busy ? "disabled" : ""}>Confirm Clear</button>
          <button type="button" class="btn" id="btn-cancel-clear-email" ${busy ? "disabled" : ""}>Cancel</button>`
-      : `<button type="button" class="btn" id="btn-request-clear-email" ${busy ? "disabled" : ""}>Clear</button>`
+      : `<button type="button" class="btn subtle" id="btn-request-clear-email" ${busy ? "disabled" : ""}>Clear</button>`
     : "";
 
   return `
@@ -616,7 +750,7 @@ function getStageConfiguredKeys(tab: "stage2" | "stage3"): string[] {
   return candidates.filter((v) => {
     if (seen.has(v)) return false;
     seen.add(v);
-    return Boolean(state?.vars[v]?.configured);
+    return Boolean(state?.vars[v]?.configured || state?.vars[v]?.env_configured);
   });
 }
 
@@ -630,29 +764,33 @@ function renderStage2(): string {
     ? `Testing (${bulkTestProgress})...`
     : `Test All Saved (${configuredKeys.length})`;
   const provById = Object.fromEntries(state.providers.map((p) => [p.id, p]));
-  const sections: Array<{ title: string; subtitle: string; bandClass: string; ids: string[] }> = [
+  const sections: Array<{ title: string; subtitle: string; badgeClass: string; badgeText: string; ids: string[] }> = [
     {
       title: "Free Personal Key",
       subtitle: "Free registration, no payment required. Works in Balanced and Full access levels.",
-      bandClass: "band-ok",
+      badgeClass: "ok",
+      badgeText: "Free",
       ids: state.packages.free_key,
     },
     {
       title: "Freemium",
       subtitle: "Free daily or monthly quota. Switch Access Level to Full to include these.",
-      bandClass: "band-info",
+      badgeClass: "info",
+      badgeText: "Freemium",
       ids: state.packages.freemium,
     },
     {
       title: "Institutional Email Required",
       subtitle: "Requires or prioritizes a university or research organization email.",
-      bandClass: "band-warn",
+      badgeClass: "warn",
+      badgeText: "Org Email",
       ids: state.packages.institutional,
     },
     {
       title: "Paid Only",
       subtitle: "Requires a licensed institutional subscription (or free Starter trial).",
-      bandClass: "band-err",
+      badgeClass: "err",
+      badgeText: "Licensed",
       ids: state.packages.paid,
     },
   ];
@@ -671,9 +809,14 @@ function renderStage2(): string {
       if (!cards) return "";
       return `
         <section class="stage-group">
-          <div class="section-band ${sec.bandClass}">
-            <h3>${esc(sec.title)}</h3>
-            <div class="band-sub">${esc(sec.subtitle)}</div>
+          <div class="section-head">
+            <div>
+              <div class="section-head-title">
+                <h3>${esc(sec.title)}</h3>
+                <span class="pill ${sec.badgeClass}">${esc(sec.badgeText)}</span>
+              </div>
+              <div class="section-head-sub">${esc(sec.subtitle)}</div>
+            </div>
           </div>
           ${cards}
         </section>
@@ -785,7 +928,7 @@ function renderStage3(): string {
           <label for="mode-WOS_DATABASE_ID" class="field-label">Web of Science Collection</label>
           <input id="mode-WOS_DATABASE_ID" type="text" data-mode-key="WOS_DATABASE_ID" placeholder="Default (${esc(wosDefaultDb)}) e.g. WOS, MEDLINE, BIOSIS" value="${esc(wosDbVal)}" />
         </div>
-        <div class="field-group">
+        <div class="field-group grid-span-full">
           <label for="mode-NASA_ADS_BASE_URL" class="field-label">NASA ADS / SciX Server</label>
           <select id="mode-NASA_ADS_BASE_URL" data-mode-key="NASA_ADS_BASE_URL">
             <option value="https://api.scixplorer.org/v1/search/query" ${modeVal("NASA_ADS_BASE_URL") !== "adsabs" ? "selected" : ""}>SciXplorer (recommended)</option>
@@ -804,10 +947,13 @@ function renderStage3(): string {
       </details>
     </div>
     <section class="stage-group">
-      <div class="section-band band-ok section-toolbar">
+      <div class="section-head">
         <div>
-          <h3>Optional Free Rate-Limit Upgrades</h3>
-          <div class="band-sub">Free accounts that raise daily limits and results per page.</div>
+          <div class="section-head-title">
+            <h3>Optional Free Rate-Limit Upgrades</h3>
+            <span class="pill ok">Free</span>
+          </div>
+          <div class="section-head-sub">Free accounts that raise daily limits and results per page.</div>
         </div>
         <button type="button" class="btn" id="btn-test-all-saved" ${busy || configuredKeys.length === 0 ? "disabled" : ""}>${esc(testAllLabel)}</button>
       </div>
@@ -815,9 +961,14 @@ function renderStage3(): string {
       ${upgradeCards}
     </section>
     <section class="stage-group">
-      <div class="section-band band-warn">
-        <h3>Paid Branches &amp; Institutional Access</h3>
-        <div class="band-sub">Only needed if your university or lab provides paid tokens. OpenAIRE status: <strong>${esc(openaireModeLabel)}</strong>.</div>
+      <div class="section-head">
+        <div>
+          <div class="section-head-title">
+            <h3>Paid Branches &amp; Institutional Access</h3>
+            <span class="pill warn">Optional</span>
+          </div>
+          <div class="section-head-sub">Only needed if your university or lab provides paid tokens. OpenAIRE status: <strong>${esc(openaireModeLabel)}</strong>.</div>
+        </div>
       </div>
       ${renderKeyCard("CROSSREF_PLUS_API_KEY", "Crossref Metadata Plus", "https://manage.crossref.org/keys")}
       ${renderKeyCard("SCOPUS_INSTTOKEN", "Scopus Institutional Token", "https://dev.elsevier.com/")}
@@ -875,10 +1026,25 @@ async function copyText(text: string): Promise<boolean> {
 function renderStage4(): string {
   if (!state) return "";
   const pre = state.mcp_prereqs;
-  const missingTools: string[] = [];
-  if (!pre.uv || !pre.uvx) missingTools.push("uv/uvx (needed for arXiv and Paper Search)");
-  if (!pre.git) missingTools.push("git (needed for PubMed PDF tool)");
-  if (!pre.npx) missingTools.push("Node.js / npx (needed for NASA ADS SciX tool)");
+  const missingTools: Array<{ label: string; url?: string }> = [];
+  if (!pre.uv || !pre.uvx) {
+    missingTools.push({
+      label: "uv / uvx (optional, needed for arxiv-mcp-server and paper-search-mcp)",
+      url: "https://docs.astral.sh/uv/getting-started/installation/",
+    });
+  }
+  if (!pre.git) {
+    missingTools.push({
+      label: "git (optional, needed only if you select pubmed-mcp)",
+      url: "https://git-scm.com/downloads",
+    });
+  }
+  if (!pre.npx) {
+    missingTools.push({
+      label: "Node.js / npx (optional, needed only if you select scix-mcp)",
+      url: "https://nodejs.org/",
+    });
+  }
 
   const mcpChecks = state.mcp_catalog
     .map((m) => {
@@ -896,24 +1062,31 @@ function renderStage4(): string {
     })
     .join("");
 
+  const installedSkillSet = new Set(state.skills_installed_hosts || []);
+  const skillsAvailable = state.skills_source_available !== false;
   const hostChecks = state.host_catalog
     .map((h) => {
       const isChecked = selectedHosts.has(h.id);
       const displayName = HOST_DISPLAY_NAMES[h.id] || h.id;
       const modeHint = MANUAL_CLI_HOSTS.has(h.id) ? "Setup via terminal command" : "Automatic setup";
+      const syncedBadge = installedSkillSet.has(h.id) ? `<span class="inline-badge">Skills installed</span>` : "";
       return `
       <label class="check-item ${isChecked ? "checked" : ""}">
         <input type="checkbox" data-host-id="${esc(h.id)}" ${isChecked ? "checked" : ""} />
         <div>
           <strong>${esc(displayName)}</strong>
           <div class="muted">${esc(modeHint)}</div>
+          ${syncedBadge}
         </div>
       </label>
     `;
     })
     .join("");
 
-  const hasSelection = selectedMcps.size > 0 && selectedHosts.size > 0;
+  const effectiveSkills = skillsAvailable && installSkillsEnabled;
+  const hasSelection =
+    (selectedMcps.size > 0 && selectedHosts.size > 0) ||
+    (effectiveSkills && (selectedHosts.size > 0 || includeSharedSkills));
   const previewCurrent = hasSelection && stage4Preview?.ok && previewKey === currentSelectionKey();
 
   const manualPreviewCmds: Array<{ host: string; command: string }> = [];
@@ -928,6 +1101,19 @@ function renderStage4(): string {
     }
   }
 
+  const skillsPreviewList = stage4Preview?.skills_preview || [];
+  const previewParts: string[] = [];
+  if ((stage4Preview?.mcps || []).length > 0) {
+    previewParts.push(
+      `connect <strong>${(stage4Preview?.mcps || []).length}</strong> MCP tool(s) to <strong>${(stage4Preview?.hosts || []).map((h) => esc(HOST_DISPLAY_NAMES[h.host] || h.host)).join(", ")}</strong>`,
+    );
+  }
+  if (skillsPreviewList.length > 0) {
+    previewParts.push(
+      `sync <strong>11 Sitaka Skills + GSD</strong> to <strong>${skillsPreviewList.map((s) => esc(HOST_DISPLAY_NAMES[s.host] || s.host)).join(", ")}</strong>`,
+    );
+  }
+
   const previewHtml = stage4Preview
     ? stage4Preview.ok
       ? `
@@ -936,9 +1122,7 @@ function renderStage4(): string {
             <div>
               <h3>Setup Preview (Nothing Changed Yet)</h3>
               <p class="guide-note">
-                Ready to connect <strong>${(stage4Preview.mcps || []).length}</strong> tool(s) to
-                <strong>${(stage4Preview.hosts || []).map((h) => esc(HOST_DISPLAY_NAMES[h.host] || h.host)).join(", ")}</strong>.
-                API keys are hidden in this preview.
+                Ready to ${previewParts.join(" and ")}. API keys are hidden in this preview.
               </p>
             </div>
             <div class="row">
@@ -948,15 +1132,29 @@ function renderStage4(): string {
                     `<button type="button" class="btn" data-copy-text="${esc(c.command)}" data-copy-label="${esc(HOST_DISPLAY_NAMES[c.host] || c.host)} terminal command">Copy ${esc(HOST_DISPLAY_NAMES[c.host] || c.host)} Command</button>`,
                 )
                 .join("")}
-              <button type="button" class="btn" id="btn-copy-preview">Copy Preview JSON</button>
+              ${(stage4Preview.mcps || []).length > 0 ? `<button type="button" class="btn" id="btn-copy-preview">Copy Preview JSON</button>` : ""}
             </div>
           </div>
           ${renderWarnings(stage4Preview.warnings)}
           <details class="tech-details">
-            <summary>Show technical JSON preview &amp; file paths</summary>
+            <summary>Show technical preview &amp; target paths</summary>
             <div class="tech-details-body">
-              <div class="mb-1">Target files: ${(stage4Preview.hosts || []).map((h) => `<code>${esc(h.host)} -> ${esc(h.target)}</code>`).join(" · ")}</div>
-              <pre class="code">${esc(JSON.stringify(stage4Preview.preview || {}, null, 2))}</pre>
+              ${
+                skillsPreviewList.length > 0
+                  ? `<div class="mb-1"><strong>Skills &amp; GSD targets:</strong><ul class="tech-list">${skillsPreviewList
+                      .map(
+                        (s) =>
+                          `<li>${esc(HOST_DISPLAY_NAMES[s.host] || s.host)}: <code>${esc(s.dest)}</code> (+ ${s.top_level_skills} command skills)</li>`,
+                      )
+                      .join("")}</ul></div>`
+                  : ""
+              }
+              ${
+                (stage4Preview.mcps || []).length > 0
+                  ? `<div class="mb-1"><strong>MCP config files:</strong> ${(stage4Preview.hosts || []).map((h) => `<code>${esc(h.host)} -> ${esc(h.target)}</code>`).join(" · ")}</div>
+                     <pre class="code">${esc(JSON.stringify(stage4Preview.preview || {}, null, 2))}</pre>`
+                  : ""
+              }
             </div>
           </details>
         </div>
@@ -964,11 +1162,24 @@ function renderStage4(): string {
       : `<div class="banner err" id="stage4-preview" role="alert">${esc(stage4Preview.error || "Preview failed")}</div>${renderWarnings(stage4Preview.warnings)}`
     : "";
 
+  const skillsResults = stage4ApplyResult?.skills_results || [];
   const applyHtml = stage4ApplyResult
     ? `
       <div class="card" id="stage4-receipt">
         <h3>Setup Results</h3>
         ${renderWarnings(stage4ApplyResult.warnings)}
+        ${skillsResults
+          .map((r) => {
+            const hostName = HOST_DISPLAY_NAMES[r.host] || r.host;
+            return `
+            <div class="row mt-1">
+              ${statusPill(r.status)}
+              <strong>${esc(hostName)} (Skills)</strong>
+              <span class="muted">${esc(r.message)}</span>
+            </div>
+          `;
+          })
+          .join("")}
         ${(stage4ApplyResult.results || [])
           .map((r) => {
             const cmdMatch = r.status === "manual_cli" ? r.message.match(/'(sitaka-research [^']+)'/) : null;
@@ -979,7 +1190,7 @@ function renderStage4(): string {
             return `
             <div class="row mt-1">
               ${statusPill(r.status)}
-              <strong>${esc(hostName)}</strong>
+              <strong>${esc(hostName)} (MCP)</strong>
               <span class="muted">${esc(r.message)}${r.backup_path ? ` (backup saved)` : ""}</span>
               ${copyBtn}
             </div>
@@ -990,33 +1201,60 @@ function renderStage4(): string {
     `
     : "";
 
+  const skillsSectionHtml = skillsAvailable
+    ? `
+      <section class="stage-group">
+        <div class="section-head">
+          <div>
+            <div class="section-head-title">
+              <h3>Sitaka Skills &amp; GSD Workflows</h3>
+              <span class="pill ${installedSkillSet.size > 0 ? "ok" : "info"}">${installedSkillSet.size > 0 ? `${installedSkillSet.size} synced` : "11 skills"}</span>
+            </div>
+            <div class="section-head-sub">Sync SKILL.md, 11 slash command skills (Modes A-J), and GSD workflows into your selected AI app(s).</div>
+          </div>
+        </div>
+        <div class="skills-options">
+          <label class="check-item ${installSkillsEnabled ? "checked" : ""}">
+            <input type="checkbox" id="cb-install-skills" ${installSkillsEnabled ? "checked" : ""} />
+            <div>
+              <strong>Install 11 Sitaka Skills &amp; GSD workflows to selected AI host(s)</strong>
+              <div class="muted">Uses safe stage-and-swap sync matching install.ps1 / install.sh.</div>
+            </div>
+          </label>
+          <label class="check-item ${installSkillsEnabled && includeSharedSkills ? "checked" : ""}">
+            <input type="checkbox" id="cb-include-shared" ${includeSharedSkills ? "checked" : ""} ${installSkillsEnabled ? "" : "disabled"} />
+            <div>
+              <strong>Also sync to Shared Agents (~/.agents/skills/)</strong>
+              <div class="muted">Makes Sitaka skills discoverable by agents reading the shared cross-tool skills directory.</div>
+            </div>
+          </label>
+        </div>
+      </section>
+    `
+    : "";
+
   return `
     <div class="card">
       <h2>Step 4: Connect to Your AI App</h2>
-      <p class="guide-note">Choose which research tools to install and which AI apps you use. Click Preview Setup first, then click Apply Setup.</p>
+      <p class="guide-note">Choose your AI apps, Sitaka skills, and MCP research tools in one step. Click Preview Setup first, then Apply Setup.</p>
       ${
         missingTools.length > 0
-          ? `<div class="banner warn mt-2"><strong>Optional helper tools not found:</strong><ul>${missingTools.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`
+          ? `<div class="banner warn mt-2"><strong>Optional helper tools not found:</strong><ul>${missingTools
+              .map(
+                (t) =>
+                  `<li>${esc(t.label)}${t.url && canOpenLinks ? ` <button type="button" class="btn ghost" data-open-url="${esc(t.url)}">Download</button>` : ""}</li>`,
+              )
+              .join("")}</ul></div>`
           : ""
       }
       <section class="stage-group">
-        <div class="section-band band-info section-toolbar">
+        <div class="section-head">
           <div>
-            <h3>Select MCP Server(s)</h3>
-            <div class="band-sub">Pick the research tools you want available in your AI assistant.</div>
-          </div>
-          <div class="row">
-            <button type="button" class="btn ghost" id="btn-mcp-select-all" ${busy ? "disabled" : ""}>Select All</button>
-            <button type="button" class="btn ghost" id="btn-mcp-reset" ${busy ? "disabled" : ""}>Reset</button>
-          </div>
-        </div>
-        <div class="check-list">${mcpChecks}</div>
-      </section>
-      <section class="stage-group">
-        <div class="section-band band-info section-toolbar">
-          <div>
-            <h3>Select Target AI Agent Host(s)</h3>
-            <div class="band-sub">Pick the AI app(s) where Sitaka should be registered.</div>
+            <div class="section-head-title">
+              <h3>Select Target AI Agent Host(s)</h3>
+              <span class="pill info">${selectedHosts.size}/${state.host_catalog.length} selected</span>
+            </div>
+            <div class="section-head-sub">Pick the AI app(s) where Sitaka skills and MCP servers should be installed.</div>
           </div>
           <div class="row">
             <button type="button" class="btn ghost" id="btn-host-select-all" ${busy ? "disabled" : ""}>Select All</button>
@@ -1025,12 +1263,29 @@ function renderStage4(): string {
         </div>
         <div class="check-list">${hostChecks}</div>
       </section>
+      ${skillsSectionHtml}
+      <section class="stage-group">
+        <div class="section-head">
+          <div>
+            <div class="section-head-title">
+              <h3>Select MCP Server(s)</h3>
+              <span class="pill info">${selectedMcps.size}/${state.mcp_catalog.length} selected</span>
+            </div>
+            <div class="section-head-sub">Pick the research MCP tools you want available in your AI assistant.</div>
+          </div>
+          <div class="row">
+            <button type="button" class="btn ghost" id="btn-mcp-select-all" ${busy ? "disabled" : ""}>Select All</button>
+            <button type="button" class="btn ghost" id="btn-mcp-reset" ${busy ? "disabled" : ""}>Reset</button>
+          </div>
+        </div>
+        <div class="check-list">${mcpChecks}</div>
+      </section>
       <div class="row mt-3">
         <button type="button" class="btn" id="btn-preview-mcp" ${busy || !hasSelection ? "disabled" : ""}>Preview Setup</button>
         <button type="button" class="btn primary" id="btn-apply-mcp" ${busy || !previewCurrent ? "disabled" : ""}>Apply Setup</button>
         ${
           !hasSelection
-            ? `<span class="muted">Select at least 1 tool and 1 AI app.</span>`
+            ? `<span class="muted">Select at least 1 AI host and either Skills or an MCP server.</span>`
             : !previewCurrent
               ? `<span class="muted">Click Preview Setup first to enable Apply Setup.</span>`
               : ""
@@ -1055,6 +1310,134 @@ function renderStage4(): string {
   `;
 }
 
+function renderStage5(): string {
+  if (!state) return "";
+  const pre = state.mcp_prereqs;
+  const tierKey = state.modes.SITAKA_TIER_MODE || "balanced";
+  const tierLabel = TIER_LABELS[tierKey] || tierKey;
+  const syncedHosts = (state.skills_installed_hosts || []).map((h) => HOST_DISPLAY_NAMES[h] || h);
+  const cliStatus = state.global_cli_available ? "Global CLI ready (sitaka-research)" : "Local .venv CLI ready";
+
+  const quickCheckHtml = quickCheckResult
+    ? quickCheckResult.ok
+      ? `
+        <div class="verify-box" id="quick-check-result">
+          <div class="row row-between">
+            <div class="row">
+              ${statusPill(quickCheckResult.doiStatus)}
+              <strong>Live DOI Verification (10.1038/nature12373)</strong>
+            </div>
+            ${
+              quickCheckResult.readyCount !== undefined
+                ? `<span class="pill ok">Doctor: ${quickCheckResult.readyCount}/${quickCheckResult.totalProviders} Ready (${esc(quickCheckResult.tierMode || tierKey)})</span>`
+                : ""
+            }
+          </div>
+          ${quickCheckResult.title ? `<div class="mt-1"><strong>${esc(quickCheckResult.title)}</strong>${quickCheckResult.year ? ` (${esc(quickCheckResult.year)})` : ""}</div>` : ""}
+          <div class="muted mt-1">
+            ${quickCheckResult.venue ? `Venue: ${esc(quickCheckResult.venue)} · ` : ""}Open Access PDF: <strong>${quickCheckResult.oaPdf ? "Available" : "Checked"}</strong>
+          </div>
+        </div>
+      `
+      : `<div class="banner err mt-2" id="quick-check-result" role="alert">${esc(quickCheckResult.error || "Quick check failed.")}</div>`
+    : "";
+
+  const shortcutHtml =
+    transport.mode === "standalone"
+      ? `
+        <div class="row mt-3">
+          <button type="button" class="btn" id="btn-create-shortcut" ${busy ? "disabled" : ""}>Create Desktop Shortcut</button>
+          <span class="muted">Optional: add a quick icon on your Desktop to reopen Sitaka Setup Wizard anytime.</span>
+        </div>
+        ${
+          shortcutResult
+            ? shortcutResult.ok
+              ? `<div class="banner ok mt-2" id="shortcut-result">${esc(shortcutResult.message || "Desktop shortcut created.")}</div>`
+              : `<div class="banner err mt-2" id="shortcut-result" role="alert">${esc(shortcutResult.error || "Could not create shortcut.")}</div>`
+            : ""
+        }
+      `
+      : "";
+
+  return `
+    <div class="card">
+      <div class="row row-between">
+        <div>
+          <h2>Step 5: Finish &amp; Verify</h2>
+          <p class="guide-note">Review your active setup, run a quick live registry check, and start researching.</p>
+        </div>
+        <span class="pill ok header-pill">${state.ready_count}/${state.total_providers} Ready</span>
+      </div>
+      <div class="summary-grid">
+        <div class="summary-tile">
+          <div class="summary-tile-label">Scholarly Databases &amp; Access Level</div>
+          <div class="summary-tile-value">${state.ready_count} of ${state.total_providers} Ready</div>
+          <div class="muted">${esc(tierLabel)} · Email: ${state.shared_email ? esc(state.shared_email) : "Not set"}</div>
+        </div>
+        <div class="summary-tile">
+          <div class="summary-tile-label">Active Settings File (.env)</div>
+          <div class="summary-tile-value"><code>${esc(state.env_path)}</code></div>
+          <div class="muted">${state.env_exists ? "Saved on disk" : "Will be created on first save"}</div>
+        </div>
+        <div class="summary-tile">
+          <div class="summary-tile-label">Sitaka Skills &amp; GSD Installed</div>
+          <div class="summary-tile-value">${syncedHosts.length > 0 ? esc(syncedHosts.join(", ")) : "Not synced yet"}</div>
+          <div class="muted">${syncedHosts.length > 0 ? "11 Sitaka command skills + GSD workflows ready" : "Go to Step 4 to install skills into your AI app"}</div>
+        </div>
+        <div class="summary-tile">
+          <div class="summary-tile-label">CLI &amp; Helper Tools</div>
+          <div class="summary-tile-value">${esc(cliStatus)}</div>
+          <div class="row mt-1">
+            <span class="pill ${pre.uv && pre.uvx ? "ok" : "warn"}">uv/uvx: ${pre.uv && pre.uvx ? "OK" : "Missing"}</span>
+            <span class="pill ${pre.git ? "ok" : "warn"}">git: ${pre.git ? "OK" : "Missing"}</span>
+            <span class="pill ${pre.npx ? "ok" : "warn"}">npx: ${pre.npx ? "OK" : "Missing"}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-toolbar">
+        <div>
+          <h3>Live Connection Check</h3>
+          <p class="guide-note">Run a non-destructive diagnostics check and verify a real scholarly DOI (10.1038/nature12373) across Crossref and OpenAlex.</p>
+        </div>
+        <button type="button" class="btn primary" id="btn-run-quick-check" ${busy ? "disabled" : ""}>Run Quick Check</button>
+      </div>
+      ${quickCheckHtml}
+    </div>
+
+    <div class="card">
+      <h3>Next Steps</h3>
+      <p class="guide-note">If you installed Sitaka Skills or MCP servers in Step 4, restart your AI app (Antigravity, Claude Code, Cursor, etc.) so new tools and slash commands load.</p>
+      <div class="cmd-list">
+        <div class="cmd-row">
+          <div class="cmd-row-main">
+            <span class="muted">In your AI assistant chat:</span>
+            <code>/sitaka-research retrieval augmented generation in academic writing</code>
+          </div>
+          <button type="button" class="btn subtle" data-copy-text="/sitaka-research retrieval augmented generation in academic writing" data-copy-label="AI prompt">Copy</button>
+        </div>
+        <div class="cmd-row">
+          <div class="cmd-row-main">
+            <span class="muted">From any terminal:</span>
+            <code>sitaka-research search "retrieval augmented generation" --limit 5</code>
+          </div>
+          <button type="button" class="btn subtle" data-copy-text='sitaka-research search "retrieval augmented generation" --limit 5' data-copy-label="CLI search command">Copy</button>
+        </div>
+        <div class="cmd-row">
+          <div class="cmd-row-main">
+            <span class="muted">Reopen this Setup Wizard anytime:</span>
+            <code>sitaka-research setup --gui</code>
+          </div>
+          <button type="button" class="btn subtle" data-copy-text="sitaka-research setup --gui" data-copy-label="Setup wizard command">Copy</button>
+        </div>
+      </div>
+      ${shortcutHtml}
+    </div>
+  `;
+}
+
 function renderStepFooter(): string {
   const navMap: Record<TabId, { prev?: { id: TabId; label: string }; next?: { id: TabId; label: string } }> = {
     overview: { next: { id: "stage1", label: "Start Setup: Step 1 (Email)" } },
@@ -1072,17 +1455,27 @@ function renderStepFooter(): string {
     },
     stage4: {
       prev: { id: "stage3", label: "Previous: Advanced" },
-      next: { id: "overview", label: "Finish: View Overview" },
+      next: { id: "stage5", label: "Next: Finish & Verify" },
+    },
+    stage5: {
+      prev: { id: "stage4", label: "Previous: Connect AI" },
+      next: { id: "overview", label: "Back to Overview" },
     },
   };
   const cfg = navMap[activeTab];
+  const rightAction =
+    activeTab === "stage5" && transport.mode === "standalone"
+      ? `<button type="button" class="btn primary" id="btn-finish-close" ${busy ? "disabled" : ""}>Finish &amp; Close</button>`
+      : cfg.next
+        ? `<button type="button" class="btn primary" data-nav-tab="${cfg.next.id}">${esc(cfg.next.label)}</button>`
+        : "";
   return `
     <nav class="step-footer" aria-label="Step navigation">
       <div>
         ${cfg.prev ? `<button type="button" class="btn" data-nav-tab="${cfg.prev.id}">${esc(cfg.prev.label)}</button>` : ""}
       </div>
       <div>
-        ${cfg.next ? `<button type="button" class="btn primary" data-nav-tab="${cfg.next.id}">${esc(cfg.next.label)}</button>` : ""}
+        ${rightAction}
       </div>
     </nav>
   `;
@@ -1092,6 +1485,16 @@ function render(): void {
   const focusSnap = captureFocusSnapshot();
   const prevScrollY = window.scrollY;
   const prevShellScroll = root.scrollTop;
+
+  if (wizardClosed) {
+    root.innerHTML = `
+      <div class="card">
+        <h2>Sitaka Setup Wizard Closed</h2>
+        <p class="guide-note">The local setup server has stopped cleanly. You may close this window or tab now.</p>
+      </div>
+    `;
+    return;
+  }
 
   if (!state) {
     if (banner?.kind === "err") {
@@ -1112,13 +1515,19 @@ function render(): void {
     return;
   }
 
-  const tabs: Array<{ id: TabId; label: string }> = [
+  const s2Count = getStageConfiguredKeys("stage2").length;
+  const s3Count = getStageConfiguredKeys("stage3").length;
+  const syncedSkillsCount = (state.skills_installed_hosts || []).length;
+  const tabs: Array<{ id: TabId; label: string; meta?: string; done?: boolean }> = [
     { id: "overview", label: "Overview" },
-    { id: "stage1", label: "1. Email" },
-    { id: "stage2", label: "2. API Keys" },
-    { id: "stage3", label: "3. Advanced" },
-    { id: "stage4", label: "4. Connect AI" },
+    { id: "stage1", label: "1. Email", meta: state.shared_email ? "Set" : undefined, done: Boolean(state.shared_email) },
+    { id: "stage2", label: "2. API Keys", meta: s2Count > 0 ? String(s2Count) : undefined },
+    { id: "stage3", label: "3. Advanced", meta: s3Count > 0 ? String(s3Count) : undefined },
+    { id: "stage4", label: "4. Connect AI", meta: syncedSkillsCount > 0 ? String(syncedSkillsCount) : undefined, done: syncedSkillsCount > 0 },
+    { id: "stage5", label: "5. Finish" },
   ];
+
+  const themeBtnLabel = getEffectiveTheme() === "dark" ? "Light Mode" : "Dark Mode";
 
   const body =
     activeTab === "overview"
@@ -1129,7 +1538,9 @@ function render(): void {
           ? renderStage2()
           : activeTab === "stage3"
             ? renderStage3()
-            : renderStage4();
+            : activeTab === "stage4"
+              ? renderStage4()
+              : renderStage5();
 
   root.innerHTML = `
     <div class="header">
@@ -1138,15 +1549,17 @@ function render(): void {
         <p class="subtitle">Connect 25 scholarly databases and AI research tools in 4 simple steps.</p>
       </div>
       <div class="header-actions">
-        <span class="pill ok">${state.ready_count}/${state.total_providers} Ready</span>
+        <span class="pill ok header-pill">${state.ready_count}/${state.total_providers} Ready</span>
+        ${transport.mode === "standalone" ? `<button type="button" class="btn subtle" id="btn-toggle-theme" ${busy ? "disabled" : ""}>${themeBtnLabel}</button>` : ""}
         <button type="button" class="btn" id="btn-refresh" ${busy ? "disabled" : ""}>Refresh</button>
+        ${transport.mode === "standalone" ? `<button type="button" class="btn close-btn" id="btn-close-wizard" ${busy ? "disabled" : ""}>Close</button>` : ""}
       </div>
     </div>
     <div class="tabs" role="tablist" aria-label="Setup Wizard Stages">
       ${tabs
         .map(
           (t) =>
-            `<button type="button" class="tab-btn ${activeTab === t.id ? "active" : ""}" id="tab-${t.id}" role="tab" aria-selected="${activeTab === t.id ? "true" : "false"}" aria-controls="wizard-tabpanel" tabindex="${activeTab === t.id ? "0" : "-1"}" data-tab="${t.id}">${esc(t.label)}</button>`,
+            `<button type="button" class="tab-btn ${activeTab === t.id ? "active" : ""}" id="tab-${t.id}" role="tab" aria-selected="${activeTab === t.id ? "true" : "false"}" aria-controls="wizard-tabpanel" tabindex="${activeTab === t.id ? "0" : "-1"}" data-tab="${t.id}"><span>${esc(t.label)}</span>${t.meta ? `<span class="tab-meta ${t.done ? "done" : ""}">${esc(t.meta)}</span>` : ""}</button>`,
         )
         .join("")}
     </div>
@@ -1205,11 +1618,10 @@ async function runBulkTestSaved(vars: string[]): Promise<void> {
       bulkTestProgress = `${i + 1}/${vars.length}: ${varName}`;
       render();
       try {
-        const res = await app.callServerTool({
-          name: "setup_wizard_test_key",
-          arguments: { var: varName, use_saved: true },
+        const payload = await transport.callTool("setup_wizard_test_key", {
+          var: varName,
+          use_saved: true,
         });
-        const payload = parseToolPayload(res as { structuredContent?: unknown; content?: Array<{ type: string; text?: string }> });
         if (payload.status) {
           const st = payload.status as PingResult["status"];
           pingResults[varName] = { status: st, message: String(payload.message || "") };
@@ -1292,6 +1704,36 @@ function bindEvents(): void {
     void refreshState();
   });
 
+  root.querySelector("#btn-toggle-theme")?.addEventListener("click", () => {
+    toggleStandaloneTheme();
+  });
+
+  const closeWizard = async (): Promise<void> => {
+    if (!transport.shutdown) return;
+    busy = true;
+    render();
+    try {
+      await transport.shutdown();
+    } finally {
+      busy = false;
+      wizardClosed = true;
+      render();
+      try {
+        window.close();
+      } catch {
+        // Fallback browser tabs may ignore window.close(); closed card remains visible.
+      }
+    }
+  };
+
+  root.querySelector("#btn-close-wizard")?.addEventListener("click", () => {
+    void closeWizard();
+  });
+
+  root.querySelector("#btn-finish-close")?.addEventListener("click", () => {
+    void closeWizard();
+  });
+
   root.querySelector<HTMLInputElement>("#overview-search")?.addEventListener("input", (e) => {
     overviewQuery = (e.currentTarget as HTMLInputElement).value;
     const container = root.querySelector<HTMLElement>("#overview-table-container");
@@ -1344,7 +1786,7 @@ function bindEvents(): void {
       }
       const testBtn = root.querySelector<HTMLButtonElement>(`[data-test-var="${escapedK}"]`);
       if (testBtn && state) {
-        const isConfigured = Boolean(state.vars[k]?.configured);
+        const isConfigured = Boolean(state.vars[k]?.configured || state.vars[k]?.env_configured);
         testBtn.disabled = busy || (!hasVal && !isConfigured);
         testBtn.textContent = hasVal ? "Test Key" : isConfigured ? "Test Saved" : "Test Key";
       }
@@ -1379,7 +1821,7 @@ function bindEvents(): void {
     btn.addEventListener("click", () => {
       const url = btn.dataset.openUrl;
       if (url && /^https?:\/\//i.test(url) && canOpenLinks) {
-        void app.openLink({ url });
+        void transport.openLink(url);
       }
     });
   });
@@ -1465,7 +1907,7 @@ function bindEvents(): void {
       const varName = btn.dataset.testVar;
       if (!varName) return;
       const val = (draftValues[varName] || "").trim();
-      const isConfigured = Boolean(state?.vars[varName]?.configured);
+      const isConfigured = Boolean(state?.vars[varName]?.configured || state?.vars[varName]?.env_configured);
       if (!val && !isConfigured) {
         banner = { kind: "warn", text: `Enter a value for ${varName} before testing.` };
         render();
@@ -1679,7 +2121,23 @@ function bindEvents(): void {
 
   root.querySelector("#btn-host-reset")?.addEventListener("click", () => {
     selectedHosts.clear();
-    selectedHosts.add("antigravity");
+    if (state?.detected_hosts && state.detected_hosts.length > 0) {
+      state.detected_hosts.forEach((h) => selectedHosts.add(h));
+    } else {
+      selectedHosts.add("antigravity");
+    }
+    stage4ApplyResult = null;
+    render();
+  });
+
+  root.querySelector<HTMLInputElement>("#cb-install-skills")?.addEventListener("change", (e) => {
+    installSkillsEnabled = (e.currentTarget as HTMLInputElement).checked;
+    stage4ApplyResult = null;
+    render();
+  });
+
+  root.querySelector<HTMLInputElement>("#cb-include-shared")?.addEventListener("change", (e) => {
+    includeSharedSkills = (e.currentTarget as HTMLInputElement).checked;
     stage4ApplyResult = null;
     render();
   });
@@ -1707,9 +2165,12 @@ function bindEvents(): void {
   });
 
   root.querySelector("#btn-preview-mcp")?.addEventListener("click", async () => {
+    const skillsActive = state?.skills_source_available !== false && installSkillsEnabled;
     const res = await callAppTool("setup_wizard_preview_mcp", {
       mcps: [...selectedMcps],
       hosts: [...selectedHosts],
+      install_skills: skillsActive,
+      include_shared_skills: skillsActive && includeSharedSkills,
     });
     stage4Preview = res as unknown as Stage4Preview;
     stage4ApplyResult = null;
@@ -1724,53 +2185,278 @@ function bindEvents(): void {
   });
 
   root.querySelector("#btn-apply-mcp")?.addEventListener("click", async () => {
+    const skillsActive = state?.skills_source_available !== false && installSkillsEnabled;
     const res = await callAppTool("setup_wizard_apply_mcp", {
       mcps: [...selectedMcps],
       hosts: [...selectedHosts],
+      install_skills: skillsActive,
+      include_shared_skills: skillsActive && includeSharedSkills,
     });
     stage4ApplyResult = res as unknown as Stage4ApplyResult;
     if (stage4ApplyResult.ok) {
-      banner = { kind: "ok", text: "MCP configuration applied. Restart your IDE/agent to reload MCP tools." };
+      if (state && Array.isArray(stage4ApplyResult.skills_results)) {
+        const nextSynced = new Set(state.skills_installed_hosts || []);
+        stage4ApplyResult.skills_results.forEach((sr) => {
+          if (sr.status === "installed") nextSynced.add(sr.host);
+        });
+        state.skills_installed_hosts = [...nextSynced];
+      }
+      banner = { kind: "ok", text: "Setup applied. Continue to Step 5 (Finish & Verify) or restart your AI app." };
     } else {
       banner = { kind: "err", text: String(stage4ApplyResult.error || "Some host configurations failed.") };
     }
     render();
     root.querySelector<HTMLElement>("#stage4-receipt")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   });
-}
 
-// Register handlers BEFORE connect() so no initial notification is missed.
-app.ontoolinput = ({ arguments: args }) => {
-  const stage = (args as Record<string, unknown> | undefined)?.initial_stage;
-  if (stage === "overview" || stage === "stage1" || stage === "stage2" || stage === "stage3" || stage === "stage4") {
-    activeTab = stage;
-  }
-  render();
-};
-
-app.ontoolresult = (result) => {
-  const payload = parseToolPayload(result as { structuredContent?: unknown; content?: Array<{ type: string; text?: string }> });
-  if (payload.providers) {
-    state = payload as unknown as WizardState;
-    if (draftValues["__SHARED_EMAIL__"] === undefined) {
-      draftValues["__SHARED_EMAIL__"] = state.shared_email || "";
+  root.querySelector("#btn-run-quick-check")?.addEventListener("click", async () => {
+    const docRes = await callAppTool("doctor", {});
+    const doiRes = await callAppTool("verify_doi", {
+      doi: "10.1038/nature12373",
+      include_citations: false,
+    });
+    if (doiRes.status) {
+      const paper = (doiRes.paper as Record<string, unknown> | undefined) || {};
+      const integrity = (doiRes.integrity as Record<string, unknown> | undefined) || {};
+      const modes = (docRes.modes as Record<string, string> | undefined) || {};
+      quickCheckResult = {
+        ok: true,
+        doiStatus: String(doiRes.status),
+        title: typeof paper.title === "string" ? paper.title : undefined,
+        year: (paper.year as number | string | null | undefined) ?? null,
+        venue: typeof paper.venue === "string" ? paper.venue : undefined,
+        oaPdf: Boolean(integrity.oa_pdf_url || paper.pdf_url),
+        readyCount: typeof docRes.ready_count === "number" ? docRes.ready_count : state?.ready_count,
+        totalProviders: typeof docRes.total_providers === "number" ? docRes.total_providers : state?.total_providers,
+        tierMode: modes.SITAKA_TIER_MODE || state?.modes.SITAKA_TIER_MODE,
+      };
+      banner = { kind: "ok", text: `Live verification succeeded (${quickCheckResult.doiStatus}).` };
+    } else {
+      quickCheckResult = {
+        ok: false,
+        doiStatus: "ERROR",
+        error: String(doiRes.error || docRes.error || "Could not verify live connection."),
+      };
+      banner = { kind: "err", text: quickCheckResult.error || "Quick check failed." };
     }
     render();
-  }
-};
+  });
 
-app.onhostcontextchanged = (ctx) => {
-  if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-};
+  root.querySelector("#btn-create-shortcut")?.addEventListener("click", async () => {
+    const res = await callAppTool("setup_wizard_create_shortcut", {});
+    shortcutResult = {
+      ok: Boolean(res.ok),
+      path: typeof res.path === "string" ? res.path : undefined,
+      message: typeof res.message === "string" ? res.message : undefined,
+      error: typeof res.error === "string" ? res.error : undefined,
+    };
+    banner = shortcutResult.ok
+      ? { kind: "ok", text: shortcutResult.message || "Desktop shortcut created." }
+      : { kind: "err", text: shortcutResult.error || "Failed to create Desktop shortcut." };
+    render();
+  });
+}
+
+function createMcpTransport(): WizardTransport {
+  const app = new App({ name: "Sitaka Setup Wizard", version: "1.0.0" }, {});
+
+  // Register handlers BEFORE connect() so no initial notification is missed.
+  app.ontoolinput = ({ arguments: args }) => {
+    const stage = (args as Record<string, unknown> | undefined)?.initial_stage;
+    if (
+      stage === "overview" ||
+      stage === "stage1" ||
+      stage === "stage2" ||
+      stage === "stage3" ||
+      stage === "stage4" ||
+      stage === "stage5"
+    ) {
+      activeTab = stage;
+    }
+    render();
+  };
+
+  app.ontoolresult = (result) => {
+    const payload = parseToolPayload(
+      result as { structuredContent?: unknown; content?: Array<{ type: string; text?: string }> },
+    );
+    if (payload.providers) {
+      applyStateDefaults(payload as unknown as WizardState);
+      render();
+    }
+  };
+
+  app.onhostcontextchanged = (ctx) => {
+    if (ctx.theme) applyDocumentTheme(ctx.theme);
+    if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  };
+
+  return {
+    mode: "mcp",
+    async connect() {
+      await app.connect();
+      const caps = app.getHostCapabilities() as Record<string, unknown> | undefined;
+      const ctx = app.getHostContext();
+      if (ctx?.theme) applyDocumentTheme(ctx.theme);
+      if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+      return { canOpenLinks: Boolean(caps?.openLinks) };
+    },
+    async callTool(name, args) {
+      const res = await app.callServerTool({ name, arguments: args });
+      return parseToolPayload(
+        res as { structuredContent?: unknown; content?: Array<{ type: string; text?: string }> },
+      );
+    },
+    async openLink(url) {
+      await app.openLink({ url });
+    },
+  };
+}
+
+function createStandaloneTransport(cfg: StandaloneConfig): WizardTransport {
+  let closed = false;
+  let eventsAbort: AbortController | null = null;
+
+  const startEventsStream = (): void => {
+    const loop = async (): Promise<void> => {
+      while (!closed) {
+        const ac = new AbortController();
+        eventsAbort = ac;
+        try {
+          const resp = await fetch("/api/events", {
+            method: "GET",
+            headers: { "X-Sitaka-Token": cfg.token },
+            signal: ac.signal,
+            cache: "no-store",
+          });
+          if (!resp.ok || !resp.body) {
+            if (resp.status === 403) return;
+          } else {
+            const reader = resp.body.getReader();
+            while (!closed) {
+              const { done } = await reader.read();
+              if (done) break;
+            }
+          }
+        } catch {
+          if (closed) return;
+        }
+        if (!closed) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        }
+      }
+    };
+    void loop();
+  };
+
+  return {
+    mode: "standalone",
+    async connect() {
+      initStandaloneTheme();
+      if (
+        cfg.initialStage &&
+        (cfg.initialStage === "overview" ||
+          cfg.initialStage === "stage1" ||
+          cfg.initialStage === "stage2" ||
+          cfg.initialStage === "stage3" ||
+          cfg.initialStage === "stage4" ||
+          cfg.initialStage === "stage5")
+      ) {
+        activeTab = cfg.initialStage;
+      }
+      if (Array.isArray(cfg.initialPlatforms) && cfg.initialPlatforms.length > 0) {
+        explicitHostsFromCli = true;
+        selectedHosts.clear();
+        cfg.initialPlatforms.forEach((h) => selectedHosts.add(h));
+      }
+      if (Array.isArray(cfg.initialMcps) && cfg.initialMcps.length > 0) {
+        selectedMcps.clear();
+        cfg.initialMcps.forEach((m) => selectedMcps.add(m));
+      }
+
+      startEventsStream();
+
+      window.addEventListener("pagehide", () => {
+        if (closed) return;
+        try {
+          const payload = new Blob([JSON.stringify({ token: cfg.token })], { type: "application/json" });
+          navigator.sendBeacon("/api/closing", payload);
+        } catch {
+          // /api/events disconnect already drives grace-period shutdown.
+        }
+      });
+
+      return { canOpenLinks: true };
+    },
+    async callTool(name, args) {
+      const resp = await fetch("/api/tool", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Sitaka-Token": cfg.token,
+        },
+        body: JSON.stringify({ name, arguments: args }),
+        cache: "no-store",
+      });
+      let data: Record<string, unknown> = {};
+      try {
+        data = (await resp.json()) as Record<string, unknown>;
+      } catch {
+        data = { ok: false, error: `HTTP ${resp.status}` };
+      }
+      if (!resp.ok && !data.error) {
+        return { ok: false, error: `HTTP ${resp.status}` };
+      }
+      return data;
+    },
+    async openLink(url) {
+      try {
+        const resp = await fetch("/api/open-url", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Sitaka-Token": cfg.token,
+          },
+          body: JSON.stringify({ url }),
+          cache: "no-store",
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as { opened?: boolean };
+          if (data.opened) return;
+        }
+      } catch {
+        // Fall through to window.open fallback.
+      }
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    async shutdown() {
+      closed = true;
+      eventsAbort?.abort();
+      eventsAbort = null;
+      try {
+        await fetch("/api/shutdown", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Sitaka-Token": cfg.token,
+          },
+          body: "{}",
+          cache: "no-store",
+        });
+      } catch {
+        // Server may close socket immediately after acknowledging shutdown.
+      }
+    },
+  };
+}
+
+transport = window.__SITAKA_STANDALONE__
+  ? createStandaloneTransport(window.__SITAKA_STANDALONE__)
+  : createMcpTransport();
 
 async function init(): Promise<void> {
-  await app.connect();
-  const caps = app.getHostCapabilities() as Record<string, unknown> | undefined;
-  canOpenLinks = Boolean(caps?.openLinks);
-  const ctx = app.getHostContext();
-  if (ctx?.theme) applyDocumentTheme(ctx.theme);
-  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  const { canOpenLinks: linksAllowed } = await transport.connect();
+  canOpenLinks = linksAllowed;
   if (!state) {
     await refreshState();
   }

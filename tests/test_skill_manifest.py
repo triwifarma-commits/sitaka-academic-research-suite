@@ -228,10 +228,11 @@ def test_third_party_notices_present() -> None:
 
 
 def test_installers_sync_all_eleven_sitaka_command_skills() -> None:
-    for installer_name in ("install.ps1", "install.sh"):
-        installer_text = _read_text(REPO_ROOT / installer_name)
-        for skill_name in TOP_LEVEL_SITAKA_SKILLS:
-            assert skill_name in installer_text, f"{installer_name} missing top-level sync for {skill_name}"
+    from sitaka_research import setup_core
+
+    assert sorted(setup_core.TOP_LEVEL_SKILLS) == sorted(TOP_LEVEL_SITAKA_SKILLS)
+    for skill_name in TOP_LEVEL_SITAKA_SKILLS:
+        assert (REPO_ROOT / "skills" / skill_name / "SKILL.md").is_file()
 
 
 def test_skills_dir_contains_only_eleven_sitaka_skills() -> None:
