@@ -439,7 +439,9 @@ $topLevelSkills = @(
     "sitaka-write",
     "sitaka-polish",
     "sitaka-publish",
-    "sitaka-export"
+    "sitaka-export",
+    "sitaka-audit",
+    "sitaka-extract"
 )
 $skillManifestSrc = Join-Path $RepoRoot "SKILL.md"
 foreach ($key in $selectedKeys) {

@@ -126,6 +126,31 @@ PROMPT_DEFINITIONS: list[dict[str, Any]] = [
             {"name": "paper_size", "description": "Target page size ('a4' or 'letter').", "required": False},
         ],
     },
+    {
+        "name": "sitaka_audit",
+        "title": "Mode I — Bibliography Audit & Claim Fact-Checking",
+        "description": (
+            "Audit academic manuscripts or standalone reference lists by verifying reference metadata "
+            "via CrossRef/OpenAlex and fact-checking attributed claims against full-text PDFs."
+        ),
+        "arguments": [
+            {"name": "source_path", "description": "Path to manuscript (.pdf/.md) or reference list to audit.", "required": True},
+            {"name": "audit_scope", "description": "Audit depth ('full_manuscript', 'references_only', or 'claims_and_pdfs').", "required": False},
+        ],
+    },
+    {
+        "name": "sitaka_extract",
+        "title": "Mode J — Full-Text Acquisition, PDF Decomposition & Dataset Curation",
+        "description": (
+            "Download academic papers and supplements, decompose PDFs and tables with bounding-box "
+            "provenance, and curate provenance-verified structured datasets (JSON/CSV/XLSX)."
+        ),
+        "arguments": [
+            {"name": "target", "description": "Paper IDs/DOIs, local paper directory, or extraction brief.", "required": True},
+            {"name": "stage", "description": "Pipeline stage ('download', 'decompose', 'curate', or 'end_to_end').", "required": False},
+            {"name": "output_format", "description": "Dataset output format ('json', 'csv', or 'xlsx').", "required": False},
+        ],
+    },
 ]
 
 _PROMPTS_BY_NAME: dict[str, dict[str, Any]] = {p["name"]: p for p in PROMPT_DEFINITIONS}
@@ -158,6 +183,13 @@ _PROMPT_COMPLETIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "sitaka_export": {
         "citation_style": ("apa7",),
         "paper_size": ("a4", "letter"),
+    },
+    "sitaka_audit": {
+        "audit_scope": ("full_manuscript", "references_only", "claims_and_pdfs"),
+    },
+    "sitaka_extract": {
+        "stage": ("download", "decompose", "curate", "end_to_end"),
+        "output_format": ("json", "csv", "xlsx"),
     },
 }
 
@@ -302,6 +334,36 @@ def _render_prompt_body(name: str, args: dict[str, Any]) -> str:
             "1. Compile chapters into one unified Markdown manuscript and verify every in-text citation maps to a reference.\n"
             "2. Deduplicate references (0 orphan entries) and verify uncertain DOIs via `verify_doi`.\n"
             "3. Export losslessly to 1-column academic journal .docx format and run post-export integrity checks.\n\n"
+            f"{_SITAKA_INVARIANTS}"
+        )
+
+    if name == "sitaka_audit":
+        source_path = _clean_arg(args, "source_path")
+        audit_scope = _clean_arg(args, "audit_scope", "full_manuscript")
+        return (
+            f"Execute Sitaka Mode I (Bibliography Audit & Claim Fact-Checking) "
+            f"[audit_scope={audit_scope}].\n\n"
+            f"Source path: {source_path}\n\n"
+            "Workflow:\n"
+            "1. Extract references and attributed claims using `skills/sitaka-audit/scripts/` and validate against JSON schemas.\n"
+            "2. Verify reference existence and metadata via CrossRef/OpenAlex (`lookup_refs.py`, `check_existence.py`, `verify_doi`).\n"
+            "3. When attributed claims are present (and audit_scope != 'references_only'), fact-check claims against full-text PDFs.\n"
+            "4. Deliver a verified audit report (fabricated/mismatched/retracted refs + claim verdicts) and optional sidecar viewer handoff.\n\n"
+            f"{_SITAKA_INVARIANTS}"
+        )
+
+    if name == "sitaka_extract":
+        target = _clean_arg(args, "target")
+        stage = _clean_arg(args, "stage", "end_to_end")
+        output_format = _clean_arg(args, "output_format", "json")
+        return (
+            f"Execute Sitaka Mode J (Full-Text Acquisition, PDF Decomposition & Dataset Curation) "
+            f"[stage={stage}, output_format={output_format}].\n\n"
+            f"Target: {target}\n\n"
+            "Workflow:\n"
+            "1. Acquire full-text PDFs/XML/supplements (`skills/sitaka-extract/scripts/get_papers.py`) when starting from identifiers.\n"
+            "2. Decompose PDFs and supplements into structured text, tables, figures, and `paper_manifest.json` (`process_paper.py`).\n"
+            "3. Curate structured records with verbatim quotes and run `verify_provenance.py`, exporting to the requested output format.\n\n"
             f"{_SITAKA_INVARIANTS}"
         )
 

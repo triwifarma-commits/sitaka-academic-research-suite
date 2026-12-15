@@ -1,0 +1,9 @@
+Attribution Notice (Apache License 2.0)
+
+The Python scripts in scripts/ and reference workflow guides in references/
+were adapted and consolidated from Google's `scientific-literature` plugin
+(`paper_finder`, `paper_processing`, and `dataset_curator`), licensed under the
+Apache License, Version 2.0:
+http://www.apache.org/licenses/LICENSE-2.0
+
+Standardized for the Sitaka Academic Research Suite as Mode J (/sitaka-extract).

@@ -1109,6 +1109,30 @@ def test_parse_platforms_normalizes_aliases_and_filters_invalid_hosts() -> None:
     ]
 
 
+def test_wizard_state_access_label_and_host_specific_dry_run_preview(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(setup_core.Path, "home", lambda: tmp_path)
+    env_file = tmp_path / ".env"
+    env_file.write_text("SERPAPI_API_KEY=serp_secret_abc123\n", encoding="utf-8")
+
+    st = setup_core.get_wizard_state(env_file)
+    springer = next(r for r in st["providers"] if r["id"] == "springer_nature")
+    assert springer["access_model"] == "freemium_key"
+    assert springer["access_label"] == "Freemium +Paid"
+
+    prev = setup_core.preview_or_apply_stage4_mcp(
+        ["sitaka-mcp", "serpapi-mcp"],
+        ["antigravity", "opencode", "hermes"],
+        dry_run=True,
+        env_path=env_file,
+    )
+    assert prev["ok"] is True
+    assert "mcpServers" in prev["preview"]["antigravity"]
+    assert "mcp" in prev["preview"]["opencode"]
+    assert prev["preview"]["opencode"]["mcp"]["sitaka-mcp"]["type"] == "local"
+    assert prev["preview"]["hermes"]["mode"] == "manual_cli"
+    assert "serp_secret_abc123" not in json.dumps(prev)
+
+
 
 
 

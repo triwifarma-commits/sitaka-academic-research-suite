@@ -446,7 +446,7 @@ install_to() {
 
   local skills_root cmd_skill src_cmd dst_cmd cmd_stage
   skills_root="$(dirname "$dest")"
-  for cmd_skill in sitaka sitaka-research sitaka-cite sitaka-doi sitaka-gap sitaka-write sitaka-polish sitaka-publish sitaka-export; do
+  for cmd_skill in sitaka sitaka-research sitaka-cite sitaka-doi sitaka-gap sitaka-write sitaka-polish sitaka-publish sitaka-export sitaka-audit sitaka-extract; do
     src_cmd="$REPO_ROOT/skills/$cmd_skill"
     if [ ! -f "$src_cmd/SKILL.md" ]; then
       continue

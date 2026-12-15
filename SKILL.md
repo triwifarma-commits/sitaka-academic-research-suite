@@ -3,16 +3,17 @@ name: sitaka-academic-research-suite
 description: >-
   Unified Sitaka academic research, drafting, and publishing suite (25 scholarly
   providers, SUPP.AI biomedical interactions, Maktabah Shamela classical texts,
-  9 MCP servers, 8 end-to-end modes from literature search to journal submission
-  and DOCX export) plus GSD workflow methodology for AI agents under strict
-  zero-hallucination integrity.
+  9 MCP servers, 10 end-to-end modes from literature search, full-text
+  extraction, and citation auditing to journal submission and DOCX export) plus
+  GSD workflow methodology for AI agents under strict zero-hallucination
+  integrity.
 ---
 
 # Sitaka — Unified Academic Research, Authoring & GSD Suite
 
-Master manifest for AI agents operating **Sitaka**: **25 scholarly providers**, **SUPP.AI**, **Maktabah Shamela**, **9 MCP servers**, **8 non-overlapping academic modes (A–H)** across research, drafting, prose polish, peer-review publishing, and lossless DOCX export, plus the bundled **Sitaka GSD** suite (`gsd/workflows/`, `gsd/skills/`, `gsd/agents/`).
+Master manifest for AI agents operating **Sitaka**: **25 scholarly providers**, **SUPP.AI**, **Maktabah Shamela**, **9 MCP servers**, **10 non-overlapping academic modes (A–J)** across research, drafting, prose polish, peer-review publishing, lossless DOCX export, bibliography/claim auditing, and full-text/dataset extraction, plus the bundled **Sitaka GSD** suite (`gsd/workflows/`, `gsd/skills/`, `gsd/agents/`).
 
-## 1. Eight Core Academic Modes & Slash Commands
+## 1. Ten Core Academic Modes & Slash Commands
 
 Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKILL.md)) or jump directly to any specialized mode:
 
@@ -26,6 +27,8 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 | **F. Bilingual Prose Polish & Anti-AI-Slop** | `/sitaka-polish` ([SOP](skills/sitaka-polish/SKILL.md)) | Polish EN/ID prose, remove AI-slop/calques, audit LLM edits | Clean human-voice rewrite + `sitaka_metrics.py` diagnostics & confirmation points |
 | **G. Journal Publishing & Peer-Review** | `/sitaka-publish` ([SOP](skills/sitaka-publish/SKILL.md)) | SINTA/OJS or Scopus/WoS targeting, mock review, submit, rebuttal | Guideline control table, mock desk-reject/review report, blinded submission pack, rebuttal matrix |
 | **H. Compilation & Lossless DOCX Export** | `/sitaka-export` ([SOP](skills/sitaka-export/SKILL.md)) | Merge multi-chapter MD + APA 7th dedup -> 1-col A4 Word | Unified `.md` (0 orphan refs) + verified 1-column A4 `.docx` via `sitaka_docx_export.py` |
+| **I. Bibliography Audit & Claim Fact-Check** | `/sitaka-audit` ([SOP](skills/sitaka-audit/SKILL.md)) | Audit bibliography integrity, detect fabricated refs, fact-check claims vs PDFs | Validated extraction/verification/fact-check JSON + audit report (optional sidecar viewer) |
+| **J. Full-Text & Dataset Extraction** | `/sitaka-extract` ([SOP](skills/sitaka-extract/SKILL.md)) | Download PDFs/supplements, decompose PDFs, curate structured datasets | Downloaded corpus, `paper_manifest.json`, provenance-verified JSON/CSV/XLSX dataset |
 
 ## 2. Unified Engine: 25 Providers, SUPP.AI, Shamela & 9 MCP Servers
 

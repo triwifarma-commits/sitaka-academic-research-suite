@@ -1,0 +1,8 @@
+Attribution Notice (Apache License 2.0)
+
+The Python scripts in scripts/ and JSON schemas/reference guides in references/
+were adapted from Google's `scientific-literature` plugin (`citation_checker`),
+licensed under the Apache License, Version 2.0:
+http://www.apache.org/licenses/LICENSE-2.0
+
+Standardized for the Sitaka Academic Research Suite as Mode I (/sitaka-audit).

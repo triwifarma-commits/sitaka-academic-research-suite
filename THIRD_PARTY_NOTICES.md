@@ -32,6 +32,15 @@ The self-contained HTML bundle shipped at `src/sitaka_research/ui/setup_wizard.h
    - Source: https://github.com/modelcontextprotocol/ext-apps
    - License: MIT
 
+### 3. Bibliography Auditing, Full-Text Acquisition & Dataset Curation Scripts (`skills/sitaka-audit/`, `skills/sitaka-extract/`)
+
+The Python scripts, JSON schemas, and reference workflows bundled under `skills/sitaka-audit/` and `skills/sitaka-extract/` incorporate and adapt material from the following Apache-2.0-licensed upstream project:
+
+5. **Google Scientific Literature Skills (`scientific-literature` plugin: `citation_checker`, `paper_finder`, `paper_processing`, `dataset_curator`)**
+   - Copyright (c) Google LLC
+   - License: Apache License 2.0 (`http://www.apache.org/licenses/LICENSE-2.0`)
+   - Bundled attribution notices: `skills/sitaka-audit/NOTICE.txt` and `skills/sitaka-extract/NOTICE.txt`
+
 ---
 
 ## MIT License Text (Applicable to the Upstream Works Above)

@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TD
-    Clients["AI Agents (10 Platforms) / Antigravity Plugin / Standalone CLI"] --> Entry["SKILL.md, 9 Sitaka Skills & CLI (cli.py)"]
+    Clients["AI Agents (10 Platforms) / Antigravity Plugin / Standalone CLI"] --> Entry["SKILL.md, 11 Sitaka Skills & CLI (cli.py)"]
     Clients --> MCP["Built-in MCP Server (mcp_server.py + mcp_prompts.py)"]
     Entry --> SetupCore["Shared Onboarding Core (setup_core.py)"]
     CLIWizard["CLI 4-Stage Wizard (scripts/setup_wizard.py)"] --> SetupCore
@@ -28,7 +28,7 @@ flowchart TD
 ## 2. Core Layers
 1. **Agent Interface Layer (`SKILL.md`, `skills/`, `gsd/`, `mcp/`, `mcp/antigravity-plugin/`)**
    - Provides portable manifests and stage-and-swap installers (`install.ps1`, `install.sh`) across **10 platforms**: Antigravity, Hermes, Claude Code, Codex, Shared Agents (`~/.agents/skills/`), Cursor, Windsurf, Gemini CLI, OpenCode, and GitHub Copilot.
-   - Ships **9 Sitaka command skills** (`skills/sitaka` central router + Modes A–H: `sitaka-research`, `sitaka-cite`, `sitaka-doi`, `sitaka-gap`, `sitaka-write`, `sitaka-polish`, `sitaka-publish`, `sitaka-export`).
+   - Ships **11 Sitaka command skills** (`skills/sitaka` central router + Modes A–J: `sitaka-research`, `sitaka-cite`, `sitaka-doi`, `sitaka-gap`, `sitaka-write`, `sitaka-polish`, `sitaka-publish`, `sitaka-export`, `sitaka-audit`, `sitaka-extract`).
    - Bundles the **Sitaka GSD Suite** (**27 workflows**, **12 methodology skills**, **5 subagent specs**), **9 verified MCP templates** (`sitaka-mcp` built-in stdio server + `pubmed-mcp`, `arxiv-mcp`, `paper-search-mcp`, `serpapi-mcp`, `openalex-mcp`, `hal-mcp`, `scix-mcp`, `shamela-mcp`), and a ready-to-deploy **Antigravity plugin bundle** (`mcp/antigravity-plugin/`).
 2. **Configuration, Onboarding & Setup Wizard UI (`.env.example`, `config.py`, `setup_core.py`, `scripts/setup_wizard.py`, `ui/setup-wizard/`)**
    - Classifies all 25 providers by real-world access model: `free_no_key`, `free_personal_key`, `freemium_key`, `institutional_email_key`, and `paid_only`.
@@ -58,7 +58,7 @@ flowchart TD
 6. **Zero-Dependency Async MCP Server (`mcp_server.py`, `mcp_prompts.py`, `sitaka-research mcp`)**
    - Concurrent `asyncio` JSON-RPC 2.0 stdio server supporting MCP `2025-06-18` (`2025-03-26`, `2024-11-05` fallback), stdout isolation, live `.env` reload on disk changes, `logging/setLevel`, `notifications/cancelled`, `_meta.progressToken` progress updates, and `completion/complete` autocomplete.
    - Exposes **10 model-visible tools** (`search_papers`, `verify_doi`, `resolve_identifier`, `format_citations`, `list_providers`, `doctor`, `supp_ai_lookup`, `shamela_search`, `shamela_open`, `open_setup_wizard`) with `annotations` & `outputSchema`, plus **6 app-only Setup Wizard tools** (`visibility: ["app"]`).
-   - Exposes **4 read-only resources** (`sitaka://providers`, `sitaka://providers/{provider_id}`, `sitaka://config/status`, and `ui://sitaka/setup-wizard.html`) and **8 workflow prompts** (`mcp_prompts.py`, Sitaka Modes A–H).
+   - Exposes **4 read-only resources** (`sitaka://providers`, `sitaka://providers/{provider_id}`, `sitaka://config/status`, and `ui://sitaka/setup-wizard.html`) and **10 workflow prompts** (`mcp_prompts.py`, Sitaka Modes A–J).
 7. **Companion Domain Modules (`supp_ai.py`, `shamela.py`)**
    - **SUPP.AI (`sitaka-research supp-ai`):** Supplement-drug interactions powered by **SUPP.AI** (`https://supp.ai/api`, free keyless access, CC BY-NC 4.0 license) with a one-time local SQLite index when `SUPP_AI_DATA_DIR` points to an extracted `20211020_01` snapshot.
    - **Maktabah al-Shamela (`sitaka-research shamela`):** Stateless async Streamable HTTP JSON-RPC client for the official **Maktabah Shamela Remote MCP** (`https://mcp.shamela.ws`, free keyless read-only access to 8,000+ classical Arabic & Islamic texts) with verified `https://shamela.ws/book/{book_id}/{page_id}` page links.

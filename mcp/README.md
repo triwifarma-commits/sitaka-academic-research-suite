@@ -4,7 +4,7 @@ This directory provides verified Model Context Protocol (MCP) server templates f
 
 | File | MCP Server | Transport / Install | Provider Coverage | Env Variable(s) | Prerequisites |
 |---|---|---|---|---|---|
-| `sitaka-mcp.json` | `sitaka-mcp` *(built-in)* | Local async stdio (`sitaka-research mcp`, MCP `2025-06-18`, zero extra dependencies) | **All 25 academic providers + SUPP.AI + Shamela + DOI/ID Verification + Citations** (10 model-visible + 6 app-only tools, 4 read-only resources/templates, 8 prompts + completions + logging) | Uses `.env` automatically via `load_env()` | Python 3.10+ |
+| `sitaka-mcp.json` | `sitaka-mcp` *(built-in)* | Local async stdio (`sitaka-research mcp`, MCP `2025-06-18`, zero extra dependencies) | **All 25 academic providers + SUPP.AI + Shamela + DOI/ID Verification + Citations** (10 model-visible + 6 app-only tools, 4 read-only resources/templates, 10 prompts + completions + logging) | Uses `.env` automatically via `load_env()` | Python 3.10+ |
 | `pubmed-mcp.json` | `aeghnnsw/pubmed-mcp` | Local stdio via isolated venv (`~/.sitaka/mcp-servers/pubmed-mcp`, pinned `mcp<2`) | PubMed / NCBI & PMC (OA PDF) | `NCBI_EMAIL`, `NCBI_API_KEY` *(optional, 10 req/s; 3 req/s free without key)* | `git`, Python 3.10+ |
 | `arxiv-mcp.json` | `arxiv-mcp-server` | `uvx` stdio (absolute `--storage-path`) | arXiv (search + PDF download/read) | *(free, no key)* | `uv`/`uvx`, **Python 3.11+** |
 | `paper-search-mcp.json` | `paper-search-mcp` | `uvx --with "mcp<2"` stdio | arXiv, PubMed, bioRxiv, medRxiv, Semantic Scholar, Crossref, CORE, IEEE | `SEMANTIC_SCHOLAR_API_KEY`, `CORE_API_KEY`, `IEEE_API_KEY` *(optional)* | `uv`/`uvx` |
@@ -36,7 +36,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 - `sitaka://config/status` — Live environment diagnostics JSON (`doctor` payload).
 - `ui://sitaka/setup-wizard.html` — Self-contained MCP App HTML bundle (`text/html;profile=mcp-app`) for the 4-stage Setup Wizard (override path via `SITAKA_SETUP_APP_HTML` for live UI iteration).
 
-### Prompts (8 — Sitaka Modes A–H)
+### Prompts (10 — Sitaka Modes A–J)
 - `sitaka_research` — Mode A: Master Literature Research (`topic`, optional `tier`, `year_from`, `language`, `providers`).
 - `sitaka_cite` — Mode B: Draft Citation Assistant (`draft`, optional `citation_style`, `language`).
 - `sitaka_doi` — Mode C: DOI Verification & Integrity Card (`doi`, optional `expected_title`, `expected_author`, `expected_year`).
@@ -45,10 +45,13 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 - `sitaka_polish` — Mode F: Bilingual Prose Polish & Anti-AI-Slop Audit (`text`, optional `language`, `strictness`).
 - `sitaka_publish` — Mode G: Journal Targeting, Peer-Review & Rebuttal (`manuscript_summary`, optional `venue_tier`, `stage`).
 - `sitaka_export` — Mode H: Manuscript Compilation & Lossless DOCX Export (`source_path`, optional `citation_style`, `paper_size`).
+- `sitaka_audit` — Mode I: Bibliography Audit & Claim Fact-Checking (`source_path`, optional `audit_scope`).
+- `sitaka_extract` — Mode J: Full-Text Acquisition, PDF Decomposition & Dataset Curation (`target`, optional `stage`, `output_format`).
+- **Optional — Hide MCP Prompts (`SITAKA_DISABLE_MCP_PROMPTS=1`):** On platforms that already install Sitaka Agent Skills (`/sitaka-*`), set `"env": { "SITAKA_DISABLE_MCP_PROMPTS": "1" }` on the `sitaka-mcp` server entry to avoid duplicate `mcp:sitaka-mcp:*` slash commands. All tools and resources remain active while the `prompts` capability is omitted (`prompts/list` returns `[]`).
 
 ### Completions (`completion/complete`)
 - `ref/resource` (`sitaka://providers/{provider_id}`): auto-completes `provider_id` across all 25 academic providers.
-- `ref/prompt`: auto-completes enum arguments (`tier`, `citation_style`, `language`, `mode`, `format`, `strictness`, `venue_tier`, `stage`, `paper_size`) and comma-separated `providers` for `sitaka_research`.
+- `ref/prompt`: auto-completes enum arguments (`tier`, `citation_style`, `language`, `mode`, `format`, `strictness`, `venue_tier`, `stage`, `paper_size`, `audit_scope`, `output_format`) and comma-separated `providers` for `sitaka_research`.
 
 ## Configuration Notes
 

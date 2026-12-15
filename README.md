@@ -17,7 +17,7 @@ flowchart TD
     Router --> T3["Tier 3: Freemium / Inst. Email / Paid-Only (4 Providers)"]
     Router --> Norm["Normalizer & DOI Deduplicator"]
     Norm --> Out["JSON / Terminal / Citation Matrix"]
-    Out --> Author["Sitaka Authoring & Publishing (Modes E-H: Write, Polish, Publish, Export)"]
+    Out --> Author["Sitaka Authoring, Audit & Extraction (Modes E-J: Write, Polish, Publish, Export, Audit, Extract)"]
     User --> GSD["Sitaka GSD Suite (27 Workflows, 12 GSD Skills, 5 Agents)"]
 ```
 
@@ -67,7 +67,7 @@ Optional Linux/macOS installer flags: `--dev`, `--skip-wizard`, `--reconfigure`,
 1. **Step 0 — Preflight Check:** Verifies Python >= 3.10, `git`, and `uv`/`uvx`.
 2. **Step 1 — Virtualenv & Package:** Creates `.venv` and runs `pip install -e .` (or `pip install -e ".[dev]"` with `--dev` / `-Dev`; optional `pip install -e ".[export]"` adds `python-docx` for `/sitaka-export`).
 3. **Step 2 — Global CLI Registration:** If `uv` is available, offers `uv tool install --editable` so `sitaka-research` can be invoked from any directory.
-4. **Step 3 — Multi-Platform Skill Install (Stage-and-Swap Idempotent):** Cleanly copies `SKILL.md`, `skills/`, `gsd/`, `mcp/`, and `docs/` via a per-target staging directory to **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Shared Agents** (`~/.agents/skills/`), **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, and/or **GitHub Copilot** (defaults to `auto`, detecting installed agents + Shared Agents), and syncs the 9 Sitaka command skills top-level.
+4. **Step 3 — Multi-Platform Skill Install (Stage-and-Swap Idempotent):** Cleanly copies `SKILL.md`, `skills/`, `gsd/`, `mcp/`, and `docs/` via a per-target staging directory to **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Shared Agents** (`~/.agents/skills/`), **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, and/or **GitHub Copilot** (defaults to `auto`, detecting installed agents + Shared Agents), and syncs the 11 Sitaka command skills top-level (router + Modes A–J).
 5. **Step 4 — Sync `.env` & 4-Stage Setup Wizard:**
    - **Stage 1 (Shared Email):** Sets 1 email -> `CROSSREF_EMAIL`, `UNPAYWALL_EMAIL`, and `NCBI_EMAIL` (**18/25 providers immediately READY**; OpenAlex no longer uses polite pool emails).
    - **Stage 2 (Tier Mode & API Key Packages + 3-State Live Ping):** Choose package `[1]` Free No Signup (`SITAKA_TIER_MODE=free`, 18 providers), `[2]` +Free Personal Key (CORE, NASA ADS/SciX, Scopus Free Dev = 21), `[3]` +Freemium Key (SerpAPI, Springer Nature = 23), `[4]` +Institutional Email (IEEE Xplore, S2 Dedicated Key = 24), `[5]` +Full Paid (Web of Science Clarivate = 25), or `[6]` Custom; press `'o'` to open signup URLs in your browser; 3-state live ping (`VALID`/`INVALID`/`UNVERIFIED`).
@@ -211,7 +211,7 @@ sitaka-academic-research-suite/
 ├── SKILL.md                  # Master manifest for AI Agents
 ├── README.md                 # Main documentation
 ├── LICENSE                   # MIT License
-├── THIRD_PARTY_NOTICES.md    # Upstream MIT / CC BY-NC 4.0 notices
+├── THIRD_PARTY_NOTICES.md    # Upstream MIT / Apache-2.0 / CC BY-NC 4.0 notices
 ├── MANIFEST.in               # Source distribution (sdist) inclusion rules
 ├── pyproject.toml            # Python packaging (zero pydantic / Rust build)
 ├── requirements.txt          # Editable install requirement (-e .)
@@ -229,7 +229,7 @@ sitaka-academic-research-suite/
 │   ├── supp_ai.py
 │   ├── shamela.py            # Maktabah al-Shamela remote MCP companion client
 │   ├── setup_core.py         # Shared 4-stage setup & MCP config core
-│   ├── mcp_prompts.py        # Prompts & completions for Sitaka Modes A-H
+│   ├── mcp_prompts.py        # Prompts & completions for Sitaka Modes A-J
 │   ├── mcp_server.py
 │   ├── cli.py
 │   ├── ui/
@@ -257,7 +257,7 @@ sitaka-academic-research-suite/
 │   └── setup_wizard.py       # 4-stage setup wizard CLI + MCP auto-setup
 ├── mcp/                      # Verified MCP templates, README, & Antigravity plugin
 │   └── antigravity-plugin/   # Ready-to-deploy Antigravity plugin bundle
-├── skills/                   # 9 Sitaka command skills (router + Modes A-H)
+├── skills/                   # 11 Sitaka command skills (router + Modes A-J)
 ├── gsd/                      # Bundled Sitaka GSD suite
 │   ├── README.md             # Bundled GSD index
 │   ├── workflows/            # 27 Sitaka GSD workflows

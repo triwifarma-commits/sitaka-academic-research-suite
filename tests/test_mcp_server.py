@@ -617,7 +617,7 @@ def test_mcp_live_env_reload_preserves_host_env(tmp_path, monkeypatch) -> None:
         mcp_server._reset_env_reload_state()
 
 
-def test_mcp_prompts_list_and_get_all_eight_modes() -> None:
+def test_mcp_prompts_list_and_get_all_ten_modes() -> None:
     list_resp = mcp_server.handle_jsonrpc_message({"jsonrpc": "2.0", "id": 30, "method": "prompts/list"})
     assert list_resp is not None
     prompts = list_resp["result"]["prompts"]
@@ -631,6 +631,8 @@ def test_mcp_prompts_list_and_get_all_eight_modes() -> None:
         "sitaka_polish",
         "sitaka_publish",
         "sitaka_export",
+        "sitaka_audit",
+        "sitaka_extract",
     ]
 
     sample_args = {
@@ -642,6 +644,8 @@ def test_mcp_prompts_list_and_get_all_eight_modes() -> None:
         "sitaka_polish": {"text": "This paper delves into robust paradigms.", "language": "en"},
         "sitaka_publish": {"manuscript_summary": "Systematic review of RAG.", "venue_tier": "scopus"},
         "sitaka_export": {"source_path": "drafts/ch1.md", "paper_size": "a4"},
+        "sitaka_audit": {"source_path": "manuscript.pdf", "audit_scope": "full_manuscript"},
+        "sitaka_extract": {"target": "10.1038/nature12373", "stage": "end_to_end", "output_format": "json"},
     }
     for idx, (prompt_name, args) in enumerate(sample_args.items(), start=31):
         resp = mcp_server.handle_jsonrpc_message(
@@ -668,6 +672,34 @@ def test_mcp_prompts_list_and_get_all_eight_modes() -> None:
         {"jsonrpc": "2.0", "id": 41, "method": "prompts/get", "params": {"name": "nonexistent_prompt"}}
     )
     assert unknown_prompt is not None and unknown_prompt["error"]["code"] == -32602
+
+
+def test_mcp_prompts_disabled_via_env_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SITAKA_DISABLE_MCP_PROMPTS", "1")
+
+    init_resp = mcp_server.handle_jsonrpc_message(
+        {"jsonrpc": "2.0", "id": 42, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
+    )
+    assert init_resp is not None and "result" in init_resp
+    caps = init_resp["result"]["capabilities"]
+    assert "prompts" not in caps
+    assert "tools" in caps
+
+    list_resp = mcp_server.handle_jsonrpc_message({"jsonrpc": "2.0", "id": 43, "method": "prompts/list"})
+    assert list_resp is not None and list_resp["result"]["prompts"] == []
+
+    get_resp = mcp_server.handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 44,
+            "method": "prompts/get",
+            "params": {"name": "sitaka_research", "arguments": {"topic": "RAG"}},
+        }
+    )
+    assert get_resp is not None and get_resp["error"]["code"] == -32601
+
+    tools_resp = mcp_server.handle_jsonrpc_message({"jsonrpc": "2.0", "id": 45, "method": "tools/list"})
+    assert tools_resp is not None and len(tools_resp["result"]["tools"]) > 0
 
 
 def test_mcp_completion_complete_resource_and_prompt() -> None:
@@ -894,3 +926,69 @@ async def test_mcp_handle_message_redacts_secrets_in_error_and_log(monkeypatch) 
     serialized_log = json.dumps(error_logs[0])
     assert "springer_mcp_secret_999" not in serialized_log
     assert "api_key=***" in serialized_log
+
+
+def test_setup_wizard_apply_mcp_preserves_partial_results_and_warnings(monkeypatch) -> None:
+    def fake_apply(raw_mcps, raw_hosts, *, dry_run: bool, env_path=None):
+        assert dry_run is False
+        return {
+            "ok": False,
+            "dry_run": False,
+            "mcps": ["hal-mcp"],
+            "results": [
+                {"host": "antigravity", "status": "merged", "message": "Merged 1 server(s)"},
+                {"host": "cursor", "status": "error", "message": "Invalid JSON in mcp.json"},
+            ],
+            "warnings": ["Skipped pubmed-mcp because 'git' is not installed."],
+        }
+
+    monkeypatch.setattr(mcp_server, "preview_or_apply_stage4_mcp", fake_apply)
+    resp = mcp_server.handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 902,
+            "method": "tools/call",
+            "params": {
+                "name": "setup_wizard_apply_mcp",
+                "arguments": {"mcps": ["hal-mcp"], "hosts": ["antigravity", "cursor"]},
+            },
+        }
+    )
+    assert resp is not None
+    assert resp["result"]["isError"] is True
+    payload = json.loads(resp["result"]["content"][0]["text"])
+    assert payload["ok"] is False
+    assert "cursor: Invalid JSON in mcp.json" in payload["error"]
+    assert len(payload["results"]) == 2
+    assert payload["warnings"] == ["Skipped pubmed-mcp because 'git' is not installed."]
+
+
+def test_setup_wizard_test_key_use_saved_reads_env_without_exposing_secret(tmp_path: Path, monkeypatch) -> None:
+    from sitaka_research import setup_core
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("CORE_API_KEY=saved_core_secret_8888\n", encoding="utf-8")
+    monkeypatch.setattr(setup_core, "default_env_path", lambda: env_file)
+
+    seen_calls: list[tuple[str, str]] = []
+
+    def fake_live_test(var: str, val: str):
+        seen_calls.append((var, val))
+        return "valid", "VALID (HTTP 200)"
+
+    monkeypatch.setattr(mcp_server, "live_test_key", fake_live_test)
+    resp = mcp_server.handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 903,
+            "method": "tools/call",
+            "params": {
+                "name": "setup_wizard_test_key",
+                "arguments": {"var": "CORE_API_KEY", "use_saved": True},
+            },
+        }
+    )
+    assert resp is not None and resp["result"]["isError"] is False
+    assert seen_calls == [("CORE_API_KEY", "saved_core_secret_8888")]
+    assert "saved_core_secret_8888" not in json.dumps(resp)
+    assert resp["result"]["structuredContent"]["status"] == "valid"

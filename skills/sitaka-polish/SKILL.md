@@ -27,6 +27,7 @@ Single Sitaka authority for editorial prose hygiene across **English** and **Ind
 - **English prose:** Load [references/en_style_rules.md](./references/en_style_rules.md) (Universal Patterns `U1`–`U24` + English Delta `EN-1`–`EN-6` + Voice Calibration).
 - **Indonesian prose (or EN→ID translated drafts):** Load [references/en_style_rules.md](./references/en_style_rules.md) (`U1`–`U24`) + [references/id_style_rules.md](./references/id_style_rules.md) (Calque Test, Syntax/Cohesion, Sentence Fusion, EYD V/KBBI, ID Catalog `A`–`G`) + optional [references/id_voice_template.md](./references/id_voice_template.md).
 - **Mixed-language manuscripts:** Apply EN rules to English sections and ID rules to Indonesian sections; keep code, identifiers, and citations verbatim.
+- **Calibration examples:** See [references/calibration_examples.md](./references/calibration_examples.md) for worked EN/ID before-and-after examples (including calques and patterns that pass `sitaka_metrics.py` yet still sound AI-generated).
 
 ## 3. Standard Workflow (EN & ID)
 

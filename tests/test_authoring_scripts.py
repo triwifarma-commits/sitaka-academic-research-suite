@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import py_compile
 import shutil
 import subprocess
 import sys
@@ -140,3 +141,12 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
     assert blinded_docx.is_file()
     assert "author block: 0" in res_blinded.stdout
     assert "Verification gate : PASS" in res_blinded.stdout
+
+
+def test_sitaka_audit_and_extract_scripts_compile() -> None:
+    audit_scripts = sorted((REPO_ROOT / "skills" / "sitaka-audit" / "scripts").glob("*.py"))
+    extract_scripts = sorted((REPO_ROOT / "skills" / "sitaka-extract" / "scripts").glob("*.py"))
+    assert len(audit_scripts) == 10, f"Expected 10 audit scripts, found {len(audit_scripts)}"
+    assert len(extract_scripts) == 14, f"Expected 14 extract scripts, found {len(extract_scripts)}"
+    for script in (*audit_scripts, *extract_scripts):
+        py_compile.compile(str(script), doraise=True)

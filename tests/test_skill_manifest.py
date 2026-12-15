@@ -1,4 +1,4 @@
-"""Tests for Sitaka SKILL.md and 9 Sitaka command skills (25 providers + 9 MCPs + Modes A-H)."""
+"""Tests for Sitaka SKILL.md and 11 Sitaka command skills (25 providers + 9 MCPs + Modes A-J)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ TOP_LEVEL_SITAKA_SKILLS = (
     "sitaka-polish",
     "sitaka-publish",
     "sitaka-export",
+    "sitaka-audit",
+    "sitaka-extract",
 )
 GSD_SKILLS = (
     "codebase-mapper",
@@ -140,6 +142,8 @@ def test_skill_methodology_sections_present() -> None:
         "/sitaka-polish",
         "/sitaka-publish",
         "/sitaka-export",
+        "/sitaka-audit",
+        "/sitaka-extract",
         "Master Literature Research",
         "Draft Citation Assistant",
         "DOI Verification",
@@ -148,6 +152,8 @@ def test_skill_methodology_sections_present() -> None:
         "Bilingual Prose Polish & Anti-AI-Slop",
         "Journal Publishing & Peer-Review",
         "Compilation & Lossless DOCX Export",
+        "Bibliography Audit & Claim Fact-Check",
+        "Full-Text & Dataset Extraction",
         "Gate 1 — Domain Gate",
         "Gate 4 — Evidence Gate",
         "Page Verification Tiering",
@@ -161,7 +167,7 @@ def test_skill_methodology_sections_present() -> None:
         assert marker in text, f"Missing expected Sitaka methodology section/marker: {marker}"
 
 
-def test_nine_sitaka_command_skills_structure_links_and_portability() -> None:
+def test_eleven_sitaka_command_skills_structure_links_and_portability() -> None:
     for skill_name in TOP_LEVEL_SITAKA_SKILLS:
         skill_dir = REPO_ROOT / "skills" / skill_name
         skill_file = skill_dir / "SKILL.md"
@@ -215,20 +221,23 @@ def test_sitaka_brand_hygiene_and_zero_leaks() -> None:
 def test_third_party_notices_present() -> None:
     notices = _read_text(REPO_ROOT / "THIRD_PARTY_NOTICES.md")
     assert "MIT License" in notices
+    assert "Apache License 2.0" in notices
     assert "sitaka-polish" in notices
+    assert "sitaka-audit" in notices
+    assert "sitaka-extract" in notices
 
 
-def test_installers_sync_all_nine_sitaka_command_skills() -> None:
+def test_installers_sync_all_eleven_sitaka_command_skills() -> None:
     for installer_name in ("install.ps1", "install.sh"):
         installer_text = _read_text(REPO_ROOT / installer_name)
         for skill_name in TOP_LEVEL_SITAKA_SKILLS:
             assert skill_name in installer_text, f"{installer_name} missing top-level sync for {skill_name}"
 
 
-def test_skills_dir_contains_only_nine_sitaka_skills() -> None:
+def test_skills_dir_contains_only_eleven_sitaka_skills() -> None:
     actual_dirs = sorted(p.name for p in (REPO_ROOT / "skills").iterdir() if p.is_dir())
     assert actual_dirs == sorted(TOP_LEVEL_SITAKA_SKILLS), (
-        f"skills/ must contain only the 9 Sitaka command skills; found {actual_dirs}"
+        f"skills/ must contain only the 11 Sitaka command skills; found {actual_dirs}"
     )
 
 

@@ -19,6 +19,7 @@ from .models import PaperRecord
 from .providers.registry import PROVIDERS, collect_doctor_status, list_provider_statuses, search_all
 from .resolver import VALID_ID_TYPES, resolve_identifier, verify_doi
 from .setup_core import (
+    get_saved_env_value,
     get_wizard_state,
     live_test_key,
     live_test_openaire_client_credentials,
@@ -32,6 +33,16 @@ from .supp_ai import query_supp_ai
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 RFC5424_LOG_LEVELS = ("debug", "info", "notice", "warning", "error", "critical", "alert", "emergency")
 _LOG_LEVEL_RANK = {lvl: idx for idx, lvl in enumerate(RFC5424_LOG_LEVELS)}
+
+
+def _mcp_prompts_disabled() -> bool:
+    """Return True when MCP prompt templates are disabled via SITAKA_DISABLE_MCP_PROMPTS."""
+    return os.environ.get("SITAKA_DISABLE_MCP_PROMPTS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 _PROVIDER_DOC_ALIASES = {
     "web_of_science": "wos",
@@ -576,10 +587,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "var": {"type": "string", "description": "Environment variable name (e.g. 'OPENALEX_API_KEY')."},
-                "value": {"type": "string", "description": "Credential value to test."},
+                "value": {"type": "string", "description": "Credential value to test (optional when use_saved=true)."},
                 "secondary_value": {"type": "string", "description": "Optional client_secret when var='OPENAIRE_CLIENT_ID'."},
+                "use_saved": {"type": "boolean", "description": "When true and value is omitted, test the currently saved credential in .env."},
             },
-            "required": ["var", "value"],
+            "required": ["var"],
         },
         "outputSchema": {
             "type": "object",
@@ -1271,9 +1283,21 @@ async def _call_tool_async(
     if name == "setup_wizard_test_key":
         var = str(arguments.get("var") or "").strip()
         value = str(arguments.get("value") or "").strip()
-        if not var or not value:
-            return _tool_result({"error": "Parameters 'var' and 'value' must be non-empty strings."}, is_error=True)
+        use_saved = bool(arguments.get("use_saved"))
         secondary = str(arguments.get("secondary_value") or "").strip()
+        if not var:
+            return _tool_result({"error": "Parameter 'var' must be a non-empty string."}, is_error=True)
+        if use_saved and not value:
+            value = get_saved_env_value(var)
+            if not value:
+                return _tool_result({"error": f"No saved value configured for {var}."}, is_error=True)
+        if not value:
+            return _tool_result(
+                {"error": "Parameters 'var' and 'value' (or 'use_saved=true') must be provided."},
+                is_error=True,
+            )
+        if var == "OPENAIRE_CLIENT_ID" and not secondary:
+            secondary = get_saved_env_value("OPENAIRE_CLIENT_SECRET")
         if var == "OPENAIRE_CLIENT_ID" and secondary:
             status, message = await asyncio.to_thread(live_test_openaire_client_credentials, value, secondary)
         else:
@@ -1302,7 +1326,19 @@ async def _call_tool_async(
         res = await asyncio.to_thread(preview_or_apply_stage4_mcp, raw_mcps, raw_hosts, dry_run=is_dry_run)
         if res.get("ok"):
             return _tool_result(res)
-        return _tool_result({"error": res.get("error", "Stage 4 MCP operation failed.")}, is_error=True)
+        err_payload = dict(res)
+        if not err_payload.get("error"):
+            failed_hosts = [
+                f"{r.get('host')}: {r.get('message')}"
+                for r in (err_payload.get("results") or [])
+                if isinstance(r, dict) and r.get("status") == "error"
+            ]
+            err_payload["error"] = (
+                "; ".join(failed_hosts)
+                if failed_hosts
+                else "Stage 4 MCP operation failed."
+            )
+        return _tool_result(err_payload, is_error=True)
 
     return _tool_result({"error": f"Unknown tool: {name}"}, is_error=True)
 
@@ -1361,18 +1397,20 @@ class SitakaMCPServer:
             req_ver = params.get("protocolVersion")
             proto = req_ver if req_ver in SUPPORTED_PROTOCOL_VERSIONS else SUPPORTED_PROTOCOL_VERSIONS[0]
             self.protocol_version = proto
+            capabilities: dict[str, Any] = {
+                "tools": {"listChanged": False},
+                "resources": {"subscribe": False, "listChanged": False},
+                "completions": {},
+                "logging": {},
+            }
+            if not _mcp_prompts_disabled():
+                capabilities["prompts"] = {"listChanged": False}
             return {
                 "jsonrpc": "2.0",
                 "id": msg_id,
                 "result": {
                     "protocolVersion": proto,
-                    "capabilities": {
-                        "tools": {"listChanged": False},
-                        "resources": {"subscribe": False, "listChanged": False},
-                        "prompts": {"listChanged": False},
-                        "completions": {},
-                        "logging": {},
-                    },
+                    "capabilities": capabilities,
                     "serverInfo": {
                         "name": "sitaka-mcp",
                         "title": "Sitaka Academic Research Suite",
@@ -1460,9 +1498,20 @@ class SitakaMCPServer:
             }
 
         if method == "prompts/list":
+            if _mcp_prompts_disabled():
+                return {"jsonrpc": "2.0", "id": msg_id, "result": {"prompts": []}}
             return {"jsonrpc": "2.0", "id": msg_id, "result": {"prompts": PROMPT_DEFINITIONS}}
 
         if method == "prompts/get":
+            if _mcp_prompts_disabled():
+                return {
+                    "jsonrpc": "2.0",
+                    "id": msg_id,
+                    "error": {
+                        "code": -32601,
+                        "message": "Method not found: MCP prompts are disabled via SITAKA_DISABLE_MCP_PROMPTS.",
+                    },
+                }
             prompt_name = str(params.get("name") or "").strip()
             raw_prompt_args = params.get("arguments")
             if raw_prompt_args is not None and not isinstance(raw_prompt_args, dict):

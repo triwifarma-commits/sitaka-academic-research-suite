@@ -3,15 +3,15 @@ name: sitaka
 description: >-
   Central Sitaka router and slash command (/sitaka) unifying all 25 scholarly
   providers, SUPP.AI biomedical interactions, Maktabah Shamela classical texts,
-  9 MCP servers, 8 end-to-end academic modes (/sitaka-research, /sitaka-cite,
+  9 MCP servers, 10 end-to-end academic modes (/sitaka-research, /sitaka-cite,
   /sitaka-doi, /sitaka-gap, /sitaka-write, /sitaka-polish, /sitaka-publish,
-  /sitaka-export), and GSD execution workflows under strict zero-hallucination
-  integrity.
+  /sitaka-export, /sitaka-audit, /sitaka-extract), and GSD execution workflows
+  under strict zero-hallucination integrity.
 ---
 
-# /sitaka — Unified Sitaka Router (25 Providers + 9 MCPs + 8 Modes)
+# /sitaka — Unified Sitaka Router (25 Providers + 9 MCPs + 10 Modes)
 
-Central entry point for the **Sitaka** ecosystem. Classify the user's intent, dispatch to the single non-overlapping mode (A–H) or GSD workflow, and execute via Sitaka's unified 25-provider + 9-MCP backend.
+Central entry point for the **Sitaka** ecosystem. Classify the user's intent, dispatch to the single non-overlapping mode (A–J) or GSD workflow, and execute via Sitaka's unified 25-provider + 9-MCP backend.
 
 ## 1. Mode Dispatch Table (Zero Overlap)
 
@@ -25,7 +25,9 @@ Central entry point for the **Sitaka** ecosystem. Classify the user's intent, di
 | Polish EN/ID prose, remove AI-slop/calques, audit LLM edits, or run metrics | `/sitaka-polish` | Mode F: Clean human-voice rewrite + `sitaka_metrics.py` audit notes |
 | Target SINTA/Scopus journals, run mock peer-review, blind/submit, or write rebuttal | `/sitaka-publish` | Mode G: Targeting table, mock review, submission pack, rebuttal matrix |
 | Compile multi-chapter Markdown + APA 7th dedup and export 1-column A4 `.docx` | `/sitaka-export` | Mode H: Unified `.md` (0 orphan refs) + verified lossless `.docx` |
-| Plan, execute, verify, or debug a structured project/phase | Bundled GSD workflows (`gsd/workflows/`) | Atomic wave plan, empirical proof, clean state handoff |
+| Audit a bibliography/manuscript for fabricated refs or fact-check claims against PDFs | `/sitaka-audit` | Mode I: Reference integrity table + full-text claim entailment report |
+| Download full-text PDFs/supplements, decompose PDFs, or curate structured datasets | `/sitaka-extract` | Mode J: Downloaded papers, `paper_manifest.json`, provenance-verified JSON/CSV/XLSX |
+| Plan, execute, verify, or debug a structured project/phase | Bundled GSD workflows | Atomic wave plan, empirical proof, clean state handoff |
 
 ## 2. Unified Backend: 25 Providers, SUPP.AI, Shamela & 9 MCP Servers
 
@@ -47,4 +49,4 @@ Central entry point for the **Sitaka** ecosystem. Classify the user's intent, di
 
 ## 4. Ambiguous Request Protocol
 
-If invoked without specifying a mode, infer from the payload: DOI -> `/sitaka-doi`; draft citation patching -> `/sitaka-cite`; gap/internal audit -> `/sitaka-gap`; new IMRaD/essay drafting -> `/sitaka-write`; prose/AI-slop polish -> `/sitaka-polish`; journal/peer-review/rebuttal -> `/sitaka-publish`; `.md` compile/DOCX export -> `/sitaka-export`; broad topic -> `/sitaka-research`. If still ambiguous, ask **one** short clarifying question naming the recommended mode.
+If invoked without specifying a mode, infer from the payload: DOI -> `/sitaka-doi`; draft citation patching -> `/sitaka-cite`; gap/internal audit -> `/sitaka-gap`; new IMRaD/essay drafting -> `/sitaka-write`; prose/AI-slop polish -> `/sitaka-polish`; journal/peer-review/rebuttal -> `/sitaka-publish`; `.md` compile/DOCX export -> `/sitaka-export`; bibliography audit/claim fact-check -> `/sitaka-audit`; PDF download/decomposition/dataset curation -> `/sitaka-extract`; broad topic -> `/sitaka-research`. If still ambiguous, ask **one** short clarifying question naming the recommended mode.

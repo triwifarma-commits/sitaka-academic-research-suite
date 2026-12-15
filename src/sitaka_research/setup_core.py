@@ -354,20 +354,37 @@ def list_provider_statuses() -> list[dict]:
             status = "READY" if has_val else "NEEDS_EMAIL"
         else:
             status = "READY"
-        rows.append(
-            {
-                "id": spec.id,
-                "name": spec.name,
-                "tier": spec.tier,
-                "access_model": spec.access_model,
-                "requires_institutional_email": spec.requires_institutional_email,
-                "paid_branches": list(spec.paid_branches),
-                "status": status,
-                "env_vars": list(spec.env_vars),
-                "signup_url": spec.signup_url,
-            }
-        )
+        row = {
+            "id": spec.id,
+            "name": spec.name,
+            "tier": spec.tier,
+            "access_model": spec.access_model,
+            "requires_institutional_email": spec.requires_institutional_email,
+            "paid_branches": list(spec.paid_branches),
+            "status": status,
+            "env_vars": list(spec.env_vars),
+            "signup_url": spec.signup_url,
+        }
+        row["access_label"] = _format_access_label(row)
+        rows.append(row)
     return rows
+
+
+def get_saved_env_value(var: str, env_path: Optional[Path] = None) -> str:
+    """Return a valid saved credential value from .env (or active process env), never empty placeholders."""
+    target_env = env_path or default_env_path()
+    if target_env.is_file():
+        lines = target_env.read_text(encoding="utf-8").splitlines()
+        raw = get_line_env_value(lines, var)
+        is_ok = _is_valid_email(raw) if var.endswith("_EMAIL") else is_valid_env_value(raw)
+        if is_ok:
+            return raw.strip()
+    env_val = get_env(var)
+    if env_val:
+        is_ok = _is_valid_email(env_val) if var.endswith("_EMAIL") else is_valid_env_value(env_val)
+        if is_ok:
+            return env_val.strip()
+    return ""
 
 
 def _is_valid_email(value: str) -> bool:
@@ -456,7 +473,7 @@ def live_test_key(var: str, value: str) -> tuple[PingStatus, str]:
             if var == "NCBI_API_KEY" and body_bytes:
                 body_text = body_bytes.decode("utf-8", errors="replace")
                 if "api key invalid" in body_text.lower():
-                    return "invalid", "INVALID (NCBI: API key invalid) — please double-check your NCBI_API_KEY"
+                    return "invalid", "INVALID (NCBI: API key invalid): please double-check your NCBI_API_KEY"
             return "valid", f"VALID (HTTP {resp.status})"
     except urllib.error.HTTPError as exc:
         if var == "WOS_API_KEY" and exc.code in (401, 403):
@@ -469,13 +486,13 @@ def live_test_key(var: str, value: str) -> tuple[PingStatus, str]:
                     return "valid", f"VALID (WoS Starter API HTTP {starter_resp.status})"
             except urllib.error.HTTPError as starter_exc:
                 if starter_exc.code in (401, 403):
-                    return "invalid", f"INVALID / REJECTED (HTTP {starter_exc.code}) — please double-check your WOS_API_KEY"
+                    return "invalid", f"INVALID / REJECTED (HTTP {starter_exc.code}): please double-check your WOS_API_KEY"
                 return "unverified", f"Could not verify Starter API (HTTP {starter_exc.code})"
             except Exception as starter_err:  # noqa: BLE001
                 safe_err = _sanitize_error_text(str(starter_err), cleaned)
                 return "unverified", f"Could not verify Starter API ({type(starter_err).__name__}: {safe_err})"
         if exc.code in (401, 403) or (var == "OPENAIRE_REFRESH_TOKEN" and exc.code == 400):
-            return "invalid", f"INVALID / REJECTED (HTTP {exc.code}) — please double-check your API Key"
+            return "invalid", f"INVALID / REJECTED (HTTP {exc.code}): please double-check your API Key"
         if var == "NCBI_API_KEY" and exc.code == 400:
             body_text = ""
             try:
@@ -486,11 +503,11 @@ def live_test_key(var: str, value: str) -> tuple[PingStatus, str]:
             if not body_text:
                 body_text = str(exc.reason or "")
             if "api key invalid" in body_text.lower():
-                return "invalid", "INVALID (HTTP 400: API key invalid) — please double-check your NCBI_API_KEY"
+                return "invalid", "INVALID (HTTP 400: API key invalid): please double-check your NCBI_API_KEY"
             try:
                 err_json = json.loads(body_text) if body_text else {}
                 if "api key invalid" in str(err_json).lower():
-                    return "invalid", "INVALID (HTTP 400: API key invalid) — please double-check your NCBI_API_KEY"
+                    return "invalid", "INVALID (HTTP 400: API key invalid): please double-check your NCBI_API_KEY"
             except json.JSONDecodeError:
                 pass
         return "unverified", f"Could not fully verify (HTTP {exc.code})"
@@ -518,7 +535,7 @@ def live_test_openaire_client_credentials(client_id: str, client_secret: str) ->
             return "valid", f"VALID (HTTP {resp.status})"
     except urllib.error.HTTPError as exc:
         if exc.code in (400, 401, 403):
-            return "invalid", f"INVALID / REJECTED (HTTP {exc.code}) — please double-check CLIENT_ID/CLIENT_SECRET"
+            return "invalid", f"INVALID / REJECTED (HTTP {exc.code}): please double-check CLIENT_ID/CLIENT_SECRET"
         return "unverified", f"Could not fully verify (HTTP {exc.code})"
     except Exception as exc:  # noqa: BLE001
         safe_err = _sanitize_error_text(str(exc), client_id, client_secret)
@@ -1234,12 +1251,23 @@ def preview_or_apply_stage4_mcp(
     redacted_preview = _redact_preview_value(servers, secret_values)
 
     if dry_run:
+        host_previews: dict[str, Any] = {}
+        for host in canonical_hosts:
+            if _json_host_path(host) is not None:
+                host_servers, root_key = _host_specific_servers(host, servers, serpapi_key)
+                host_previews[host] = _redact_preview_value({root_key: host_servers}, secret_values)
+            else:
+                host_previews[host] = {
+                    "mode": "manual_cli",
+                    "command": f"sitaka-research setup --stage 4 --mcp {' '.join(servers.keys())} --platforms {host}",
+                    "servers": redacted_preview,
+                }
         return {
             "ok": True,
             "dry_run": True,
             "mcps": list(servers.keys()),
             "hosts": [{"host": h, "target": HOST_CONFIG_TARGETS.get(h, h)} for h in canonical_hosts],
-            "preview": {"mcpServers": redacted_preview},
+            "preview": host_previews,
             "warnings": warnings,
         }
 
