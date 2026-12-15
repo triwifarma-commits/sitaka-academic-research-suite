@@ -706,7 +706,7 @@ def _configure_hermes_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
             f"   [INFO] Omitted secret-bearing server(s) ({', '.join(cli_skipped)}) from CLI argv to prevent process-list exposure."
         )
     print("\n   [Hermes Fallback] Add the following snippet to ~/.hermes/config.yaml (ensure 'pip install mcp'):")
-    print("   # Replace ${VAR} placeholders with your values from .env")
+    print("   # Hermes natively expands ${VAR} from ~/.hermes/.env or OS env (or replace with literal values)")
     print("   mcp_servers:")
     for name, cfg in missing_or_failed.items():
         if name == "serpapi-mcp":
@@ -814,8 +814,11 @@ def _configure_codex_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
         if all_ok:
             print(f"   [OK] Codex MCP added via 'codex mcp add': {', '.join(cli_eligible)}.")
             if "serpapi-mcp" in cli_eligible:
-                print("   [Codex Note] Add the following authorization header to ~/.codex/config.toml for serpapi-mcp:")
-                print("   # Replace ${SERPAPI_API_KEY} with your key from .env")
+                print("   [Codex Note] Codex does NOT interpolate ${VAR} in ~/.codex/config.toml.")
+                print("   Recommended (no plaintext secret): set SERPAPI_API_KEY in your OS env (export / setx) and add:")
+                print("   [mcp_servers.serpapi-mcp]")
+                print('   bearer_token_env_var = "SERPAPI_API_KEY"')
+                print("   Or replace ${SERPAPI_API_KEY} with your literal key from .env under:")
                 print("   [mcp_servers.serpapi-mcp.http_headers]")
                 print('   Authorization = "Bearer ${SERPAPI_API_KEY}"')
             if not snippet_servers:
@@ -830,7 +833,8 @@ def _configure_codex_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
             f"   [INFO] Omitted secret-bearing server(s) ({', '.join(snippet_servers)}) from CLI argv to prevent process-list exposure."
         )
     print("\n   [Codex Fallback] Add the following snippet to ~/.codex/config.toml:")
-    print("   # Replace ${VAR} placeholders with your values from .env")
+    print("   # Note: Codex does NOT interpolate ${VAR} in config.toml. Either replace ${VAR} with literal values")
+    print("   # from .env, OR export/setx the env vars in your OS shell and use bearer_token_env_var / env_vars.")
     for name, cfg in snippet_servers.items():
         print(f"   [mcp_servers.{name}]")
         if name == "serpapi-mcp":

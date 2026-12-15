@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from sitaka_research import config, mcp_server
 from sitaka_research import setup_cli as setup_wizard
 
@@ -72,8 +74,17 @@ def test_mcp_json_templates_transport_schema() -> None:
         entry = data["mcpServers"][mcp_id]
         assert isinstance(entry, dict)
         if "serverUrl" in entry:
-            assert set(entry.keys()) == {"serverUrl"}, f"Unexpected keys in remote template {filename}: {entry.keys()}"
+            assert set(entry.keys()).issubset({"serverUrl", "headers"}), (
+                f"Unexpected keys in remote template {filename}: {entry.keys()}"
+            )
             assert isinstance(entry["serverUrl"], str) and entry["serverUrl"].startswith("https://")
+            if "headers" in entry:
+                assert isinstance(entry["headers"], dict) and entry["headers"]
+                assert all(isinstance(k, str) and isinstance(v, str) for k, v in entry["headers"].items())
+            if mcp_id == "serpapi-mcp":
+                assert entry["serverUrl"] == "https://mcp.serpapi.com/mcp"
+                assert "${SERPAPI_API_KEY}" not in entry["serverUrl"]
+                assert entry.get("headers") == {"Authorization": "Bearer ${SERPAPI_API_KEY}"}
         else:
             assert set(entry.keys()).issubset({"command", "args", "env"}), (
                 f"Unexpected keys in stdio template {filename}: {entry.keys()}"
@@ -120,3 +131,124 @@ def test_antigravity_plugin_template_contract() -> None:
     assert sitaka_entry["args"] == ["mcp"]
 
     assert "antigravity-plugin/" in MCP_README.read_text(encoding="utf-8")
+
+
+_NPX_EXACT_PIN_RE = re.compile(r"^(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@\d+\.\d+\.\d+$")
+_UVX_EXACT_PIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*==\d+\.\d+(?:\.\d+)?$")
+_UVX_FLAGS_WITH_VALUE = frozenset(
+    {
+        "--with",
+        "--with-editable",
+        "--with-requirements",
+        "--python",
+        "-p",
+        "--index-url",
+        "-i",
+        "--extra-index-url",
+        "--index",
+        "--default-index",
+        "--find-links",
+        "-f",
+        "--cache-dir",
+        "--config-file",
+    }
+)
+
+
+def _extract_runner_package_spec(command: str, args: list[str]) -> str:
+    """Extract the primary package spec executed by npx or uvx."""
+    if command == "npx":
+        i = 0
+        while i < len(args):
+            tok = args[i]
+            if tok in {"-p", "--package"} and i + 1 < len(args):
+                return args[i + 1]
+            if tok.startswith("--package="):
+                return tok.split("=", 1)[1]
+            if tok.startswith("-"):
+                i += 1
+                continue
+            return tok
+        return ""
+
+    if command == "uvx":
+        i = 0
+        while i < len(args):
+            tok = args[i]
+            if tok == "--from" and i + 1 < len(args):
+                return args[i + 1]
+            if tok.startswith("--from="):
+                return tok.split("=", 1)[1]
+            if tok in _UVX_FLAGS_WITH_VALUE:
+                i += 2
+                continue
+            if tok.startswith("-"):
+                i += 1
+                continue
+            return tok
+        return ""
+
+    return ""
+
+
+def _assert_exact_stable_pin(command: str, args: list[str], source_label: str) -> str:
+    spec = _extract_runner_package_spec(command, args)
+    assert spec, f"SEC-002: could not extract package spec for {command!r} in {source_label}: {args!r}"
+    if command == "npx":
+        assert _NPX_EXACT_PIN_RE.fullmatch(spec), (
+            f"SEC-002: npx package must be pinned to an exact stable version (pkg@x.y.z) in {source_label}; got {spec!r}"
+        )
+    elif command == "uvx":
+        assert _UVX_EXACT_PIN_RE.fullmatch(spec), (
+            f"SEC-002: uvx package must be pinned to an exact stable version (pkg==x.y.z) in {source_label}; got {spec!r}"
+        )
+    return spec
+
+
+def test_sec002_all_npx_and_uvx_templates_and_fallbacks_are_exact_pinned(tmp_path: Path) -> None:
+    template_specs: dict[str, tuple[str, str]] = {}
+
+    for mcp_id, filename in setup_wizard.MCP_TEMPLATE_FILES.items():
+        data = json.loads((MCP_DIR / filename).read_text(encoding="utf-8"))
+        entry = data["mcpServers"][mcp_id]
+        command = entry.get("command")
+        if command not in {"npx", "uvx"}:
+            continue
+        spec = _assert_exact_stable_pin(command, entry["args"], f"mcp/{filename}")
+        template_specs[mcp_id] = (command, spec)
+
+    assert {"scix-mcp", "arxiv-mcp-server", "paper-search-mcp"}.issubset(template_specs.keys())
+
+    fallback_payloads = setup_wizard._build_mcp_payloads(
+        selected_mcps=sorted(template_specs.keys()),
+        env_map={},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path / "arxiv",
+        mcp_dir=tmp_path / "nonexistent_mcp_dir",
+    )
+    for mcp_id, (expected_cmd, expected_spec) in template_specs.items():
+        fb_entry = fallback_payloads[mcp_id]
+        assert fb_entry["command"] == expected_cmd
+        fb_spec = _assert_exact_stable_pin(fb_entry["command"], fb_entry["args"], f"setup_core fallback ({mcp_id})")
+        assert fb_spec == expected_spec, (
+            f"SEC-002: fallback pin mismatch for {mcp_id}: template={expected_spec!r}, fallback={fb_spec!r}"
+        )
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("uvx", ["arxiv-mcp-server", "--storage-path", "/tmp/arxiv"]),
+        ("uvx", ["--with", "mcp<2", "paper-search-mcp"]),
+        ("uvx", ["arxiv-mcp-server>=0.8.2"]),
+        ("uvx", ["arxiv-mcp-server==0.8.2rc1"]),
+        ("uvx", ["--from", "paper-search-mcp", "paper-search-mcp"]),
+        ("npx", ["-y", "scix-mcp"]),
+        ("npx", ["-y", "scix-mcp@latest"]),
+        ("npx", ["-y", "scix-mcp@^1.1.0"]),
+        ("npx", ["-y", "scix-mcp@1.1.0-beta.1"]),
+    ],
+)
+def test_sec002_pin_validator_rejects_unpinned_and_non_exact_specs(command: str, args: list[str]) -> None:
+    with pytest.raises(AssertionError, match="SEC-002"):
+        _assert_exact_stable_pin(command, args, "synthetic-unpinned-case")

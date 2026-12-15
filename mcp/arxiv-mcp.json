@@ -3,7 +3,7 @@
     "arxiv-mcp-server": {
       "command": "uvx",
       "args": [
-        "arxiv-mcp-server",
+        "arxiv-mcp-server==0.8.2",
         "--storage-path",
         "${SITAKA_ARXIV_STORAGE_PATH}"
       ]

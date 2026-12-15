@@ -40,12 +40,12 @@ All 25 providers (plus the **SUPP.AI** biomedical module, **Maktabah al-Shamela*
 |---|---|---|---|---|
 | [sitaka-mcp.json](../mcp/sitaka-mcp.json) | `sitaka-mcp` *(built-in)* | Local stdio (`sitaka-research mcp`) | All 25 providers + SUPP.AI + Shamela + DOI/ID Verification + Citations + Setup Wizard UI | `.env` auto-loaded; Python 3.10+ |
 | [pubmed-mcp.json](../mcp/pubmed-mcp.json) | `aeghnnsw/pubmed-mcp` | Local stdio (isolated venv, `mcp<2`) | PubMed & PMC OA | `NCBI_EMAIL`, `NCBI_API_KEY` *(optional)*; `git` |
-| [arxiv-mcp.json](../mcp/arxiv-mcp.json) | `arxiv-mcp-server` | `uvx` stdio (`--storage-path`) | arXiv search + PDF read | Free; `uv`/`uvx`, Python 3.11+ |
-| [paper-search-mcp.json](../mcp/paper-search-mcp.json) | `paper-search-mcp` | `uvx --with "mcp<2"` stdio | arXiv, PubMed, bioRxiv/medRxiv, S2, Crossref, CORE, IEEE | `SEMANTIC_SCHOLAR_API_KEY`, `CORE_API_KEY`, `IEEE_API_KEY` *(optional)*; `uv`/`uvx` |
+| [arxiv-mcp.json](../mcp/arxiv-mcp.json) | `arxiv-mcp-server` | `uvx arxiv-mcp-server==0.8.2` stdio (`--storage-path`) | arXiv search + PDF read | Free; `uv`/`uvx`, Python 3.11+ |
+| [paper-search-mcp.json](../mcp/paper-search-mcp.json) | `paper-search-mcp` | `uvx --with "mcp<2" paper-search-mcp==0.1.4` stdio | arXiv, PubMed, bioRxiv/medRxiv, S2, Crossref, CORE, IEEE | `SEMANTIC_SCHOLAR_API_KEY`, `CORE_API_KEY`, `IEEE_API_KEY` *(optional)*; `uv`/`uvx` |
 | [serpapi-mcp.json](../mcp/serpapi-mcp.json) | `serpapi-mcp` | Remote Streamable HTTP | Google Scholar (SerpAPI) | `SERPAPI_API_KEY` |
 | [openalex-mcp.json](../mcp/openalex-mcp.json) | `openalex-mcp` | Remote Streamable HTTP + OAuth 2.1 | OpenAlex | OpenAlex OAuth 2.1 account |
 | [hal-mcp.json](../mcp/hal-mcp.json) | `hal-mcp` | Remote Streamable HTTP | HAL Open Science | Free without auth |
-| [scix-mcp.json](../mcp/scix-mcp.json) | `scix-mcp` | `npx -y scix-mcp` stdio | NASA ADS / SciX | `SCIX_API_TOKEN` (`NASA_ADS_API_KEY`); Node.js (`npx`) |
+| [scix-mcp.json](../mcp/scix-mcp.json) | `scix-mcp` | `npx -y scix-mcp@1.1.0` stdio | NASA ADS / SciX | `SCIX_API_TOKEN` (`NASA_ADS_API_KEY`); Node.js (`npx`) |
 | [shamela-mcp.json](../mcp/shamela-mcp.json) | `shamela-mcp` | Remote Streamable HTTP | Maktabah al-Shamela (`https://mcp.shamela.ws`, 8,000+ classical Arabic & Islamic texts) | Free without auth |
 
 ---

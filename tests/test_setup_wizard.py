@@ -308,7 +308,7 @@ def test_mcp_pin_and_retry_paste_new_key(tmp_path: Path, monkeypatch) -> None:
         pubmed_paths=None,
         arxiv_storage=tmp_path,
     )
-    assert payloads["paper-search-mcp"]["args"] == ["--with", "mcp<2", "paper-search-mcp"]
+    assert payloads["paper-search-mcp"]["args"] == ["--with", "mcp<2", "paper-search-mcp==0.1.4"]
 
     # Simulate: first paste returns unverified, then user pastes a replacement key at [r/s/Enter]
     calls: list[str] = []
@@ -1149,11 +1149,33 @@ def test_wizard_state_access_label_and_host_specific_dry_run_preview(tmp_path: P
     )
     assert prev["ok"] is True
     assert "mcpServers" in prev["preview"]["antigravity"]
+    ag_serp = prev["preview"]["antigravity"]["mcpServers"]["serpapi-mcp"]
+    assert ag_serp["serverUrl"] == "https://mcp.serpapi.com/mcp"
+    assert "Authorization" in ag_serp["headers"]
     assert "mcp" in prev["preview"]["opencode"]
     assert prev["preview"]["opencode"]["mcp"]["sitaka-mcp"]["type"] == "local"
     assert prev["preview"]["hermes"]["mode"] == "manual_cli"
     assert "serp_secret_abc123" not in json.dumps(prev)
-    assert any("serpapi-mcp" in w and "serverUrl" in w for w in prev["warnings"])
+    assert not any("embeds SERPAPI_API_KEY in serverUrl" in w for w in prev["warnings"])
+
+    built_tpl = setup_core._build_mcp_payloads(
+        selected_mcps=["serpapi-mcp"],
+        env_map={"SERPAPI_API_KEY": "serp_secret_abc123"},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path / "arxiv",
+    )
+    assert built_tpl["serpapi-mcp"] == {
+        "serverUrl": "https://mcp.serpapi.com/mcp",
+        "headers": {"Authorization": "Bearer serp_secret_abc123"},
+    }
+    built_fb = setup_core._build_mcp_payloads(
+        selected_mcps=["serpapi-mcp"],
+        env_map={"SERPAPI_API_KEY": "serp_secret_abc123"},
+        pubmed_paths=None,
+        arxiv_storage=tmp_path / "arxiv",
+        mcp_dir=tmp_path / "nonexistent_mcp_dir",
+    )
+    assert built_fb["serpapi-mcp"] == built_tpl["serpapi-mcp"]
 
 
 def test_sec004_cli_hosts_never_receive_secrets_on_argv(

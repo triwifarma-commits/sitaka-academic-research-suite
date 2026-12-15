@@ -6,8 +6,8 @@ This directory provides verified Model Context Protocol (MCP) server templates f
 |---|---|---|---|---|---|
 | `sitaka-mcp.json` | `sitaka-mcp` *(built-in)* | Local async stdio (`sitaka-research mcp`, MCP `2025-06-18`, zero extra dependencies) | **All 25 academic providers + SUPP.AI + Shamela + DOI/ID Verification + Citations** (10 model-visible + 6 app-only tools, 4 read-only resources/templates, 10 prompts + completions + logging) | Uses `.env` automatically via `load_env()` | Python 3.10+ |
 | `pubmed-mcp.json` | `aeghnnsw/pubmed-mcp` | Local stdio via isolated venv (`~/.sitaka/mcp-servers/pubmed-mcp`, pinned commit `2854013`, `mcp<2`) | PubMed / NCBI & PMC (OA PDF) | `NCBI_EMAIL`, `NCBI_API_KEY` *(optional, 10 req/s; 3 req/s free without key)* | `git`, Python 3.10+ |
-| `arxiv-mcp.json` | `arxiv-mcp-server` | `uvx` stdio (absolute `--storage-path`) | arXiv (search + PDF download/read) | *(free, no key)* | `uv`/`uvx`, **Python 3.11+** |
-| `paper-search-mcp.json` | `paper-search-mcp` | `uvx --with "mcp<2"` stdio | arXiv, PubMed, bioRxiv, medRxiv, Semantic Scholar, Crossref, CORE, IEEE | `SEMANTIC_SCHOLAR_API_KEY`, `CORE_API_KEY`, `IEEE_API_KEY` *(optional)* | `uv`/`uvx` |
+| `arxiv-mcp.json` | `arxiv-mcp-server` | `uvx arxiv-mcp-server==0.8.2` stdio (absolute `--storage-path`, PyPI `0.8.2`) | arXiv (search + PDF download/read) | *(free, no key)* | `uv`/`uvx`, **Python 3.11+** |
+| `paper-search-mcp.json` | `paper-search-mcp` | `uvx --with "mcp<2" paper-search-mcp==0.1.4` stdio (PyPI `0.1.4`) | arXiv, PubMed, bioRxiv, medRxiv, Semantic Scholar, Crossref, CORE, IEEE | `SEMANTIC_SCHOLAR_API_KEY`, `CORE_API_KEY`, `IEEE_API_KEY` *(optional)* | `uv`/`uvx` |
 | `serpapi-mcp.json` | `serpapi-mcp` | Remote Streamable HTTP (official SerpAPI) | Google Scholar via SerpAPI | `SERPAPI_API_KEY` | SerpAPI account (250 free/month) |
 | `openalex-mcp.json` | `openalex-mcp` | Remote Streamable HTTP + OAuth 2.1 (official OpenAlex) | OpenAlex (`https://mcp.openalex.org/mcp`) | OpenAlex OAuth 2.1 *(free \$1/day or pay-as-you-go)* | OAuth 2.1-capable MCP client |
 | `hal-mcp.json` | `hal-mcp` | Remote Streamable HTTP (official CCSD HAL) | HAL Open Science (`https://api.archives-ouvertes.fr/mcp`) | *(free, no auth)* | Remote HTTP MCP client |
@@ -62,7 +62,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
    - Creates the absolute arXiv storage directory (`~/.sitaka/arxiv_papers`).
    - Uses native CLIs (`hermes mcp add`, `claude mcp add -s user`, `codex mcp add`) when available, or performs atomic JSON merge with `*.bak.<timestamp>` backups for Antigravity (`~/.gemini/config/mcp_config.json`), Claude (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`), Windsurf (`~/.codeium/windsurf/mcp_config.json`), Gemini CLI (`~/.gemini/settings.json`), OpenCode (`~/.config/opencode/opencode.json`), and GitHub Copilot (`~/.copilot/mcp-config.json`).
 2. **`serpapi-mcp` Remote Streamable HTTP:**
-   - **Antigravity (`mcp/serpapi-mcp.json`):** uses path-based URL `https://mcp.serpapi.com/${SERPAPI_API_KEY}/mcp` (`serverUrl`). **Security Note:** keep `~/.gemini/config/mcp_config.json` private (`0o600` on POSIX) and avoid pasting raw SerpAPI `serverUrl` strings or logs into shared channels because the key is embedded in the URL path.
+   - **Antigravity (`mcp/serpapi-mcp.json`):** uses header-based auth (`serverUrl: "https://mcp.serpapi.com/mcp"` with `"headers": { "Authorization": "Bearer ${SERPAPI_API_KEY}" }`) — the API key is never embedded in the URL path.
    - **Hermes / Claude Code / Codex / Cursor / Windsurf / Gemini CLI / OpenCode / GitHub Copilot:** Stage 4 automatically configures header-based auth (`https://mcp.serpapi.com/mcp` with `Authorization: Bearer ${SERPAPI_API_KEY}`):
      ```json
      {
@@ -82,9 +82,16 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
    - `hal-mcp` (`https://api.archives-ouvertes.fr/mcp`) responds `HTTP 200` (`text/event-stream`) on `initialize` without auth.
    - `serpapi-mcp` (`https://mcp.serpapi.com/mcp`) responds `HTTP 200` (`application/json`) on `initialize` with `Bearer` auth.
    - `openalex-mcp` (`https://mcp.openalex.org/mcp`) responds `HTTP 401` when unauthenticated (requires OAuth 2.1 login).
-   - `scix-mcp` is published on npm (`1.1.0`) and runs pinned via `npx -y scix-mcp@1.1.0`.
+   - `scix-mcp` is published on npm (`1.1.0`) and verified live via `npx -y scix-mcp@1.1.0` (`initialize` + `tools/list`, 22 tools).
+   - `arxiv-mcp-server` (`0.8.2`) is verified live via `uvx arxiv-mcp-server==0.8.2 --storage-path <dir>` (`initialize` + `tools/list`, 19 tools).
+   - `paper-search-mcp` (`0.1.4`) is verified live via `uvx --with mcp<2 paper-search-mcp==0.1.4` (`initialize` + `tools/list`, 60 tools).
+   - `pubmed-mcp` (pinned commit `2854013`) is verified live via isolated venv install + `server.py` (`initialize` + `tools/list`, 4 tools).
    - `shamela-mcp` (`https://mcp.shamela.ws`) responds `HTTP 200` (`application/json`) on stateless `initialize` and `tools/list` (`shamela_find`, `shamela_find_scoped`, `shamela_open`, `shamela_open_many`) without auth.
-5. **Restart Agent:** Restart your AI agent/IDE after adding or modifying MCP servers so tool lists reload.
+5. **Host `${VAR}` Environment Interpolation (SEC-004):**
+   - **Claude Code (`~/.claude.json` / `.mcp.json`):** natively expands `${VAR}` and `${VAR:-default}` from the OS environment; Stage 4 automatically bypasses `claude mcp add` argv when live secrets are present and merges directly into `~/.claude.json`.
+   - **Hermes (`~/.hermes/config.yaml`):** natively expands `${VAR}` and `${env:VAR}` from `~/.hermes/.env` or the OS environment.
+   - **Codex (`~/.codex/config.toml`):** does **not** interpolate `${VAR}` strings in TOML. Either replace `${VAR}` placeholders manually, or export the variables in your shell (`export` on POSIX / `setx` on Windows) and use Codex's native delegation keys (`bearer_token_env_var = "SERPAPI_API_KEY"` for `serpapi-mcp`, and `env_vars = ["SCIX_API_TOKEN", ...]` for stdio servers).
+6. **Restart Agent:** Restart your AI agent/IDE after adding or modifying MCP servers so tool lists reload.
 
 ## Antigravity Plugin Packaging (`mcp/antigravity-plugin/`)
 

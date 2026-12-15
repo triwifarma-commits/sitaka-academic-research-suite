@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    from pip._vendor import tomli as tomllib  # type: ignore[no-redef]
 
 import pytest
 
@@ -14,6 +20,12 @@ from sitaka_research import setup_cli as setup_wizard
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL_PS1 = REPO_ROOT / "install.ps1"
 INSTALL_SH = REPO_ROOT / "install.sh"
+PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
+
+
+def _expected_release_tag() -> str:
+    version = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))["project"]["version"]
+    return f"v{version}"
 
 
 def _find_powershell() -> str | None:
@@ -56,14 +68,24 @@ def test_install_sh_line_endings_and_contracts() -> None:
     assert b"\r" not in raw_bytes, "install.sh must use LF line endings only"
 
     text = raw_bytes.decode("utf-8")
+    expected_tag = _expected_release_tag()
     assert text.startswith("#!/usr/bin/env sh\nset -eu\n")
+    assert f'DEFAULT_REF="{expected_tag}"' in text
+    assert "archive/refs/heads/main.zip" not in text, "install.sh must not default to floating main.zip"
     for required in (
         "--cli",
         "--no-wizard",
+        "--ref",
+        "--sha256",
         "--help",
         "uv tool install",
         "sitaka-research setup",
-        "archive/refs/heads/main.zip",
+        "archive/refs/tags/${EFFECTIVE_REF}.zip",
+        "archive/refs/heads/${EFFECTIVE_REF}.zip",
+        "archive/${EFFECTIVE_REF}.zip",
+        "sha256sum",
+        "shasum -a 256",
+        'rm -rf "$TMP_DIR"',
     ):
         assert required in text
 
@@ -71,6 +93,7 @@ def test_install_sh_line_endings_and_contracts() -> None:
 def test_install_ps1_ast_and_cli_flags() -> None:
     raw_bytes = INSTALL_PS1.read_bytes()
     assert b"\r\n" in raw_bytes, "install.ps1 must use CRLF line endings"
+    assert b"\n" not in raw_bytes.replace(b"\r\n", b""), "install.ps1 must not contain bare LF line endings"
 
     ps = _find_powershell()
     if ps is None:
@@ -87,6 +110,7 @@ if ($err.Count -ne 0) {{
     res = subprocess.run([ps, "-NoProfile", "-Command", ps_script], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
 
+    expected_tag = _expected_release_tag()
     help_res = subprocess.run(
         [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-Help"],
         capture_output=True,
@@ -97,11 +121,39 @@ if ($err.Count -ne 0) {{
     assert "-Cli" in help_res.stdout
     assert "-NoWizard" in help_res.stdout
     assert "-Ref" in help_res.stdout
+    assert "-Sha256" in help_res.stdout
+    assert expected_tag in help_res.stdout
+
+    bad_ref = subprocess.run(
+        [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-Ref", "../evil"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_ref.returncode != 0
+
+    bad_sha = subprocess.run(
+        [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-Sha256", "not-a-valid-sha256"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_sha.returncode != 0
 
     ps1_text = INSTALL_PS1.read_text(encoding="utf-8")
-    assert "uv tool install" in ps1_text
-    assert "archive/refs/heads/main.zip" in ps1_text
-    assert "sitaka-research" in ps1_text
+    assert f'$DefaultRef = "{expected_tag}"' in ps1_text
+    assert "archive/refs/heads/main.zip" not in ps1_text, "install.ps1 must not default to floating main.zip"
+    for required in (
+        "uv tool install",
+        "sitaka-research",
+        "archive/refs/tags/$EffectiveRef.zip",
+        "archive/refs/heads/$EffectiveRef.zip",
+        "archive/$EffectiveRef.zip",
+        "Get-FileHash",
+        "-Algorithm SHA256",
+        "Remove-Item -Force $TempArchive",
+    ):
+        assert required in ps1_text
 
 
 def test_install_sh_syntax_and_cli_flags_when_sh_available() -> None:
@@ -112,17 +164,30 @@ def test_install_sh_syntax_and_cli_flags_when_sh_available() -> None:
     syntax = subprocess.run([sh_bin, "-n", str(INSTALL_SH)], capture_output=True, text=True, check=False)
     assert syntax.returncode == 0, syntax.stderr
 
+    expected_tag = _expected_release_tag()
     help_res = subprocess.run([sh_bin, str(INSTALL_SH), "--help"], capture_output=True, text=True, check=False)
     assert help_res.returncode == 0
     assert "--cli" in help_res.stdout
     assert "--no-wizard" in help_res.stdout
     assert "--ref" in help_res.stdout
+    assert "--sha256" in help_res.stdout
+    assert expected_tag in help_res.stdout
 
     bad_ref = subprocess.run([sh_bin, str(INSTALL_SH), "--ref", "../evil"], capture_output=True, text=True, check=False)
     assert bad_ref.returncode != 0
 
+    bad_sha = subprocess.run(
+        [sh_bin, str(INSTALL_SH), "--sha256", "not-a-valid-sha256"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_sha.returncode != 0
+
     bad_res = subprocess.run([sh_bin, str(INSTALL_SH), "--unknown-flag"], capture_output=True, text=True, check=False)
     assert bad_res.returncode != 0
+
+    assert re.search(r'DEFAULT_REF="v\d+\.\d+\.\d+"', INSTALL_SH.read_text(encoding="utf-8"))
 
 
 def test_gitattributes_enforces_installer_line_endings() -> None:

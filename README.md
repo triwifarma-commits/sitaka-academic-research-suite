@@ -40,12 +40,12 @@ Full architectural details are available in [docs/ARCHITECTURE.md](docs/ARCHITEC
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.1.0/install.ps1 | iex
 ```
 
 **macOS / Linux:**
 ```bash
-curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/main/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.1.0/install.sh | sh
 ```
 
 The installer ensures `uv` is available, installs `sitaka-research` (including all 25 providers, 11 Sitaka skills, GSD workflows, and MCP templates), and opens the **Sitaka Setup Wizard** window:
@@ -58,11 +58,11 @@ The installer ensures `uv` is available, installs `sitaka-research` (including a
 
 ### Option 2: Already Have `uv`? (2 Lines, No Clone Required)
 ```bash
-uv tool install https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/heads/main.zip
+uv tool install https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.1.0.zip
 sitaka-research setup
 ```
 
-*(Pass `--cli` to use the interactive terminal wizard instead of the desktop window, or `--no-wizard` / `-NoWizard` to install without launching setup.)*
+*(Pass `--cli` to use the interactive terminal wizard instead of the desktop window, or `--no-wizard` / `-NoWizard` to install without launching setup. Both installers default to release tag `v1.1.0`, accept `-Ref` / `--ref` for another tag, 40-char commit SHA, or branch such as `main`, and support optional SHA-256 verification via `.\install.ps1 -Sha256 <64-hex>` or `./install.sh --sha256 <64-hex>`.)*
 
 ---
 

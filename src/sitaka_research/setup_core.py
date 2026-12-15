@@ -865,7 +865,7 @@ def _build_mcp_payloads(
         elif mid == "arxiv-mcp-server":
             entry = tpl or {
                 "command": "uvx",
-                "args": ["arxiv-mcp-server", "--storage-path", "${SITAKA_ARXIV_STORAGE_PATH}"],
+                "args": ["arxiv-mcp-server==0.8.2", "--storage-path", "${SITAKA_ARXIV_STORAGE_PATH}"],
             }
             rendered = _substitute_placeholders(entry, {"${SITAKA_ARXIV_STORAGE_PATH}": str(arxiv_storage)})
             assert isinstance(rendered, dict)
@@ -873,7 +873,7 @@ def _build_mcp_payloads(
         elif mid == "paper-search-mcp":
             entry = tpl or {
                 "command": "uvx",
-                "args": ["--with", "mcp<2", "paper-search-mcp"],
+                "args": ["--with", "mcp<2", "paper-search-mcp==0.1.4"],
                 "env": {
                     "SEMANTIC_SCHOLAR_API_KEY": "${SEMANTIC_SCHOLAR_API_KEY}",
                     "CORE_API_KEY": "${CORE_API_KEY}",
@@ -892,7 +892,10 @@ def _build_mcp_payloads(
         elif mid == "serpapi-mcp":
             key = env_map.get("SERPAPI_API_KEY", "").strip()
             url_key = key if is_valid_env_value(key) else "${SERPAPI_API_KEY}"
-            entry = tpl or {"serverUrl": "https://mcp.serpapi.com/${SERPAPI_API_KEY}/mcp"}
+            entry = tpl or {
+                "serverUrl": "https://mcp.serpapi.com/mcp",
+                "headers": {"Authorization": "Bearer ${SERPAPI_API_KEY}"},
+            }
             rendered = _substitute_placeholders(entry, {"${SERPAPI_API_KEY}": url_key})
             assert isinstance(rendered, dict)
             servers["serpapi-mcp"] = rendered
@@ -1724,11 +1727,6 @@ def preview_or_apply_stage4_mcp(
 
     secret_values = [v for k, v in env_map.items() if not k.endswith("_EMAIL") and is_valid_env_value(v)]
     redacted_preview = _redact_preview_value(servers, secret_values)
-
-    if "antigravity" in canonical_hosts and "serpapi-mcp" in servers and is_valid_env_value(serpapi_key):
-        warnings.append(
-            "Antigravity serpapi-mcp embeds SERPAPI_API_KEY in serverUrl; keep ~/.gemini/config/mcp_config.json private and avoid sharing raw URL logs."
-        )
 
     if dry_run:
         host_previews: dict[str, Any] = {}
