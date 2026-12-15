@@ -8,6 +8,7 @@
 param(
     [switch]$Cli,
     [switch]$NoWizard,
+    [string]$Ref = "",
     [switch]$Help
 )
 
@@ -16,9 +17,10 @@ $ErrorActionPreference = "Stop"
 if ($Help) {
     Write-Host @"
 Usage: .\install.ps1 [OPTIONS]
-  -Cli       Use terminal setup wizard instead of the desktop GUI window
-  -NoWizard  Install sitaka-research only without launching the Setup Wizard
-  -Help      Show this help message
+  -Cli          Use terminal setup wizard instead of the desktop GUI window
+  -NoWizard     Install sitaka-research only without launching the Setup Wizard
+  -Ref <ref>    Optional git tag or 40-char commit SHA (defaults to main archive)
+  -Help         Show this help message
 "@
     exit 0
 }
@@ -38,8 +40,20 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Refresh-UserPath
 }
 
+$ArchiveUrl = "https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/heads/main.zip"
+if ($Ref) {
+    if ($Ref.Contains("..") -or $Ref -notmatch '^[A-Za-z0-9._/-]+$') {
+        throw "Invalid -Ref value: $Ref"
+    }
+    if ($Ref -match '^[0-9a-fA-F]{40}$') {
+        $ArchiveUrl = "https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/$Ref.zip"
+    } else {
+        $ArchiveUrl = "https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/$Ref.zip"
+    }
+}
+
 $RepoRoot = if ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { $null }
-$SourceSpec = if ($RepoRoot -and (Test-Path (Join-Path $RepoRoot "pyproject.toml"))) { $RepoRoot } else { "https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/heads/main.zip" }
+$SourceSpec = if (-not $Ref -and $RepoRoot -and (Test-Path (Join-Path $RepoRoot "pyproject.toml"))) { $RepoRoot } else { $ArchiveUrl }
 
 Write-Host "[2/3] Installing Sitaka Academic Research Suite..." -ForegroundColor Cyan
 if ($SourceSpec -eq $RepoRoot) {

@@ -18,6 +18,7 @@ import collections
 import enum
 import io
 import json
+import os
 import re
 import tarfile
 from collections.abc import Iterable, Mapping, Sequence
@@ -92,12 +93,16 @@ def _get_unique_path(
     filename: str,
 ) -> epath.Path:
   """Helper for getting a unique path to save to."""
-  dest = epath.Path(directory) / filename
+  base_dir = epath.Path(directory)
+  safe_name = os.path.basename(filename.replace("\\", "/")).strip()
+  if not safe_name or safe_name in (".", "..") or safe_name != filename.strip():
+    raise ValueError(f"Invalid output filename: {filename!r}")
+  dest = base_dir / safe_name
   stem = dest.stem
   suffix = dest.suffix
   i = 1
   while dest.exists():
-    dest = epath.Path(directory) / f"{stem}_{i}{suffix}"
+    dest = base_dir / f"{stem}_{i}{suffix}"
     i += 1
   return dest
 
@@ -151,7 +156,8 @@ class TargetPaper:
       raise ValueError(
           f"Paper cannot be named by {name_by}; that id is not populated."
       )
-    self.dirname = re.sub(r"[^a-zA-Z0-9._-]", "_", raw_id)
+    sanitized = re.sub(r"[^a-zA-Z0-9._-]", "_", str(raw_id))
+    self.dirname = sanitized if sanitized and not (set(sanitized) <= {"."}) else "paper"
 
     # Logs tracks what's already been tried.
     # Provides a summary for the LLM, and prevents us retrying failed requests.

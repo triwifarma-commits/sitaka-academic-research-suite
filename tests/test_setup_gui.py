@@ -20,6 +20,18 @@ def _start_server(server: setup_gui.StandaloneWizardServer) -> threading.Thread:
     return thread
 
 
+def _bootstrap_session(server: setup_gui.StandaloneWizardServer) -> str:
+    status, hdrs, _ = _http_request(
+        server.port,
+        "GET",
+        f"/launch?code={server.bootstrap_code}",
+    )
+    assert status == 303
+    cookie_header = hdrs.get("set-cookie", "")
+    assert "sitaka_sid=" in cookie_header
+    return cookie_header.split(";", 1)[0]
+
+
 def _http_request(
     port: int,
     method: str,
@@ -90,8 +102,32 @@ def test_http_security_guards_host_origin_fetch_site_and_token(
         status, _, _ = _http_request(port, "GET", "/", headers={"Sec-Fetch-Site": "cross-site"})
         assert status == 403
 
-        # Valid GET / returns HTML + strict security headers (no CORS)
-        status, hdrs, body = _http_request(port, "GET", "/")
+        # Direct unauthenticated GET / must be rejected and never expose server.token
+        status, _, body = _http_request(port, "GET", "/")
+        assert status == 403
+        assert server.token.encode("utf-8") not in body
+
+        # Invalid bootstrap code must be rejected with 403 and no cookie
+        status, hdrs, _ = _http_request(port, "GET", "/launch?code=wrong-code")
+        assert status == 403
+        assert "set-cookie" not in hdrs
+
+        # Valid bootstrap code issues HttpOnly; SameSite=Strict cookie + 303 redirect and is single-use
+        status, hdrs, _ = _http_request(port, "GET", f"/launch?code={server.bootstrap_code}")
+        assert status == 303
+        assert hdrs["location"] == "/"
+        set_cookie = hdrs["set-cookie"]
+        assert "httponly" in set_cookie.lower()
+        assert "samesite=strict" in set_cookie.lower()
+        assert "path=/" in set_cookie.lower()
+        cookie = set_cookie.split(";", 1)[0]
+
+        # Replaying consumed bootstrap code must fail
+        status, _, _ = _http_request(port, "GET", f"/launch?code={server.bootstrap_code}")
+        assert status == 403
+
+        # Valid GET / with session cookie returns HTML + strict security headers (no CORS)
+        status, hdrs, body = _http_request(port, "GET", "/", headers={"Cookie": cookie})
         assert status == 200
         assert hdrs["cache-control"] == "no-store"
         assert hdrs["x-frame-options"] == "DENY"
@@ -103,26 +139,36 @@ def test_http_security_guards_host_origin_fetch_site_and_token(
         assert '"initialStage": "stage4"' in html_text
         assert '"initialPlatforms": ["claude"]' in html_text
 
-        # POST /api/tool without token or wrong token -> 403
+        # POST /api/tool without cookie (even with token) -> 403
         tool_body = json.dumps({"name": "setup_wizard_get_state", "arguments": {}}).encode("utf-8")
-        status, _, _ = _http_request(port, "POST", "/api/tool", body=tool_body)
-        assert status == 403
-
         status, _, _ = _http_request(
             port,
             "POST",
             "/api/tool",
-            headers={"X-Sitaka-Token": "wrong-token"},
+            headers={"X-Sitaka-Token": server.token},
             body=tool_body,
         )
         assert status == 403
 
-        # Valid token but cross-origin Origin -> 403
+        # POST /api/tool with cookie but without token or wrong token -> 403
+        status, _, _ = _http_request(port, "POST", "/api/tool", headers={"Cookie": cookie}, body=tool_body)
+        assert status == 403
+
         status, _, _ = _http_request(
             port,
             "POST",
             "/api/tool",
-            headers={"X-Sitaka-Token": server.token, "Origin": "https://evil.example"},
+            headers={"Cookie": cookie, "X-Sitaka-Token": "wrong-token"},
+            body=tool_body,
+        )
+        assert status == 403
+
+        # Valid token & cookie but cross-origin Origin -> 403
+        status, _, _ = _http_request(
+            port,
+            "POST",
+            "/api/tool",
+            headers={"Cookie": cookie, "X-Sitaka-Token": server.token, "Origin": "https://evil.example"},
             body=tool_body,
         )
         assert status == 403
@@ -133,7 +179,7 @@ def test_http_security_guards_host_origin_fetch_site_and_token(
             port,
             "POST",
             "/api/tool",
-            headers={"X-Sitaka-Token": server.token},
+            headers={"Cookie": cookie, "X-Sitaka-Token": server.token},
             body=bad_tool,
         )
         assert status == 400
@@ -145,7 +191,7 @@ def test_http_security_guards_host_origin_fetch_site_and_token(
                 port,
                 "POST",
                 "/api/open-url",
-                headers={"X-Sitaka-Token": server.token},
+                headers={"Cookie": cookie, "X-Sitaka-Token": server.token},
                 body=json.dumps({"url": bad_url}).encode("utf-8"),
             )
             assert status == 400
@@ -155,16 +201,24 @@ def test_http_security_guards_host_origin_fetch_site_and_token(
             port,
             "POST",
             "/api/open-url",
-            headers={"X-Sitaka-Token": server.token},
+            headers={"Cookie": cookie, "X-Sitaka-Token": server.token},
             body=json.dumps({"url": "https://openalex.org/settings/api-key"}).encode("utf-8"),
         )
         assert status == 200
         assert json.loads(raw) == {"ok": True, "opened": True}
         assert opened_urls == ["https://openalex.org/settings/api-key"]
+
+        # POSIX launcher file creation and cleanup on server_close
+        launcher_uri = server.create_posix_launcher_url()
+        assert launcher_uri.startswith("file://")
+        assert server._launcher_dir is not None and (server._launcher_dir / "launch.html").is_file()
+        assert server.launch_url in (server._launcher_dir / "launch.html").read_text(encoding="utf-8")
+        launcher_dir = server._launcher_dir
     finally:
         server.request_shutdown()
         thread.join(timeout=3)
         server.server_close()
+    assert not launcher_dir.exists()
 
 
 def test_standalone_api_tool_full_4_stage_roundtrip(
@@ -190,6 +244,7 @@ def test_standalone_api_tool_full_4_stage_roundtrip(
 
     server = setup_gui.StandaloneWizardServer(env_path=env_file, auto_shutdown=False)
     thread = _start_server(server)
+    cookie = _bootstrap_session(server)
 
     def call_tool(name: str, arguments: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         status, _, raw = _http_request(
@@ -198,6 +253,7 @@ def test_standalone_api_tool_full_4_stage_roundtrip(
             "/api/tool",
             headers={
                 "Content-Type": "application/json",
+                "Cookie": cookie,
                 "X-Sitaka-Token": server.token,
                 "Origin": f"http://127.0.0.1:{server.port}",
                 "Sec-Fetch-Site": "same-origin",
@@ -279,10 +335,11 @@ def test_sse_lifecycle_reload_cancels_shutdown_and_disconnect_shuts_down(tmp_pat
         sse_keepalive_seconds=0.06,
     )
     thread = _start_server(server)
+    cookie = _bootstrap_session(server)
 
     def open_sse() -> http.client.HTTPConnection:
         conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
-        conn.request("GET", "/api/events", headers={"X-Sitaka-Token": server.token})
+        conn.request("GET", "/api/events", headers={"Cookie": cookie, "X-Sitaka-Token": server.token})
         resp = conn.getresponse()
         assert resp.status == 200
         line = resp.readline()
@@ -312,12 +369,13 @@ def test_sse_lifecycle_reload_cancels_shutdown_and_disconnect_shuts_down(tmp_pat
 def test_explicit_shutdown_endpoint_stops_server_under_no_browser(tmp_path: Path) -> None:
     server = setup_gui.StandaloneWizardServer(env_path=tmp_path / ".env", auto_shutdown=False)
     thread = _start_server(server)
+    cookie = _bootstrap_session(server)
     try:
         status, _, raw = _http_request(
             server.port,
             "POST",
             "/api/shutdown",
-            headers={"X-Sitaka-Token": server.token},
+            headers={"Cookie": cookie, "X-Sitaka-Token": server.token},
             body=b"{}",
         )
         assert status == 200
@@ -463,13 +521,14 @@ def test_stage4_unified_skills_and_stage5_quick_check_endpoints(
 
     server = setup_gui.StandaloneWizardServer(env_path=env_file, initial_stage="stage5", auto_shutdown=False)
     thread = _start_server(server)
+    cookie = _bootstrap_session(server)
 
     def call_tool(name: str, arguments: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         status, _, raw = _http_request(
             server.port,
             "POST",
             "/api/tool",
-            headers={"Content-Type": "application/json", "X-Sitaka-Token": server.token},
+            headers={"Content-Type": "application/json", "Cookie": cookie, "X-Sitaka-Token": server.token},
             body=json.dumps({"name": name, "arguments": arguments or {}}).encode("utf-8"),
         )
         return status, json.loads(raw)

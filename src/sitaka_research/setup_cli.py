@@ -31,6 +31,7 @@ from .config import (
     is_valid_env_value,
     load_env,
     parse_dotenv_line,
+    redact_secrets,
 )
 from .setup_core import (
     ACCESS_MODEL_LABELS,
@@ -621,12 +622,41 @@ def _hermes_saved_server_names(hermes_cli: str) -> set[str]:
     return set()
 
 
+def _is_live_secret_env(key: str, val: object) -> bool:
+    if key.endswith("_EMAIL"):
+        return False
+    text = str(val or "").strip()
+    if not text or (text.startswith("${") and text.endswith("}")):
+        return False
+    return is_valid_env_value(text)
+
+
+def _server_has_inline_secrets(
+    name: str,
+    cfg: dict,
+    serpapi_key: str,
+    *,
+    cli_passes_serpapi_header: bool = False,
+) -> bool:
+    """Return True if configuring this server via CLI would place a live secret on process argv."""
+    if name == "serpapi-mcp":
+        return bool(cli_passes_serpapi_header and is_valid_env_value(serpapi_key))
+    env_items = cfg.get("env") or {}
+    return any(_is_live_secret_env(ek, ev) for ek, ev in env_items.items())
+
+
 def _configure_hermes_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
     hermes_cli = shutil.which("hermes")
+    cli_eligible = {
+        n: c
+        for n, c in servers.items()
+        if not _server_has_inline_secrets(n, c, serpapi_key, cli_passes_serpapi_header=False)
+    }
+    cli_skipped = {n: c for n, c in servers.items() if n not in cli_eligible}
     missing_or_failed = dict(servers)
-    if hermes_cli:
+    if hermes_cli and cli_eligible:
         cli_ok = True
-        for name, cfg in servers.items():
+        for name, cfg in cli_eligible.items():
             if name == "serpapi-mcp":
                 if serpapi_key:
                     print(f"   [INFO] Hermes will prompt for auth confirmation & pasting Bearer token SERPAPI_API_KEY ({mask_secret(serpapi_key)}).")
@@ -658,17 +688,23 @@ def _configure_hermes_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
 
         if cli_ok:
             saved_names = _hermes_saved_server_names(hermes_cli)
-            missing_or_failed = {n: c for n, c in servers.items() if n not in saved_names}
+            missing_or_failed = {n: c for n, c in cli_eligible.items() if n not in saved_names}
+            missing_or_failed.update(cli_skipped)
             if not missing_or_failed:
                 print("   [OK] Hermes MCP added via 'hermes mcp add'.")
                 return
-            if len(missing_or_failed) < len(servers):
-                added = [n for n in servers if n not in missing_or_failed]
+            added = [n for n in cli_eligible if n not in missing_or_failed]
+            if added:
                 print(f"   [OK] Hermes MCP added via 'hermes mcp add': {', '.join(added)}")
         else:
             saved_names = _hermes_saved_server_names(hermes_cli)
-            missing_or_failed = {n: c for n, c in servers.items() if n not in saved_names} or dict(servers)
+            missing_or_failed = {n: c for n, c in cli_eligible.items() if n not in saved_names} or dict(cli_eligible)
+            missing_or_failed.update(cli_skipped)
 
+    if cli_skipped:
+        print(
+            f"   [INFO] Omitted secret-bearing server(s) ({', '.join(cli_skipped)}) from CLI argv to prevent process-list exposure."
+        )
     print("\n   [Hermes Fallback] Add the following snippet to ~/.hermes/config.yaml (ensure 'pip install mcp'):")
     print("   # Replace ${VAR} placeholders with your values from .env")
     print("   mcp_servers:")
@@ -705,14 +741,18 @@ def _merge_json_host_mcp(host: str, label: str, servers: dict[str, dict], serpap
 
 def _configure_claude_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
     claude_cli = shutil.which("claude")
-    if claude_cli:
+    has_secrets = any(
+        _server_has_inline_secrets(n, c, serpapi_key, cli_passes_serpapi_header=True)
+        for n, c in servers.items()
+    )
+    if claude_cli and not has_secrets:
         all_ok = True
         for name, cfg in servers.items():
             if name == "serpapi-mcp":
                 cmd = [
                     claude_cli, "mcp", "add", "-s", "user", "--transport", "http",
                     name, "https://mcp.serpapi.com/mcp",
-                    "--header", f"Authorization: Bearer {serpapi_key or '${SERPAPI_API_KEY}'}",
+                    "--header", "Authorization: Bearer ${SERPAPI_API_KEY}",
                 ]
             elif "serverUrl" in cfg:
                 cmd = [
@@ -743,9 +783,15 @@ def _configure_claude_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
 
 def _configure_codex_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
     codex_cli = shutil.which("codex")
-    if codex_cli:
+    cli_eligible = {
+        n: c
+        for n, c in servers.items()
+        if not _server_has_inline_secrets(n, c, serpapi_key, cli_passes_serpapi_header=False)
+    }
+    snippet_servers = {n: c for n, c in servers.items() if n not in cli_eligible}
+    if codex_cli and cli_eligible:
         all_ok = True
-        for name, cfg in servers.items():
+        for name, cfg in cli_eligible.items():
             if name == "serpapi-mcp":
                 cmd = [codex_cli, "mcp", "add", name, "--url", "https://mcp.serpapi.com/mcp"]
             elif "serverUrl" in cfg:
@@ -766,17 +812,26 @@ def _configure_codex_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
                 all_ok = False
                 break
         if all_ok:
-            print("   [OK] Codex MCP added via 'codex mcp add'.")
-            if "serpapi-mcp" in servers:
+            print(f"   [OK] Codex MCP added via 'codex mcp add': {', '.join(cli_eligible)}.")
+            if "serpapi-mcp" in cli_eligible:
                 print("   [Codex Note] Add the following authorization header to ~/.codex/config.toml for serpapi-mcp:")
                 print("   # Replace ${SERPAPI_API_KEY} with your key from .env")
                 print("   [mcp_servers.serpapi-mcp.http_headers]")
                 print('   Authorization = "Bearer ${SERPAPI_API_KEY}"')
-            return
+            if not snippet_servers:
+                return
+        else:
+            snippet_servers = dict(servers)
 
+    if not codex_cli or not cli_eligible:
+        snippet_servers = dict(servers)
+    if codex_cli and cli_eligible and snippet_servers != servers:
+        print(
+            f"   [INFO] Omitted secret-bearing server(s) ({', '.join(snippet_servers)}) from CLI argv to prevent process-list exposure."
+        )
     print("\n   [Codex Fallback] Add the following snippet to ~/.codex/config.toml:")
     print("   # Replace ${VAR} placeholders with your values from .env")
-    for name, cfg in servers.items():
+    for name, cfg in snippet_servers.items():
         print(f"   [mcp_servers.{name}]")
         if name == "serpapi-mcp":
             print('   url = "https://mcp.serpapi.com/mcp"')
@@ -934,7 +989,7 @@ def run_stage_4_mcp(
                 pubmed_paths = install_pubmed_mcp()
                 print(f"   [OK] pubmed-mcp ready at {pubmed_paths[1]}")
             except Exception as exc:  # noqa: BLE001
-                print(f"   [WARNING] Failed to install pubmed-mcp: {exc}")
+                print(f"   [WARNING] Failed to install pubmed-mcp: {redact_secrets(str(exc))}")
                 selected_mcps = [m for m in selected_mcps if m != "pubmed-mcp"]
 
     if any(m in selected_mcps for m in ("arxiv-mcp-server", "paper-search-mcp")) and not has_uv:
@@ -995,7 +1050,7 @@ def run_stage_4_mcp(
             elif host == "copilot":
                 _configure_copilot_mcp(servers, serpapi_key)
         except (json.JSONDecodeError, ValueError, OSError) as exc:
-            print(f"   [ERROR] Failed to configure MCP for '{host}': {exc}")
+            print(f"   [ERROR] Failed to configure MCP for '{host}': {redact_secrets(str(exc))}")
 
 
 def run_interactive(

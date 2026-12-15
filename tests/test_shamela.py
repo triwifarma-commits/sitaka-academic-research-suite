@@ -154,3 +154,22 @@ def test_cli_shamela_search_and_open_json(monkeypatch, capsys) -> None:
     assert cli.main(["shamela", "--open", "10641", "2424", "--json"]) == 0
     out_open = json.loads(capsys.readouterr().out)
     assert out_open["url"] == "https://shamela.ws/book/10641/2424"
+
+
+@pytest.mark.asyncio
+async def test_shamela_url_rejects_untrusted_or_private_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SITAKA_ALLOW_CUSTOM_ENDPOINTS", raising=False)
+    for bad_endpoint in (
+        "http://mcp.shamela.ws",
+        "https://127.0.0.1/mcp",
+        "https://169.254.169.254/latest/meta-data",
+        "https://untrusted-mirror.invalid/mcp",
+    ):
+        monkeypatch.setenv("SHAMELA_MCP_URL", bad_endpoint)
+        with pytest.raises(ValueError):
+            shamela.get_shamela_url()
+        with pytest.raises(ValueError):
+            await shamela.search_shamela(["فقه"], endpoint=bad_endpoint)
+
+    monkeypatch.setenv("SHAMELA_MCP_URL", "https://mcp.shamela.ws")
+    assert shamela.get_shamela_url() == "https://mcp.shamela.ws"

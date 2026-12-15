@@ -171,3 +171,58 @@ def test_packaging_hygiene_files() -> None:
     manifest_text = MANIFEST_PATH.read_text(encoding="utf-8")
     for required_rule in ("exclude .env", "prune .venv", "*.bak"):
         assert required_rule in manifest_text, f"MANIFEST.in missing hygiene rule: {required_rule}"
+
+
+def test_setup_py_ignore_junk_and_gitignore_exclude_secrets() -> None:
+    import importlib.util
+    import shutil
+    import subprocess
+
+    spec = importlib.util.spec_from_file_location("sitaka_root_setup", REPO_ROOT / "setup.py")
+    assert spec is not None and spec.loader is not None
+    setup_mod = importlib.util.module_from_spec(spec)
+    # Prevent setup() from parsing pytest's argv during import.
+    import sys
+
+    old_argv = sys.argv
+    sys.argv = ["setup.py", "--name"]
+    try:
+        spec.loader.exec_module(setup_mod)
+    finally:
+        sys.argv = old_argv
+
+    sample_names = [
+        "SKILL.md",
+        ".env",
+        ".env.example",
+        ".env.local",
+        ".env.production",
+        "sitaka-mcp-bundle.json",
+        "config.json.bak.20260101",
+        "key.pem",
+        "server.key",
+        "client.p12",
+        "cache.sqlite",
+        "id_rsa",
+        "credentials.oauth.json",
+    ]
+    ignored = setup_mod._ignore_junk(str(REPO_ROOT), sample_names)
+    assert "SKILL.md" not in ignored
+    assert ".env.example" not in ignored
+    for secret_file in sample_names[3:]:
+        assert secret_file in ignored
+    assert ".env" in ignored
+
+    git = shutil.which("git")
+    if git is not None and (REPO_ROOT / ".git").exists():
+        for should_ignore in (".env", ".env.prod", "test.pem", "test.key", "id_rsa_test", "credentials.json"):
+            res = subprocess.run(
+                [git, "-C", str(REPO_ROOT), "check-ignore", "--quiet", should_ignore],
+                check=False,
+            )
+            assert res.returncode == 0, f".gitignore must ignore {should_ignore!r}"
+        ex = subprocess.run(
+            [git, "-C", str(REPO_ROOT), "check-ignore", "--quiet", ".env.example"],
+            check=False,
+        )
+        assert ex.returncode != 0, ".env.example must remain tracked/unignored"

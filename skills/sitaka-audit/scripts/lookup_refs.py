@@ -74,6 +74,30 @@ OPENALEX_PUBLIC_QPS = 10.0
 
 logger = logging.getLogger(__name__)
 
+_SECRET_URL_PARAM_RE = re.compile(
+    r'(?i)([?&](?:api_key|apikey|access_token|token|key|secret|auth)=)([^&\s\'"\)\]]+)'
+)
+_AUTH_HEADER_RE = re.compile(
+    r'(?i)(Authorization\s*:\s*(?:Bearer|Basic)\s+)([^\s\'"\)\],;]+)'
+)
+
+
+def _redact_url_secrets(text: object) -> str:
+  """Redacts API keys, tokens, and auth headers from logged HTTP diagnostics."""
+  msg = str(text or '')
+  if not msg:
+    return msg
+  sanitized = _SECRET_URL_PARAM_RE.sub(r'\1***', msg)
+  sanitized = _AUTH_HEADER_RE.sub(r'\1***', sanitized)
+  for secret in (OPENALEX_API_KEY, CROSSREF_API_KEY):
+    cleaned = (secret or '').strip()
+    if len(cleaned) >= 4:
+      sanitized = sanitized.replace(cleaned, '***')
+      encoded = urllib.parse.quote(cleaned, safe='')
+      if len(encoded) >= 4:
+        sanitized = sanitized.replace(encoded, '***')
+  return sanitized
+
 CROSSREF_API_KEY: str | None = None
 OPENALEX_API_KEY: str | None = None
 
@@ -195,13 +219,13 @@ def _http_get_json(
         max_retries=max_retries,
     )
   except http_client.HttpError as e:
-    logger.warning('HTTP error [%s]: %s', domain, e)
+    logger.warning('HTTP error [%s]: %s', domain, _redact_url_secrets(e))
     return None
   except json.JSONDecodeError as e:
-    logger.warning('JSON decode error [%s]: %s', domain, e)
+    logger.warning('JSON decode error [%s]: %s', domain, _redact_url_secrets(e))
     return None
   except Exception as e:
-    logger.warning('Request error [%s]: %s', domain, e)
+    logger.warning('Request error [%s]: %s', domain, _redact_url_secrets(e))
     return None
 
 

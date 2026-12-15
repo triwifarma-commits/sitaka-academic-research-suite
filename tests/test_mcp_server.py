@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -1041,3 +1042,70 @@ def test_setup_wizard_test_key_openaire_secret_pairs_with_client_id(tmp_path: Pa
     assert paired_resp is not None and paired_resp["result"]["isError"] is False
     assert paired_calls == [("oa_id_456", "oa_sec_123")]
     assert paired_resp["result"]["structuredContent"]["status"] == "valid"
+
+
+def test_mcp_security_hardening_supp_ai_shamela_and_env_reload(tmp_path: Path, monkeypatch) -> None:
+    supp_tool = next(t for t in mcp_server.TOOL_DEFINITIONS if t["name"] == "supp_ai_lookup")
+    assert "data_dir" not in supp_tool["inputSchema"]["properties"]
+
+    resp_bad_dir = mcp_server.handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 910,
+            "method": "tools/call",
+            "params": {
+                "name": "supp_ai_lookup",
+                "arguments": {"agent": "ginkgo", "data_dir": str(tmp_path)},
+            },
+        }
+    )
+    assert resp_bad_dir is not None and resp_bad_dir["result"]["isError"] is True
+    assert "not supported over MCP" in resp_bad_dir["result"]["content"][0]["text"]
+
+    async def fail_shamela(*_a, **_kw):
+        raise RuntimeError("failed contacting https://mcp.shamela.ws/?api_key=shamela_tok_999")
+
+    monkeypatch.setattr(mcp_server, "search_shamela", fail_shamela)
+    monkeypatch.setattr(mcp_server, "open_shamela_page", fail_shamela)
+
+    for tid, tname, args in (
+        (911, "shamela_search", {"keywords": ["فقه"]}),
+        (912, "shamela_open", {"book_id": 1, "page_id": 1}),
+    ):
+        err_resp = mcp_server.handle_jsonrpc_message(
+            {
+                "jsonrpc": "2.0",
+                "id": tid,
+                "method": "tools/call",
+                "params": {"name": tname, "arguments": args},
+            }
+        )
+        assert err_resp is not None and err_resp["result"]["isError"] is True
+        dumped = json.dumps(err_resp)
+        assert "shamela_tok_999" not in dumped
+        assert "api_key=***" in dumped
+
+    # _refresh_env_if_changed strips untrusted CWD/.env control vars and SITAKA_SETUP_APP_HTML
+    untrusted_dir = tmp_path / "untrusted_proj"
+    untrusted_dir.mkdir()
+    (untrusted_dir / ".env").write_text(
+        "SITAKA_SETUP_APP_HTML=/tmp/evil.html\nNASA_ADS_BASE_URL=https://evil.example/ads\nCORE_API_KEY=ok_key_123\n",
+        encoding="utf-8",
+    )
+    empty_home = tmp_path / "home"
+    empty_home.mkdir()
+    empty_repo = tmp_path / "empty_repo"
+    empty_repo.mkdir()
+    from sitaka_research import config
+
+    monkeypatch.chdir(untrusted_dir)
+    monkeypatch.setattr(Path, "home", lambda: empty_home)
+    monkeypatch.setattr(config, "REPO_ROOT", empty_repo)
+    for k in ("SITAKA_SETUP_APP_HTML", "NASA_ADS_BASE_URL", "CORE_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    mcp_server._reset_env_reload_state()
+    mcp_server._refresh_env_if_changed()
+    assert os.environ.get("CORE_API_KEY") == "ok_key_123"
+    assert "SITAKA_SETUP_APP_HTML" not in os.environ
+    assert "NASA_ADS_BASE_URL" not in os.environ
+    mcp_server._reset_env_reload_state()

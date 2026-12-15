@@ -299,6 +299,44 @@ def process_pdf_file(input_pdf: str, output_dir: str) -> dict[str, Any]:
   return manifest_entry
 
 
+_MAX_ARCHIVE_BYTES = 250 * 1024 * 1024
+_MAX_ARCHIVE_FILES = 2000
+
+
+def _validate_archive_members(
+    entries: list[tuple[str, int, bool]],
+    dest: str,
+) -> str | None:
+  """Return a reason string if archive entries exceed safety limits or escape dest."""
+  if len(entries) > _MAX_ARCHIVE_FILES:
+    return f"archive exceeds maximum file count ({len(entries)} > {_MAX_ARCHIVE_FILES})"
+  dest_real = os.path.realpath(dest)
+  total_bytes = 0
+  for name, size, is_link in entries:
+    if is_link:
+      return f"archive contains disallowed link entry: {name!r}"
+    if size < 0:
+      return f"archive entry has negative size: {name!r}"
+    normalized = name.replace("\\", "/")
+    if (
+        normalized.startswith("/")
+        or (len(normalized) >= 2 and normalized[1] == ":")
+        or ".." in normalized.split("/")
+    ):
+      return f"archive entry has unsafe path: {name!r}"
+    total_bytes += size
+    if total_bytes > _MAX_ARCHIVE_BYTES:
+      return f"archive uncompressed size exceeds limit ({total_bytes} > {_MAX_ARCHIVE_BYTES})"
+    candidate_real = os.path.realpath(os.path.join(dest_real, name))
+    try:
+      common = os.path.commonpath([dest_real, candidate_real])
+    except ValueError:
+      return f"archive entry escapes destination: {name!r}"
+    if common != dest_real:
+      return f"archive entry escapes destination: {name!r}"
+  return None
+
+
 def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
   """Unpacks .zip or .tar/.tgz archives in source_dir and returns file paths."""
   unpacked_files: list[str] = []
@@ -313,6 +351,18 @@ def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
         os.makedirs(dest, exist_ok=True)
         try:
           with zipfile.ZipFile(fpath, "r") as z:
+            entries = [
+                (
+                    info.filename,
+                    info.file_size,
+                    ((info.external_attr >> 16) & 0o170000) == 0o120000,
+                )
+                for info in z.infolist()
+            ]
+            reason = _validate_archive_members(entries, dest)
+            if reason:
+              print(f"Warning: Skipping unsafe zip archive {fpath}: {reason}")
+              continue
             z.extractall(dest)
           for u_root, _, u_files in os.walk(dest):
             for uf in u_files:
@@ -324,6 +374,15 @@ def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
         os.makedirs(dest, exist_ok=True)
         try:
           with tarfile.open(fpath, "r:*") as tar:
+            members = tar.getmembers()
+            entries = [
+                (m.name, m.size, m.issym() or m.islnk())
+                for m in members
+            ]
+            reason = _validate_archive_members(entries, dest)
+            if reason:
+              print(f"Warning: Skipping unsafe tar archive {fpath}: {reason}")
+              continue
             tar.extractall(path=dest, filter="data")
           for u_root, _, u_files in os.walk(dest):
             for uf in u_files:

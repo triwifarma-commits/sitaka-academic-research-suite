@@ -12,8 +12,16 @@ from pathlib import Path
 from typing import Any, Optional, TextIO
 
 from . import __version__
+from . import config as _config
 from .citations import VALID_CITATION_STYLES, format_all_citations
-from .config import PROVIDER_SPECS_BY_ID, _read_dotenv_file, is_valid_env_value, load_env, redact_secrets
+from .config import (
+    PROVIDER_SPECS_BY_ID,
+    _read_dotenv_file,
+    filter_dotenv_values,
+    is_valid_env_value,
+    load_env,
+    redact_secrets,
+)
 from .mcp_prompts import PROMPT_DEFINITIONS, complete_argument, get_prompt_messages
 from .models import PaperRecord
 from .providers.registry import PROVIDERS, collect_doctor_status, list_provider_statuses, search_all
@@ -412,10 +420,6 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "description": "Force live supp.ai REST API even if SUPP_AI_DATA_DIR is set.",
                     "default": False,
                 },
-                "data_dir": {
-                    "type": "string",
-                    "description": "Optional local SUPP.AI dataset folder path overriding SUPP_AI_DATA_DIR.",
-                },
             },
             "required": ["agent"],
         },
@@ -723,7 +727,7 @@ def _candidate_env_paths() -> list[Path]:
     raw_candidates = (
         Path.cwd() / ".env",
         Path.home() / ".config" / "sitaka-research" / ".env",
-        Path(__file__).resolve().parents[2] / ".env",
+        _config.REPO_ROOT / ".env",
     )
     candidates: list[Path] = []
     seen: set[Path] = set()
@@ -763,7 +767,8 @@ def _refresh_env_if_changed() -> None:
         load_env()
         loaded_keys: set[str] = set()
         for path in existing:
-            for k in _read_dotenv_file(path):
+            filtered = filter_dotenv_values(path, _read_dotenv_file(path))
+            for k in filtered:
                 if k not in _INITIAL_HOST_ENV_KEYS:
                     loaded_keys.add(k)
         _LOADED_DOTENV_KEYS = loaded_keys
@@ -775,7 +780,8 @@ def _refresh_env_if_changed() -> None:
 
     merged: dict[str, str] = {}
     for path in existing:
-        for k, v in _read_dotenv_file(path).items():
+        filtered = filter_dotenv_values(path, _read_dotenv_file(path))
+        for k, v in filtered.items():
             if k not in merged or (not is_valid_env_value(merged[k]) and is_valid_env_value(v)):
                 merged[k] = v
 
@@ -1138,12 +1144,11 @@ async def _call_tool_async(
         online, err = _parse_bool_param(arguments.get("online"), "online", default=False)
         if err:
             return _tool_result({"error": err}, is_error=True)
-        raw_data_dir = arguments.get("data_dir")
-        data_dir: Optional[Path] = None
-        if raw_data_dir is not None:
-            if not isinstance(raw_data_dir, str) or not raw_data_dir.strip():
-                return _tool_result({"error": "Parameter 'data_dir' must be a non-empty path string."}, is_error=True)
-            data_dir = Path(raw_data_dir.strip())
+        if "data_dir" in arguments and arguments.get("data_dir") is not None:
+            return _tool_result(
+                {"error": "Parameter 'data_dir' is not supported over MCP; configure SUPP_AI_DATA_DIR instead."},
+                is_error=True,
+            )
 
         kwargs: dict[str, Any] = {
             "agent": agent,
@@ -1151,12 +1156,16 @@ async def _call_tool_async(
             "limit": limit,
             "force_online": online,
         }
-        if data_dir is not None:
-            kwargs["data_dir"] = data_dir
         if progress is not None:
             pair_label = f" + '{with_agent}'" if with_agent else ""
             await progress(0.0, 1.0, f"Querying SUPP.AI for '{agent}'{pair_label}...")
-        payload = await query_supp_ai(**kwargs)
+        try:
+            payload = await query_supp_ai(**kwargs)
+        except FileNotFoundError:
+            return _tool_result(
+                {"error": "Local SUPP_AI_DATA_DIR is unavailable or incomplete."},
+                is_error=True,
+            )
         if progress is not None:
             await progress(1.0, 1.0, f"SUPP.AI lookup complete (mode={payload.get('mode')}).")
         return _tool_result(payload, is_error=bool(payload.get("error")))
@@ -1223,7 +1232,7 @@ async def _call_tool_async(
                 cursor=cursor,
             )
         except Exception as exc:  # noqa: BLE001
-            return _tool_result({"error": str(exc)}, is_error=True)
+            return _tool_result({"error": redact_secrets(str(exc))}, is_error=True)
         if progress is not None:
             await progress(1.0, 1.0, "Maktabah al-Shamela search complete.")
         return _tool_result(payload)
@@ -1247,7 +1256,7 @@ async def _call_tool_async(
         try:
             payload = await open_shamela_page(book_id, page_id, max_chars=max_chars, cursor=cursor)
         except Exception as exc:  # noqa: BLE001
-            return _tool_result({"error": str(exc)}, is_error=True)
+            return _tool_result({"error": redact_secrets(str(exc))}, is_error=True)
         if progress is not None:
             await progress(1.0, 1.0, f"Loaded Shamela book {book_id}, page {page_id}.")
         return _tool_result(payload)

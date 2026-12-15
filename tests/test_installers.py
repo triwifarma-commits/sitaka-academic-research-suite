@@ -96,6 +96,7 @@ if ($err.Count -ne 0) {{
     assert help_res.returncode == 0
     assert "-Cli" in help_res.stdout
     assert "-NoWizard" in help_res.stdout
+    assert "-Ref" in help_res.stdout
 
     ps1_text = INSTALL_PS1.read_text(encoding="utf-8")
     assert "uv tool install" in ps1_text
@@ -115,6 +116,10 @@ def test_install_sh_syntax_and_cli_flags_when_sh_available() -> None:
     assert help_res.returncode == 0
     assert "--cli" in help_res.stdout
     assert "--no-wizard" in help_res.stdout
+    assert "--ref" in help_res.stdout
+
+    bad_ref = subprocess.run([sh_bin, str(INSTALL_SH), "--ref", "../evil"], capture_output=True, text=True, check=False)
+    assert bad_ref.returncode != 0
 
     bad_res = subprocess.run([sh_bin, str(INSTALL_SH), "--unknown-flag"], capture_output=True, text=True, check=False)
     assert bad_res.returncode != 0

@@ -7,7 +7,7 @@ from typing import Any, Optional, Sequence
 
 import httpx
 
-from .config import get_env
+from .config import get_env, resolve_shamela_mcp_url
 from .providers.http import build_user_agent, request_with_retry
 
 SHAMELA_MCP_URL_DEFAULT = "https://mcp.shamela.ws"
@@ -22,7 +22,7 @@ class ShamelaMCPError(RuntimeError):
 def get_shamela_url() -> str:
     """Return configured Shamela Remote MCP endpoint URL (defaults to official https://mcp.shamela.ws)."""
     configured = get_env("SHAMELA_MCP_URL")
-    return configured.strip() if configured and configured.strip() else SHAMELA_MCP_URL_DEFAULT
+    return resolve_shamela_mcp_url(configured, default=SHAMELA_MCP_URL_DEFAULT)
 
 
 def shamela_page_url(book_id: int, page_id: int) -> str:
@@ -134,7 +134,11 @@ async def _call_shamela_tool(
     timeout: float = 25.0,
 ) -> Any:
     """Invoke a remote tool on the stateless Streamable HTTP Shamela MCP server."""
-    url = (endpoint or get_shamela_url()).strip()
+    url = (
+        resolve_shamela_mcp_url(endpoint, default=SHAMELA_MCP_URL_DEFAULT)
+        if endpoint is not None and endpoint.strip()
+        else get_shamela_url()
+    )
     payload = {
         "jsonrpc": "2.0",
         "id": 1,

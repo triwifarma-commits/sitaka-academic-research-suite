@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import urllib.parse
@@ -11,6 +12,8 @@ from types import MappingProxyType
 from typing import Optional
 
 from .models import ProviderSpec
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _EXPORT_PREFIX_RE = re.compile(r"^export\s+(.+)$")
@@ -126,6 +129,68 @@ BRANCH_MODE_OPTIONS: Mapping[str, tuple[tuple[str, ...], str]] = MappingProxyTyp
 )
 
 
+OS_ENV_ONLY_VARS: frozenset[str] = frozenset(
+    {
+        "SITAKA_SETUP_APP_HTML",
+        "SITAKA_ALLOW_CUSTOM_ENDPOINTS",
+    }
+)
+UNTRUSTED_CWD_BLOCKED_ENV_VARS: frozenset[str] = frozenset(
+    {
+        *OS_ENV_ONLY_VARS,
+        "NASA_ADS_BASE_URL",
+        "SHAMELA_MCP_URL",
+        "SUPP_AI_DATA_DIR",
+    }
+)
+ALLOWED_NASA_ADS_HOSTS: frozenset[str] = frozenset(
+    {
+        "api.scixplorer.org",
+        "api.adsabs.harvard.edu",
+    }
+)
+ALLOWED_SHAMELA_HOSTS: frozenset[str] = frozenset({"mcp.shamela.ws"})
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _resolve_path_safe(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def is_untrusted_cwd_env(path: Path, *, explicit_env: Optional[Path] = None) -> bool:
+    """Return True when `path` is a project-local CWD .env outside trusted Sitaka locations."""
+    resolved = _resolve_path_safe(path)
+    cwd_env = _resolve_path_safe(Path.cwd() / ".env")
+    if resolved != cwd_env:
+        return False
+
+    trusted = {
+        _resolve_path_safe(Path.home() / ".config" / "sitaka-research" / ".env"),
+        _resolve_path_safe(REPO_ROOT / ".env"),
+    }
+    if explicit_env is not None:
+        trusted.add(_resolve_path_safe(Path(explicit_env)))
+    return resolved not in trusted
+
+
+def filter_dotenv_values(
+    path: Path,
+    values: Mapping[str, str],
+    *,
+    explicit_env: Optional[Path] = None,
+) -> dict[str, str]:
+    """Strip disallowed override variables from parsed .env mappings based on file trust."""
+    blocked = (
+        UNTRUSTED_CWD_BLOCKED_ENV_VARS
+        if is_untrusted_cwd_env(path, explicit_env=explicit_env)
+        else OS_ENV_ONLY_VARS
+    )
+    return {k: v for k, v in values.items() if k not in blocked}
+
+
 def load_env(env_path: Optional[Path] = None, override: bool = False) -> Optional[Path]:
     """Load .env from all existing candidates (explicit -> CWD -> ~/.config -> repo) without early-return."""
     raw_candidates: list[Path] = []
@@ -133,15 +198,12 @@ def load_env(env_path: Optional[Path] = None, override: bool = False) -> Optiona
         raw_candidates.append(Path(env_path))
     raw_candidates.append(Path.cwd() / ".env")
     raw_candidates.append(Path.home() / ".config" / "sitaka-research" / ".env")
-    raw_candidates.append(Path(__file__).resolve().parents[2] / ".env")
+    raw_candidates.append(REPO_ROOT / ".env")
 
     candidates: list[Path] = []
     seen: set[Path] = set()
     for p in raw_candidates:
-        try:
-            resolved = p.resolve()
-        except OSError:
-            resolved = p
+        resolved = _resolve_path_safe(p)
         if resolved not in seen:
             seen.add(resolved)
             candidates.append(p)
@@ -152,12 +214,14 @@ def load_env(env_path: Optional[Path] = None, override: bool = False) -> Optiona
 
     if override:
         for path in reversed(existing):
-            for k, v in _read_dotenv_file(path).items():
+            filtered = filter_dotenv_values(path, _read_dotenv_file(path), explicit_env=env_path)
+            for k, v in filtered.items():
                 os.environ[k] = v
     else:
         merged: dict[str, str] = {}
         for path in existing:
-            for k, v in _read_dotenv_file(path).items():
+            filtered = filter_dotenv_values(path, _read_dotenv_file(path), explicit_env=env_path)
+            for k, v in filtered.items():
                 if k not in merged or (not is_valid_env_value(merged[k]) and is_valid_env_value(v)):
                     merged[k] = v
         for k, v in merged.items():
@@ -560,6 +624,7 @@ _NON_SECRET_ENV_VARS = frozenset(
         "SUPP_AI_DATA_DIR",
         "SHAMELA_MCP_URL",
         "SITAKA_SETUP_APP_HTML",
+        "SITAKA_ALLOW_CUSTOM_ENDPOINTS",
     }
 )
 _EXTRA_SECRET_ENV_VARS = (
@@ -628,10 +693,70 @@ def redact_secrets(text: str, *extra_secrets: str) -> str:
     return sanitized
 
 
+def _is_truthy_env(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def _is_local_or_private_host(hostname: str) -> bool:
+    host = hostname.strip().rstrip(".").lower()
+    if not host:
+        return True
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _validate_https_endpoint_url(
+    cleaned: str,
+    *,
+    label: str,
+    allowed_hosts: frozenset[str],
+    allow_custom: Optional[bool] = None,
+) -> str:
+    if any(ch.isspace() for ch in cleaned):
+        raise ValueError(f"{label} must not contain whitespace.")
+
+    parsed = urllib.parse.urlparse(cleaned)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"{label} must use https:// scheme (got {parsed.scheme!r}).")
+    if not parsed.hostname:
+        raise ValueError(f"{label} must include a valid hostname.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"{label} must not contain embedded userinfo credentials.")
+
+    host = parsed.hostname.strip().rstrip(".").lower()
+    if _is_local_or_private_host(host):
+        raise ValueError(f"{label} host {parsed.hostname!r} is a forbidden local/private address.")
+
+    custom_enabled = (
+        _is_truthy_env("SITAKA_ALLOW_CUSTOM_ENDPOINTS") if allow_custom is None else bool(allow_custom)
+    )
+    if host not in allowed_hosts and not custom_enabled:
+        allowed_str = ", ".join(sorted(allowed_hosts))
+        raise ValueError(
+            f"{label} host {parsed.hostname!r} is not in allowlist ({allowed_str}). "
+            "Set SITAKA_ALLOW_CUSTOM_ENDPOINTS=1 in the OS environment to allow custom public HTTPS mirrors."
+        )
+
+    return cleaned
+
+
 def resolve_nasa_ads_base_url(
     raw: Optional[str],
     *,
     default: str = "https://api.scixplorer.org/v1/search/query",
+    allow_custom: Optional[bool] = None,
 ) -> str:
     """Resolve and validate a NASA ADS / SciX base URL or alias."""
     cleaned = (raw or "").strip()
@@ -642,18 +767,31 @@ def resolve_nasa_ads_base_url(
     if alias_key in NASA_ADS_ALIASES:
         return NASA_ADS_ALIASES[alias_key]
 
-    if any(ch.isspace() for ch in cleaned):
-        raise ValueError("NASA ADS base URL must not contain whitespace.")
+    return _validate_https_endpoint_url(
+        cleaned,
+        label="NASA ADS base URL",
+        allowed_hosts=ALLOWED_NASA_ADS_HOSTS,
+        allow_custom=allow_custom,
+    )
 
-    parsed = urllib.parse.urlparse(cleaned)
-    if parsed.scheme.lower() != "https":
-        raise ValueError(f"NASA ADS base URL must use https:// scheme (got {parsed.scheme!r}).")
-    if not parsed.hostname:
-        raise ValueError("NASA ADS base URL must include a valid hostname.")
-    if parsed.username is not None or parsed.password is not None:
-        raise ValueError("NASA ADS base URL must not contain embedded userinfo credentials.")
 
-    return cleaned
+def resolve_shamela_mcp_url(
+    raw: Optional[str],
+    *,
+    default: str = "https://mcp.shamela.ws",
+    allow_custom: Optional[bool] = None,
+) -> str:
+    """Resolve and validate a Shamela Remote MCP URL."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return default
+
+    return _validate_https_endpoint_url(
+        cleaned,
+        label="Shamela MCP URL",
+        allowed_hosts=ALLOWED_SHAMELA_HOSTS,
+        allow_custom=allow_custom,
+    )
 
 
 def validate_wos_database_id(raw: Optional[str]) -> str:

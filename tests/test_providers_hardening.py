@@ -537,8 +537,14 @@ def test_safe_search_redacts_http_status_error_and_blocked_error(monkeypatch) ->
 
 
 def test_resolve_nasa_ads_base_url_and_provider_validation(monkeypatch) -> None:
+    monkeypatch.delenv("SITAKA_ALLOW_CUSTOM_ENDPOINTS", raising=False)
     assert resolve_nasa_ads_base_url("scixplorer") == "https://api.scixplorer.org/v1/search/query"
     assert resolve_nasa_ads_base_url("adsabs") == "https://api.adsabs.harvard.edu/v1/search/query"
+
+    with pytest.raises(ValueError, match="allowlist"):
+        resolve_nasa_ads_base_url("https://custom.ads.example.org/v1/search/query")
+
+    monkeypatch.setenv("SITAKA_ALLOW_CUSTOM_ENDPOINTS", "1")
     assert (
         resolve_nasa_ads_base_url("https://custom.ads.example.org/v1/search/query")
         == "https://custom.ads.example.org/v1/search/query"
@@ -549,9 +555,12 @@ def test_resolve_nasa_ads_base_url_and_provider_validation(monkeypatch) -> None:
         "file:///etc/passwd",
         "https://user:pass@api.scixplorer.org/v1/search/query",
         "https://api.scixplorer.org/v1/search/query with spaces",
+        "https://127.0.0.1/v1/search/query",
+        "https://169.254.169.254/v1/search/query",
     ):
         with pytest.raises(ValueError):
             resolve_nasa_ads_base_url(bad_url)
+    monkeypatch.delenv("SITAKA_ALLOW_CUSTOM_ENDPOINTS", raising=False)
 
     monkeypatch.setenv("NASA_ADS_API_KEY", "ads_bearer_secret_42")
     ads = get_provider("nasa_ads")

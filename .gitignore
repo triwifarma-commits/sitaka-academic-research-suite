@@ -1,7 +1,13 @@
 # Environment & Secrets (NEVER commit real API keys)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+credentials*.json
 
 # Python
 __pycache__/

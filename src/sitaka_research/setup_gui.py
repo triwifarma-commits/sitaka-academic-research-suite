@@ -8,16 +8,19 @@ App Mode (``--app=...``) with automatic fallback to the system default browser.
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import os
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 import webbrowser
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
@@ -337,6 +340,10 @@ class StandaloneWizardServer(ThreadingHTTPServer):
     ) -> None:
         self.env_path: Path = env_path or default_env_path()
         self.token: str = secrets.token_urlsafe(32)
+        self.bootstrap_code: str = secrets.token_urlsafe(32)
+        self.session_cookie: str = secrets.token_urlsafe(32)
+        self._bootstrap_consumed: bool = False
+        self._launcher_dir: Optional[Path] = None
         self.initial_stage: Optional[str] = initial_stage
         self.initial_platforms: list[str] = list(initial_platforms or [])
         self.initial_mcps: list[str] = list(initial_mcps or [])
@@ -362,6 +369,57 @@ class StandaloneWizardServer(ThreadingHTTPServer):
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}/"
+
+    @property
+    def launch_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/launch?code={self.bootstrap_code}"
+
+    def consume_bootstrap_code(self, candidate: str) -> bool:
+        """Consume the single-use launch nonce in constant time."""
+        cleaned = (candidate or "").strip()
+        if not cleaned:
+            return False
+        with self.lifecycle_lock:
+            if self._bootstrap_consumed:
+                return False
+            if secrets.compare_digest(cleaned, self.bootstrap_code):
+                self._bootstrap_consumed = True
+                return True
+            return False
+
+    def create_posix_launcher_url(self) -> str:
+        """Write a 0600 HTML redirect file in a 0700 temp directory so the nonce stays off CLI argv."""
+        launcher_dir = Path(tempfile.mkdtemp(prefix="sitaka-wizard-"))
+        if os.name != "nt":
+            try:
+                os.chmod(launcher_dir, 0o700)
+            except OSError:
+                pass
+        launcher_path = launcher_dir / "launch.html"
+        escaped_url = html.escape(self.launch_url, quote=True)
+        js_url = json.dumps(self.launch_url)
+        content = (
+            "<!DOCTYPE html>\n"
+            '<html lang="en"><head><meta charset="utf-8">'
+            f'<meta http-equiv="refresh" content="0;url={escaped_url}">'
+            "<title>Opening Sitaka Setup Wizard...</title>"
+            f"<script>window.location.replace({js_url});</script>"
+            f'</head><body><p>Opening <a href="{escaped_url}">Sitaka Setup Wizard</a>...</p></body></html>\n'
+        )
+        fd = os.open(launcher_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
+        if os.name != "nt":
+            try:
+                os.chmod(launcher_path, 0o600)
+            except OSError:
+                pass
+        with self.lifecycle_lock:
+            prev = self._launcher_dir
+            self._launcher_dir = launcher_dir
+        if prev is not None and prev.exists():
+            shutil.rmtree(prev, ignore_errors=True)
+        return launcher_path.as_uri()
 
     def standalone_config(self) -> dict[str, Any]:
         cfg: dict[str, Any] = {
@@ -424,7 +482,11 @@ class StandaloneWizardServer(ThreadingHTTPServer):
         with self.lifecycle_lock:
             self._shutting_down = True
             self._cancel_timer_locked()
+            launcher_dir = self._launcher_dir
+            self._launcher_dir = None
         self.stop_event.set()
+        if launcher_dir is not None and launcher_dir.exists():
+            shutil.rmtree(launcher_dir, ignore_errors=True)
         super().server_close()
 
 
@@ -462,6 +524,20 @@ class _WizardRequestHandler(BaseHTTPRequestHandler):
     def _has_valid_header_token(self) -> bool:
         candidate = (self.headers.get("X-Sitaka-Token") or "").strip()
         return bool(candidate) and secrets.compare_digest(candidate, self.server.token)
+
+    def _has_valid_session_cookie(self) -> bool:
+        raw_cookie = self.headers.get("Cookie") or ""
+        if not raw_cookie:
+            return False
+        cookie: SimpleCookie[str] = SimpleCookie()
+        try:
+            cookie.load(raw_cookie)
+        except Exception:  # noqa: BLE001
+            return False
+        morsel = cookie.get("sitaka_sid")
+        if morsel is None or not morsel.value:
+            return False
+        return secrets.compare_digest(morsel.value, self.server.session_cookie)
 
     def _send_security_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
@@ -515,14 +591,62 @@ class _WizardRequestHandler(BaseHTTPRequestHandler):
         return parsed, None
 
     def do_GET(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+
+        if path == "/launch":
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host not in self._allowed_hosts():
+                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Forbidden Host header."})
+                return
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+            code = (query.get("code") or [""])[0]
+            if not self.server.consume_bootstrap_code(code):
+                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Invalid or expired launch code."})
+                return
+
+            cookie_val = f"sitaka_sid={self.server.session_cookie}; HttpOnly; SameSite=Strict; Path=/"
+            fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if fetch_site == "cross-site":
+                # POSIX --app=file:// redirect arrives as cross-site; finish with a same-origin hop
+                # so SameSite=Strict cookies and Sec-Fetch-Site: same-origin hold on GET /.
+                hop_body = (
+                    b'<!DOCTYPE html><html><head><meta charset="utf-8">'
+                    b'<meta http-equiv="refresh" content="0;url=/">'
+                    b'<script>window.location.replace("/");</script>'
+                    b"</head><body></body></html>\n"
+                )
+                self.send_response(HTTPStatus.OK)
+                self._send_security_headers()
+                self.send_header("Set-Cookie", cookie_val)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(hop_body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(hop_body)
+                return
+
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self._send_security_headers()
+            self.send_header("Set-Cookie", cookie_val)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            return
+
         err = self._check_host_and_fetch_site(check_origin=False)
         if err:
             self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": err})
             return
 
-        path = urllib.parse.urlsplit(self.path).path
-
         if path == "/":
+            if not self._has_valid_session_cookie():
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"ok": False, "error": "Session not initialized. Open the one-time /launch URL."},
+                )
+                return
             body = self.server.rendered_html().encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self._send_security_headers()
@@ -542,7 +666,7 @@ class _WizardRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/events":
-            if not self._has_valid_header_token():
+            if not self._has_valid_session_cookie() or not self._has_valid_header_token():
                 self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Missing or invalid session token."})
                 return
 
@@ -575,6 +699,11 @@ class _WizardRequestHandler(BaseHTTPRequestHandler):
             return
 
         path = urllib.parse.urlsplit(self.path).path
+
+        if not self._has_valid_session_cookie():
+            self._drain_request_body()
+            self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Missing or invalid session cookie."})
+            return
 
         if path == "/api/closing":
             body, read_err = self._read_json_body()
@@ -673,17 +802,18 @@ def run_standalone_wizard(
     try:
         url = server.url
         if open_browser:
-            mode = launch_wizard_window(url)
+            target_url = server.create_posix_launcher_url() if os.name != "nt" else server.launch_url
+            mode = launch_wizard_window(target_url)
             if mode == "app_mode":
                 print(f"Sitaka Setup Wizard window opened at {url}", flush=True)
             elif mode == "browser":
                 print(f"Sitaka Setup Wizard opened in your default browser at {url}", flush=True)
             else:
-                print(f"Sitaka Setup Wizard running at {url} (open this URL in your browser)", flush=True)
+                print(f"Sitaka Setup Wizard running at {server.launch_url} (open this URL in your browser)", flush=True)
             print("Close the wizard window or press Ctrl+C to stop.", flush=True)
         else:
-            print(f"Sitaka Setup Wizard running at {url}", flush=True)
-            print("Open this URL in your browser. Click Close in the wizard or press Ctrl+C to stop.", flush=True)
+            print(f"Sitaka Setup Wizard running at {server.launch_url}", flush=True)
+            print("Open this one-time URL in your browser. Click Close in the wizard or press Ctrl+C to stop.", flush=True)
 
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:

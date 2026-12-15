@@ -267,15 +267,37 @@ def test_install_pubmed_mcp_raises_on_pip_failure_and_skips_venv_server_py(tmp_p
     fake_site_server.write_text("# wrong", encoding="utf-8")
 
     class Res:
-        def __init__(self, rc: int):
+        def __init__(self, rc: int, stdout: str = ""):
             self.returncode = rc
+            self.stdout = stdout
 
-    monkeypatch.setattr(setup_wizard.subprocess, "run", lambda cmd, **kw: Res(1) if "pip" in cmd else Res(0))
+    monkeypatch.setattr(
+        setup_wizard.subprocess,
+        "run",
+        lambda cmd, **kw: (
+            Res(1)
+            if "pip" in cmd
+            else Res(0, stdout=setup_core.PUBMED_MCP_COMMIT if "rev-parse" in cmd else "")
+        ),
+    )
     with pytest.raises(RuntimeError, match="pip install"):
         setup_wizard.install_pubmed_mcp(install_dir)
 
-    monkeypatch.setattr(setup_wizard.subprocess, "run", lambda cmd, **kw: Res(0))
+    monkeypatch.setattr(
+        setup_wizard.subprocess,
+        "run",
+        lambda cmd, **kw: Res(0, stdout=setup_core.PUBMED_MCP_COMMIT if "rev-parse" in cmd else ""),
+    )
     with pytest.raises(FileNotFoundError, match="server.py"):
+        setup_wizard.install_pubmed_mcp(install_dir)
+
+    # Mismatched git HEAD commit must fail closed before venv/pip runs
+    monkeypatch.setattr(
+        setup_wizard.subprocess,
+        "run",
+        lambda cmd, **kw: Res(0, stdout="deadbeef" * 5 if "rev-parse" in cmd else ""),
+    )
+    with pytest.raises(RuntimeError, match="commit verification failed"):
         setup_wizard.install_pubmed_mcp(install_dir)
 
 
@@ -508,7 +530,7 @@ def test_stage4_scix_mcp_payload_maps_nasa_ads_api_key(tmp_path: Path) -> None:
     )
     assert payloads["scix-mcp"] == {
         "command": "npx",
-        "args": ["-y", "scix-mcp"],
+        "args": ["-y", "scix-mcp@1.1.0"],
         "env": {"SCIX_API_TOKEN": "ads_real_token_123"},
     }
 
@@ -965,12 +987,15 @@ def test_install_pubmed_mcp_quiet_pipes_output_and_sanitizes_stderr(tmp_path: Pa
     seen_kwargs: list[dict] = []
 
     class Res:
-        def __init__(self, rc: int, stderr: str = ""):
+        def __init__(self, rc: int, stderr: str = "", stdout: str = ""):
             self.returncode = rc
             self.stderr = stderr
+            self.stdout = stdout
 
     def fake_run(cmd, **kwargs):
         seen_kwargs.append(dict(kwargs))
+        if "rev-parse" in cmd:
+            return Res(0, stdout=setup_core.PUBMED_MCP_COMMIT)
         if "pip" in cmd:
             return Res(
                 1,
@@ -1128,6 +1153,90 @@ def test_wizard_state_access_label_and_host_specific_dry_run_preview(tmp_path: P
     assert prev["preview"]["opencode"]["mcp"]["sitaka-mcp"]["type"] == "local"
     assert prev["preview"]["hermes"]["mode"] == "manual_cli"
     assert "serp_secret_abc123" not in json.dumps(prev)
+    assert any("serpapi-mcp" in w and "serverUrl" in w for w in prev["warnings"])
+
+
+def test_sec004_cli_hosts_never_receive_secrets_on_argv(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(setup_core.Path, "home", lambda: tmp_path)
+    invoked_cmds: list[list[str]] = []
+
+    class Res:
+        returncode = 0
+        stdout = "[]"
+
+    def fake_run(cmd, **kw):
+        invoked_cmds.append(list(cmd))
+        return Res()
+
+    monkeypatch.setattr(setup_wizard.subprocess, "run", fake_run)
+    monkeypatch.setattr(setup_wizard.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    servers = {
+        "hal-mcp": {"serverUrl": "https://api.archives-ouvertes.fr/mcp"},
+        "scix-mcp": {"command": "npx", "args": ["-y", "scix-mcp@1.1.0"], "env": {"SCIX_API_TOKEN": "ads_secret_xyz"}},
+        "serpapi-mcp": {"serverUrl": "https://mcp.serpapi.com/serp_secret_xyz/mcp"},
+    }
+
+    # Claude must bypass CLI entirely and merge atomically into ~/.claude.json when any secret exists
+    setup_wizard._configure_claude_mcp(servers, "serp_secret_xyz")
+    assert invoked_cmds == []
+    assert (tmp_path / ".claude.json").is_file()
+
+    # Hermes & Codex run CLI only for keyless entries (never putting ads_secret_xyz or serp_secret_xyz on argv)
+    invoked_cmds.clear()
+    setup_wizard._configure_hermes_mcp(servers, "serp_secret_xyz")
+    setup_wizard._configure_codex_mcp(servers, "serp_secret_xyz")
+    joined_argv = " ".join(" ".join(c) for c in invoked_cmds)
+    assert "ads_secret_xyz" not in joined_argv
+    assert "serp_secret_xyz" not in joined_argv
+    assert any("scix-mcp" not in c for c in invoked_cmds)
+    out = capsys.readouterr().out
+    assert "${NASA_ADS_API_KEY}" in out or "${SCIX_API_TOKEN}" in out
+    assert "ads_secret_xyz" not in out
+    assert "serp_secret_xyz" not in out
+
+
+def test_sec005_private_permissions_and_sec009_shortcut_quoting(tmp_path: Path, monkeypatch) -> None:
+    chmod_calls: list[tuple[Path, int]] = []
+    orig_chmod = setup_core.os.chmod
+    monkeypatch.setattr(
+        setup_core.os,
+        "chmod",
+        lambda p, mode: (chmod_calls.append((Path(p), mode)), orig_chmod(p, mode)),
+    )
+
+    env_file = tmp_path / ".env"
+    example_file = tmp_path / ".env.example"
+    example_file.write_text("CROSSREF_EMAIL=your_email@example.com\n", encoding="utf-8")
+    setup_core.sync_env_template(env_file, example_path=example_file)
+    assert env_file.is_file()
+
+    cfg_file = tmp_path / "mcp.json"
+    cfg_file.write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    _, bak_path = setup_core.safe_merge_mcp_config(cfg_file, {"hal-mcp": {"serverUrl": "https://api.archives-ouvertes.fr/mcp"}})
+    assert bak_path is not None and bak_path.is_file()
+    if setup_core.os.name != "nt":
+        assert any(p == env_file and m == 0o600 for p, m in chmod_calls)
+        assert any(p == bak_path and m == 0o600 for p, m in chmod_calls)
+
+    # Test macOS & Linux desktop shortcut escaping with metacharacters in path
+    monkeypatch.setattr(setup_core.os, "name", "posix")
+    monkeypatch.setattr(setup_core.shutil, "which", lambda _n: '/opt/my $path/`odd`/sitaka-research')
+    desktop = tmp_path / "Desktop"
+
+    monkeypatch.setattr(setup_core.sys, "platform", "darwin")
+    res_mac = setup_core.create_desktop_shortcut(desktop_dir=desktop)
+    assert res_mac["ok"] is True
+    mac_text = Path(res_mac["path"]).read_text(encoding="utf-8")
+    assert "'/opt/my $path/`odd`/sitaka-research' setup --gui" in mac_text
+
+    monkeypatch.setattr(setup_core.sys, "platform", "linux")
+    res_lin = setup_core.create_desktop_shortcut(desktop_dir=desktop)
+    assert res_lin["ok"] is True
+    lin_text = Path(res_lin["path"]).read_text(encoding="utf-8")
+    assert 'Exec="/opt/my \\$path/\\`odd\\`/sitaka-research" setup --gui' in lin_text
 
 
 

@@ -13,8 +13,49 @@ _ASSET_FILES = ("SKILL.md", ".env.example")
 _ASSET_DIRS = ("skills", "gsd", "mcp", "docs")
 
 
+_EXCLUDED_EXACT = frozenset(
+    {
+        "__pycache__",
+        "node_modules",
+        ".git",
+        ".venv",
+        ".DS_Store",
+        "Thumbs.db",
+        "sitaka-mcp-bundle.json",
+        ".env",
+    }
+)
+_EXCLUDED_SUFFIXES = (
+    ".pyc",
+    ".pyo",
+    ".bak",
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".log",
+    ".sqlite",
+    ".sqlite3",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".db",
+)
+
+
 def _ignore_junk(_src: str, names: list[str]) -> set[str]:
-    return {n for n in names if n in ("__pycache__", "node_modules") or n.endswith((".pyc", ".pyo"))}
+    ignored: set[str] = set()
+    for n in names:
+        low = n.lower()
+        if (
+            n in _EXCLUDED_EXACT
+            or (n.startswith(".env.") and n != ".env.example")
+            or low.endswith(_EXCLUDED_SUFFIXES)
+            or ".bak." in low
+            or low.startswith("id_rsa")
+            or (low.startswith("credentials") and low.endswith(".json"))
+        ):
+            ignored.add(n)
+    return ignored
 
 
 class _BuildPyWithAssets(build_py):

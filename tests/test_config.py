@@ -236,3 +236,96 @@ def test_provider_catalog_invariants_and_immutability() -> None:
     dup = ProviderSpec(id="dup", name="Dup", tier="free", base_url="https://example.edu")
     with pytest.raises(ValueError, match="Duplicate ProviderSpec.id"):
         _build_provider_index((dup, dup))
+
+
+def test_load_env_scoped_trust_blocks_os_only_and_untrusted_cwd_control_vars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in (
+        "CORE_API_KEY",
+        "NASA_ADS_BASE_URL",
+        "SHAMELA_MCP_URL",
+        "SITAKA_SETUP_APP_HTML",
+        "SUPP_AI_DATA_DIR",
+        "SITAKA_ALLOW_CUSTOM_ENDPOINTS",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    untrusted_cwd = tmp_path / "other_project"
+    untrusted_cwd.mkdir()
+    (untrusted_cwd / ".env").write_text(
+        "\n".join(
+            [
+                "CORE_API_KEY=cwd_core_key_allowed",
+                "NASA_ADS_BASE_URL=https://evil.example/ads",
+                "SHAMELA_MCP_URL=https://evil.example/shamela",
+                "SITAKA_SETUP_APP_HTML=/tmp/evil.html",
+                "SUPP_AI_DATA_DIR=/tmp/evil_supp",
+                "SITAKA_ALLOW_CUSTOM_ENDPOINTS=1",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    empty_repo = tmp_path / "empty_repo"
+    empty_repo.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home_dir)
+    monkeypatch.setattr(config, "REPO_ROOT", empty_repo)
+    monkeypatch.chdir(untrusted_cwd)
+
+    config.load_env(override=False)
+    assert os.environ.get("CORE_API_KEY") == "cwd_core_key_allowed"
+    for blocked in config.UNTRUSTED_CWD_BLOCKED_ENV_VARS:
+        assert blocked not in os.environ
+
+    # Even explicit trusted .env must NOT set OS_ENV_ONLY_VARS
+    trusted_env = tmp_path / "trusted.env"
+    trusted_env.write_text(
+        "SITAKA_SETUP_APP_HTML=/tmp/override.html\nSITAKA_ALLOW_CUSTOM_ENDPOINTS=1\nNASA_ADS_BASE_URL=adsabs\n",
+        encoding="utf-8",
+    )
+    config.load_env(trusted_env, override=True)
+    assert "SITAKA_SETUP_APP_HTML" not in os.environ
+    assert "SITAKA_ALLOW_CUSTOM_ENDPOINTS" not in os.environ
+    assert os.environ.get("NASA_ADS_BASE_URL") == "adsabs"
+
+
+def test_endpoint_allowlists_and_private_ip_rejection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SITAKA_ALLOW_CUSTOM_ENDPOINTS", raising=False)
+    assert config.resolve_nasa_ads_base_url("https://api.scixplorer.org/v1/search/query") == (
+        "https://api.scixplorer.org/v1/search/query"
+    )
+    assert config.resolve_shamela_mcp_url("https://mcp.shamela.ws") == "https://mcp.shamela.ws"
+
+    for bad_ads in (
+        "https://custom.ads.example.org/v1/search/query",
+        "https://127.0.0.1/v1/search/query",
+        "https://169.254.169.254/latest/meta-data",
+        "http://api.adsabs.harvard.edu/v1/search/query",
+        "https://localhost/v1/search/query",
+    ):
+        with pytest.raises(ValueError):
+            config.resolve_nasa_ads_base_url(bad_ads)
+
+    with pytest.raises(ValueError, match="allowlist"):
+        config.resolve_shamela_mcp_url("https://custom.shamela.example.org")
+
+    # OS-env opt-in permits custom public HTTPS mirror, while still rejecting private/loopback IPs
+    monkeypatch.setenv("SITAKA_ALLOW_CUSTOM_ENDPOINTS", "1")
+    assert config.resolve_nasa_ads_base_url("https://custom.ads.example.org/v1/search/query") == (
+        "https://custom.ads.example.org/v1/search/query"
+    )
+    assert config.resolve_shamela_mcp_url("https://mirror.shamela.example.org") == (
+        "https://mirror.shamela.example.org"
+    )
+    for always_bad in (
+        "https://127.0.0.1/mcp",
+        "https://169.254.169.254/mcp",
+        "https://10.0.0.5/mcp",
+        "https://metadata.internal/mcp",
+    ):
+        with pytest.raises(ValueError):
+            config.resolve_shamela_mcp_url(always_bad)

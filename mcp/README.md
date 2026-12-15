@@ -5,13 +5,13 @@ This directory provides verified Model Context Protocol (MCP) server templates f
 | File | MCP Server | Transport / Install | Provider Coverage | Env Variable(s) | Prerequisites |
 |---|---|---|---|---|---|
 | `sitaka-mcp.json` | `sitaka-mcp` *(built-in)* | Local async stdio (`sitaka-research mcp`, MCP `2025-06-18`, zero extra dependencies) | **All 25 academic providers + SUPP.AI + Shamela + DOI/ID Verification + Citations** (10 model-visible + 6 app-only tools, 4 read-only resources/templates, 10 prompts + completions + logging) | Uses `.env` automatically via `load_env()` | Python 3.10+ |
-| `pubmed-mcp.json` | `aeghnnsw/pubmed-mcp` | Local stdio via isolated venv (`~/.sitaka/mcp-servers/pubmed-mcp`, pinned `mcp<2`) | PubMed / NCBI & PMC (OA PDF) | `NCBI_EMAIL`, `NCBI_API_KEY` *(optional, 10 req/s; 3 req/s free without key)* | `git`, Python 3.10+ |
+| `pubmed-mcp.json` | `aeghnnsw/pubmed-mcp` | Local stdio via isolated venv (`~/.sitaka/mcp-servers/pubmed-mcp`, pinned commit `2854013`, `mcp<2`) | PubMed / NCBI & PMC (OA PDF) | `NCBI_EMAIL`, `NCBI_API_KEY` *(optional, 10 req/s; 3 req/s free without key)* | `git`, Python 3.10+ |
 | `arxiv-mcp.json` | `arxiv-mcp-server` | `uvx` stdio (absolute `--storage-path`) | arXiv (search + PDF download/read) | *(free, no key)* | `uv`/`uvx`, **Python 3.11+** |
 | `paper-search-mcp.json` | `paper-search-mcp` | `uvx --with "mcp<2"` stdio | arXiv, PubMed, bioRxiv, medRxiv, Semantic Scholar, Crossref, CORE, IEEE | `SEMANTIC_SCHOLAR_API_KEY`, `CORE_API_KEY`, `IEEE_API_KEY` *(optional)* | `uv`/`uvx` |
 | `serpapi-mcp.json` | `serpapi-mcp` | Remote Streamable HTTP (official SerpAPI) | Google Scholar via SerpAPI | `SERPAPI_API_KEY` | SerpAPI account (250 free/month) |
 | `openalex-mcp.json` | `openalex-mcp` | Remote Streamable HTTP + OAuth 2.1 (official OpenAlex) | OpenAlex (`https://mcp.openalex.org/mcp`) | OpenAlex OAuth 2.1 *(free \$1/day or pay-as-you-go)* | OAuth 2.1-capable MCP client |
 | `hal-mcp.json` | `hal-mcp` | Remote Streamable HTTP (official CCSD HAL) | HAL Open Science (`https://api.archives-ouvertes.fr/mcp`) | *(free, no auth)* | Remote HTTP MCP client |
-| `scix-mcp.json` | `scix-mcp` | `npx -y scix-mcp` stdio (official ADS/SciX, npm `1.1.0`) | NASA ADS / SciX | `SCIX_API_TOKEN` *(mapped from `NASA_ADS_API_KEY`)* | Node.js (`npx`) |
+| `scix-mcp.json` | `scix-mcp` | `npx -y scix-mcp@1.1.0` stdio (official ADS/SciX, npm `1.1.0`) | NASA ADS / SciX | `SCIX_API_TOKEN` *(mapped from `NASA_ADS_API_KEY`)* | Node.js (`npx`) |
 | `shamela-mcp.json` | `shamela-mcp` | Remote Streamable HTTP (official Maktabah Shamela) | Maktabah al-Shamela (`https://mcp.shamela.ws` — 8,000+ classical Arabic & Islamic texts) | *(free, no auth)* | Remote HTTP MCP client |
 
 ## Built-in `sitaka-mcp` Capabilities (MCP `2025-06-18`)
@@ -25,7 +25,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 - `format_citations(paper, styles=None)` — Pure deterministic zero-hallucination formatter generating APA 7th, Chicago 17th, and BibTeX plus a `missing_fields` audit list.
 - `list_providers(tier=None, status=None, access_model=None)` — Status, access model, credentials, and MCP support across all 25 providers.
 - `doctor()` — Loaded `.env` path, active branch/tier modes, SUPP.AI mode, missing credentials, runtime versions, and CLI tools (`uv`, `uvx`, `git`, `npx`).
-- `supp_ai_lookup(agent, with_agent=None, limit=10, online=False, data_dir=None)` — Supplement-drug interactions and clinical evidence via SUPP.AI.
+- `supp_ai_lookup(agent, with_agent=None, limit=10, online=False)` — Supplement-drug interactions and clinical evidence via SUPP.AI (uses `SUPP_AI_DATA_DIR` when configured in the environment or free live REST API).
 - `shamela_search(keywords, difficulty="medium", author_queries=None, book_queries=None, category_ids=None, cursor=None)` — Search 8,000+ classical Arabic & Islamic texts via official Maktabah Shamela MCP with verbatim evidence and verified page links.
 - `shamela_open(book_id, page_id, max_chars=None, cursor=None)` — Open a specific Maktabah Shamela book page with its canonical `https://shamela.ws/book/{book_id}/{page_id}` citation link.
 - `open_setup_wizard(initial_stage=None)` — Opens the interactive **Sitaka Setup Wizard MCP App** (`ui://sitaka/setup-wizard.html`, Antigravity `aux_pane` & `global` sidebar entrypoints + inline view). Backed by 6 app-only tools (`visibility: ["app"]`): `setup_wizard_get_state()`, `setup_wizard_save_email()`, `setup_wizard_test_key()`, `setup_wizard_save_env()`, `setup_wizard_preview_mcp()`, `setup_wizard_apply_mcp()`.
@@ -62,7 +62,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
    - Creates the absolute arXiv storage directory (`~/.sitaka/arxiv_papers`).
    - Uses native CLIs (`hermes mcp add`, `claude mcp add -s user`, `codex mcp add`) when available, or performs atomic JSON merge with `*.bak.<timestamp>` backups for Antigravity (`~/.gemini/config/mcp_config.json`), Claude (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`), Windsurf (`~/.codeium/windsurf/mcp_config.json`), Gemini CLI (`~/.gemini/settings.json`), OpenCode (`~/.config/opencode/opencode.json`), and GitHub Copilot (`~/.copilot/mcp-config.json`).
 2. **`serpapi-mcp` Remote Streamable HTTP:**
-   - **Antigravity (`mcp/serpapi-mcp.json`):** uses path-based URL `https://mcp.serpapi.com/${SERPAPI_API_KEY}/mcp` (`serverUrl`).
+   - **Antigravity (`mcp/serpapi-mcp.json`):** uses path-based URL `https://mcp.serpapi.com/${SERPAPI_API_KEY}/mcp` (`serverUrl`). **Security Note:** keep `~/.gemini/config/mcp_config.json` private (`0o600` on POSIX) and avoid pasting raw SerpAPI `serverUrl` strings or logs into shared channels because the key is embedded in the URL path.
    - **Hermes / Claude Code / Codex / Cursor / Windsurf / Gemini CLI / OpenCode / GitHub Copilot:** Stage 4 automatically configures header-based auth (`https://mcp.serpapi.com/mcp` with `Authorization: Bearer ${SERPAPI_API_KEY}`):
      ```json
      {
@@ -82,7 +82,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
    - `hal-mcp` (`https://api.archives-ouvertes.fr/mcp`) responds `HTTP 200` (`text/event-stream`) on `initialize` without auth.
    - `serpapi-mcp` (`https://mcp.serpapi.com/mcp`) responds `HTTP 200` (`application/json`) on `initialize` with `Bearer` auth.
    - `openalex-mcp` (`https://mcp.openalex.org/mcp`) responds `HTTP 401` when unauthenticated (requires OAuth 2.1 login).
-   - `scix-mcp` is published on npm (`1.1.0`) and runs via `npx -y scix-mcp`.
+   - `scix-mcp` is published on npm (`1.1.0`) and runs pinned via `npx -y scix-mcp@1.1.0`.
    - `shamela-mcp` (`https://mcp.shamela.ws`) responds `HTTP 200` (`application/json`) on stateless `initialize` and `tools/list` (`shamela_find`, `shamela_find_scoped`, `shamela_open`, `shamela_open_many`) without auth.
 5. **Restart Agent:** Restart your AI agent/IDE after adding or modifying MCP servers so tool lists reload.
 

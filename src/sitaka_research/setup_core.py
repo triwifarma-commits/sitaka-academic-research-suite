@@ -6,6 +6,7 @@ import base64
 import datetime
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -107,6 +108,7 @@ LOGIN_HINTS: dict[str, str] = {
 }
 
 PUBMED_MCP_REPO = "https://github.com/aeghnnsw/pubmed-mcp.git"
+PUBMED_MCP_COMMIT = "2854013e7443ea80d0f074214fcec022283a21ce"
 
 MCP_TEMPLATE_FILES: dict[str, str] = {
     "pubmed-mcp": "pubmed-mcp.json",
@@ -277,21 +279,20 @@ def set_env_var(lines: list[str], key: str, value: str) -> list[str]:
     return new_lines
 
 
-def save_env_lines(env_path: Path, lines: list[str]) -> None:
-    """Atomically persist .env lines to disk and apply 0600 permissions on POSIX."""
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    content = "\n".join(lines).rstrip("\n") + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{env_path.name}.", suffix=".tmp", dir=str(env_path.parent))
+def _write_private_bytes(target_path: Path, raw_bytes: bytes) -> None:
+    """Atomically write raw bytes to target_path and apply 0600 permissions on POSIX."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target_path.name}.", suffix=".tmp", dir=str(target_path.parent))
     tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(content)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw_bytes)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp_path, env_path)
+        os.replace(tmp_path, target_path)
         if os.name != "nt":
             try:
-                os.chmod(env_path, 0o600)
+                os.chmod(target_path, 0o600)
             except OSError:
                 pass
     finally:
@@ -299,15 +300,18 @@ def save_env_lines(env_path: Path, lines: list[str]) -> None:
             tmp_path.unlink(missing_ok=True)
 
 
+def save_env_lines(env_path: Path, lines: list[str]) -> None:
+    """Atomically persist .env lines to disk and apply 0600 permissions on POSIX."""
+    content = "\n".join(lines).rstrip("\n") + "\n"
+    _write_private_bytes(env_path, content.encode("utf-8"))
+
+
 def sync_env_template(env_path: Path, example_path: Optional[Path] = None) -> list[str]:
     """Ensure .env exists and includes any newly added variables from .env.example without overwriting."""
     template = example_path or (resolve_assets_root() / ".env.example")
     if not env_path.exists():
-        env_path.parent.mkdir(parents=True, exist_ok=True)
-        if template.exists():
-            shutil.copyfile(template, env_path)
-        else:
-            env_path.write_text("", encoding="utf-8")
+        raw_bytes = template.read_bytes() if template.exists() else b""
+        _write_private_bytes(env_path, raw_bytes)
         return env_path.read_text(encoding="utf-8").splitlines()
 
     existing_lines = env_path.read_text(encoding="utf-8").splitlines()
@@ -593,7 +597,7 @@ def safe_merge_mcp_config(
         while backup_path.exists():
             backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}_{counter}")
             counter += 1
-        backup_path.write_bytes(raw_bytes)
+        _write_private_bytes(backup_path, raw_bytes)
 
         raw_text = raw_bytes.decode("utf-8-sig").strip()
         if raw_text:
@@ -666,14 +670,52 @@ def install_pubmed_mcp(target_dir: Optional[Path] = None, *, quiet: bool = False
     install_dir.parent.mkdir(parents=True, exist_ok=True)
 
     if (install_dir / ".git").exists():
-        _run_pubmed_cmd(["git", "-C", str(install_dir), "pull", "--ff-only"], quiet=quiet)
+        fetch_res = _run_pubmed_cmd(
+            ["git", "-C", str(install_dir), "fetch", "--depth", "1", "origin", PUBMED_MCP_COMMIT],
+            quiet=quiet,
+        )
+        if fetch_res.returncode != 0:
+            fetch_res = _run_pubmed_cmd(["git", "-C", str(install_dir), "fetch", "origin"], quiet=quiet)
+            if fetch_res.returncode != 0:
+                detail = _format_quiet_stderr(fetch_res) if quiet else ""
+                raise RuntimeError(f"git fetch pubmed-mcp failed (exit {fetch_res.returncode}){detail}")
+        co_res = _run_pubmed_cmd(
+            ["git", "-C", str(install_dir), "checkout", "--detach", PUBMED_MCP_COMMIT],
+            quiet=quiet,
+        )
+        if co_res.returncode != 0:
+            detail = _format_quiet_stderr(co_res) if quiet else ""
+            raise RuntimeError(f"git checkout pubmed-mcp failed (exit {co_res.returncode}){detail}")
     else:
         if install_dir.exists():
             shutil.rmtree(install_dir)
-        res = _run_pubmed_cmd(["git", "clone", PUBMED_MCP_REPO, str(install_dir)], quiet=quiet)
+        res = _run_pubmed_cmd(
+            ["git", "clone", "--no-checkout", PUBMED_MCP_REPO, str(install_dir)],
+            quiet=quiet,
+        )
         if res.returncode != 0:
             detail = _format_quiet_stderr(res) if quiet else ""
             raise RuntimeError(f"git clone pubmed-mcp failed (exit {res.returncode}){detail}")
+        co_res = _run_pubmed_cmd(
+            ["git", "-C", str(install_dir), "checkout", "--detach", PUBMED_MCP_COMMIT],
+            quiet=quiet,
+        )
+        if co_res.returncode != 0:
+            detail = _format_quiet_stderr(co_res) if quiet else ""
+            raise RuntimeError(f"git checkout pubmed-mcp failed (exit {co_res.returncode}){detail}")
+
+    head_res = subprocess.run(
+        ["git", "-C", str(install_dir), "rev-parse", "HEAD"],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    actual_commit = (getattr(head_res, "stdout", "") or "").strip().lower()
+    if head_res.returncode != 0 or actual_commit != PUBMED_MCP_COMMIT.lower():
+        raise RuntimeError(
+            f"pubmed-mcp commit verification failed: expected {PUBMED_MCP_COMMIT}, got {actual_commit or '<unknown>'}"
+        )
 
     venv_dir = install_dir / ".venv"
     venv_python = (
@@ -863,7 +905,7 @@ def _build_mcp_payloads(
             scix_token = ads_key if is_valid_env_value(ads_key) else "${NASA_ADS_API_KEY}"
             entry = tpl or {
                 "command": "npx",
-                "args": ["-y", "scix-mcp"],
+                "args": ["-y", "scix-mcp@1.1.0"],
                 "env": {"SCIX_API_TOKEN": "${NASA_ADS_API_KEY}"},
             }
             rendered = _substitute_placeholders(entry, {"${NASA_ADS_API_KEY}": scix_token})
@@ -1228,7 +1270,7 @@ def install_skills_for_hosts(
                 }
             )
         except OSError as exc:
-            results.append({"host": host, "status": "error", "dest": str(dest), "message": str(exc)})
+            results.append({"host": host, "status": "error", "dest": str(dest), "message": redact_secrets(str(exc))})
         finally:
             if stage_dir.exists():
                 shutil.rmtree(stage_dir, ignore_errors=True)
@@ -1318,20 +1360,30 @@ def create_desktop_shortcut(
     if sys.platform == "darwin":
         shortcut_path = desktop / "Sitaka Setup Wizard.command"
         if cli_exe:
-            content = f'#!/usr/bin/env bash\nexec "{cli_exe}" setup --gui\n'
+            content = f"#!/usr/bin/env bash\nexec {shlex.quote(cli_exe)} setup --gui\n"
         else:
             py = _resolve_sitaka_python(repo_root=root)
-            content = f'#!/usr/bin/env bash\nexec "{py}" -m sitaka_research.cli setup --gui\n'
+            content = f"#!/usr/bin/env bash\nexec {shlex.quote(py)} -m sitaka_research.cli setup --gui\n"
         shortcut_path.write_text(content, encoding="utf-8", newline="\n")
         os.chmod(shortcut_path, 0o755)
         return {"ok": True, "path": str(shortcut_path), "message": f"Created Desktop shortcut: {shortcut_path}"}
 
+    def _escape_desktop_exec_arg(arg: str) -> str:
+        escaped = (
+            arg.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("$", "\\$")
+            .replace("`", "\\`")
+            .replace("%", "%%")
+        )
+        return f'"{escaped}"'
+
     shortcut_path = desktop / "sitaka-setup-wizard.desktop"
     if cli_exe:
-        exec_line = f'"{cli_exe}" setup --gui'
+        exec_line = f"{_escape_desktop_exec_arg(cli_exe)} setup --gui"
     else:
         py = _resolve_sitaka_python(repo_root=root)
-        exec_line = f'"{py}" -m sitaka_research.cli setup --gui'
+        exec_line = f"{_escape_desktop_exec_arg(py)} -m sitaka_research.cli setup --gui"
     desktop_entry = (
         "[Desktop Entry]\n"
         "Type=Application\n"
@@ -1673,6 +1725,11 @@ def preview_or_apply_stage4_mcp(
     secret_values = [v for k, v in env_map.items() if not k.endswith("_EMAIL") and is_valid_env_value(v)]
     redacted_preview = _redact_preview_value(servers, secret_values)
 
+    if "antigravity" in canonical_hosts and "serpapi-mcp" in servers and is_valid_env_value(serpapi_key):
+        warnings.append(
+            "Antigravity serpapi-mcp embeds SERPAPI_API_KEY in serverUrl; keep ~/.gemini/config/mcp_config.json private and avoid sharing raw URL logs."
+        )
+
     if dry_run:
         host_previews: dict[str, Any] = {}
         for host in canonical_hosts:
@@ -1714,7 +1771,7 @@ def preview_or_apply_stage4_mcp(
                     }
                 )
             except (json.JSONDecodeError, ValueError, OSError) as exc:
-                results.append({"host": host, "status": "error", "message": str(exc)})
+                results.append({"host": host, "status": "error", "message": redact_secrets(str(exc))})
         else:
             results.append(
                 {

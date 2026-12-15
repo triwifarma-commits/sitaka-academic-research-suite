@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "scix-mcp"
+        "scix-mcp@1.1.0"
       ],
       "env": {
         "SCIX_API_TOKEN": "${NASA_ADS_API_KEY}"
