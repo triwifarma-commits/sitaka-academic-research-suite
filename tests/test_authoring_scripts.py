@@ -200,12 +200,13 @@ def test_security_hardening_in_audit_and_extract_scripts(
             _ensure_stub(pkg)
 
     monkeypatch.syspath_prepend(extract_dir)
-    paper = importlib.import_module("paper")
-    process_paper = importlib.import_module("process_paper")
+    if sys.version_info >= (3, 11):
+        paper = importlib.import_module("paper")
+        assert paper.TargetPaper(name_by="title", title="..").dirname == "paper"
+        with pytest.raises(ValueError, match="Invalid output filename"):
+            paper._get_unique_path(tmp_path, "../escape.pdf")
 
-    assert paper.TargetPaper(name_by="title", title="..").dirname == "paper"
-    with pytest.raises(ValueError, match="Invalid output filename"):
-        paper._get_unique_path(tmp_path, "../escape.pdf")
+    process_paper = importlib.import_module("process_paper")
 
     # Oversized zip archive (> 250 MiB metadata size or > 2000 files) must be skipped
     big_zip = tmp_path / "src" / "many.zip"

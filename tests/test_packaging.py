@@ -13,6 +13,8 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
     from pip._vendor import tomli as tomllib  # type: ignore[no-redef]
 
+import pytest
+
 import sitaka_research
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -173,23 +175,27 @@ def test_packaging_hygiene_files() -> None:
         assert required_rule in manifest_text, f"MANIFEST.in missing hygiene rule: {required_rule}"
 
 
-def test_setup_py_ignore_junk_and_gitignore_exclude_secrets() -> None:
+def test_setup_py_ignore_junk_and_gitignore_exclude_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     import importlib.util
     import shutil
     import subprocess
+    import sys
+    import types
+
+    # Avoid setuptools._distutils_hack assertion inside pytest on Python 3.10.
+    fake_setuptools = types.ModuleType("setuptools")
+    fake_setuptools.setup = lambda **_kwargs: None  # type: ignore[attr-defined]
+    fake_cmd_pkg = types.ModuleType("setuptools.command")
+    fake_build_py_mod = types.ModuleType("setuptools.command.build_py")
+    fake_build_py_mod.build_py = object  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "setuptools", fake_setuptools)
+    monkeypatch.setitem(sys.modules, "setuptools.command", fake_cmd_pkg)
+    monkeypatch.setitem(sys.modules, "setuptools.command.build_py", fake_build_py_mod)
 
     spec = importlib.util.spec_from_file_location("sitaka_root_setup", REPO_ROOT / "setup.py")
     assert spec is not None and spec.loader is not None
     setup_mod = importlib.util.module_from_spec(spec)
-    # Prevent setup() from parsing pytest's argv during import.
-    import sys
-
-    old_argv = sys.argv
-    sys.argv = ["setup.py", "--name"]
-    try:
-        spec.loader.exec_module(setup_mod)
-    finally:
-        sys.argv = old_argv
+    spec.loader.exec_module(setup_mod)
 
     sample_names = [
         "SKILL.md",
