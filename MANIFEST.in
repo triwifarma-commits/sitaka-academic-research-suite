@@ -1,4 +1,4 @@
-include LICENSE THIRD_PARTY_NOTICES.md README.md SKILL.md .env.example requirements.txt setup.py install.ps1 install.sh
+include LICENSE THIRD_PARTY_NOTICES.md README.md SKILL.md SECURITY.md CHANGELOG.md .env.example requirements.txt setup.py install.ps1 install.sh
 recursive-include skills *.md *.py *.json *.yaml *.yml *.txt
 recursive-include gsd *.md *.json *.yaml *.yml *.txt
 recursive-include mcp *.json *.md *.svg

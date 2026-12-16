@@ -1,5 +1,9 @@
 # Sitaka Academic Research Suite
 
+[![CI](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+
 > **25-Provider Academic Research Engine + Sitaka GSD Workflow Suite** — ready for **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, **GitHub Copilot**, **Shared Agents** (`~/.agents/skills/`), and **Standalone CLI**.
 
 ---
@@ -167,14 +171,14 @@ sitaka-research shamela --open 10641 2424 --json
 
 ## Development & Testing
 
-Install the development extras (`pip install -e ".[dev]"` or pass `-Dev` / `--dev` to the installer), then run:
+Install the development extras (`pip install -e ".[dev]"`), then run:
 
 ```bash
 # Run the test suite
 pytest
 
 # Lint Python sources and tests (and full repository check)
-ruff check src scripts tests
+ruff check src tests
 ruff check .
 
 # Build sdist and wheel distributions
@@ -201,6 +205,8 @@ npm --prefix ui/setup-wizard run build
 sitaka-academic-research-suite/
 ├── SKILL.md                  # Master manifest for AI Agents
 ├── README.md                 # Main documentation
+├── CHANGELOG.md              # Release history
+├── SECURITY.md               # Security policy & vulnerability reporting
 ├── LICENSE                   # MIT License
 ├── THIRD_PARTY_NOTICES.md    # Upstream MIT / Apache-2.0 / CC BY-NC 4.0 notices
 ├── MANIFEST.in               # Source distribution (sdist) inclusion rules
