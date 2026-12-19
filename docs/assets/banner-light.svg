@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
+  <title id="title">Sitaka — Academic Research Suite</title>
+  <desc id="desc">Light academic technology banner highlighting scholarly databases, research modes, and MCP servers.</desc>
+  <defs>
+    <clipPath id="card">
+      <rect width="1280" height="320" rx="22" />
+    </clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" />
+      <stop offset="1" stop-color="#E6F2FF" />
+    </linearGradient>
+    <linearGradient id="book" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#B8DCFF" />
+      <stop offset="1" stop-color="#FFFFFF" />
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#0F4C81" opacity=".10" />
+    </pattern>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#0A2540" flood-opacity=".12" />
+    </filter>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="320" fill="url(#bg)" />
+    <rect width="1280" height="320" fill="url(#dots)" />
+    <circle cx="1170" cy="48" r="175" fill="#B8DCFF" opacity=".25" />
+    <circle cx="1220" cy="280" r="112" fill="#10B981" opacity=".08" />
+    <path d="M890 0 C1010 90 1030 220 1280 250" fill="none" stroke="#0F4C81" stroke-width="1.5" opacity=".08" />
+    <rect x="0" y="310" width="1280" height="10" fill="#0F4C81" />
+    <!-- Emblem -->
+    <g transform="translate(78 78)" filter="url(#shadow)">
+      <rect width="164" height="164" rx="34" fill="#0F4C81" />
+      <path d="M34 48 Q34 39 45 39 H77 Q88 39 88 50 V119 Q82 112 72 112 H45 Q34 112 34 101Z" fill="url(#book)" />
+      <path d="M130 48 Q130 39 119 39 H99 Q88 39 88 50 V119 Q94 112 104 112 H119 Q130 112 130 101Z" fill="#B8DCFF" />
+      <path d="M88 50 V119" stroke="#0F4C81" stroke-width="4" opacity=".55" />
+      <path d="M48 58 H72 M48 70 H72 M104 58 H118 M104 70 H118" stroke="#0F4C81" stroke-width="3" stroke-linecap="round" opacity=".35" />
+      <circle cx="122" cy="122" r="27" fill="#10B981" stroke="#FFFFFF" stroke-width="5" />
+      <path d="M110 122 L119 131 L135 112" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <!-- Type -->
+    <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif">
+      <text x="286" y="116" font-size="62" font-weight="800" letter-spacing="-2" fill="#0F4C81">Sitaka</text>
+      <text x="492" y="116" font-size="34" font-weight="500" fill="#1E3A5F">Academic Research Suite</text>
+      <rect x="286" y="139" width="64" height="5" rx="2.5" fill="#10B981" />
+      <text x="286" y="181" font-size="22" font-weight="400" fill="#334E68">Source-grounded research, from literature discovery to publication.</text>
+      <!-- Feature pills -->
+      <g font-size="15" font-weight="600">
+        <rect x="286" y="215" width="190" height="38" rx="19" fill="#0F4C81" />
+        <text x="381" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">25 Scholarly Databases</text>
+        <rect x="489" y="215" width="166" height="38" rx="19" fill="#FFFFFF" stroke="#B8DCFF" stroke-width="1.5" />
+        <text x="572" y="234" text-anchor="middle" dominant-baseline="central" fill="#0F4C81">10 Research Modes</text>
+        <rect x="668" y="215" width="150" height="38" rx="19" fill="#10B981" />
+        <text x="743" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">9 MCP Servers</text>
+        <rect x="831" y="215" width="196" height="38" rx="19" fill="#FFFFFF" stroke="#B8DCFF" stroke-width="1.5" />
+        <text x="929" y="234" text-anchor="middle" dominant-baseline="central" fill="#0F4C81">Evidence-First Workflow</text>
+      </g>
+      <text x="286" y="283" font-size="13" font-weight="600" letter-spacing="1.1" fill="#55718D">FOR RESEARCHERS · DEVELOPERS · AI AGENTS</text>
+    </g>
+  </g>
+</svg>

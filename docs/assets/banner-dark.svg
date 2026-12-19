@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
+  <title id="title">Sitaka — Academic Research Suite</title>
+  <desc id="desc">Dark academic technology banner with a citation network and research verification emblem.</desc>
+  <defs>
+    <clipPath id="card">
+      <rect width="1280" height="320" rx="22" />
+    </clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A2540" />
+      <stop offset=".56" stop-color="#0F4C81" />
+      <stop offset="1" stop-color="#092B4B" />
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#10B981" stop-opacity=".24" />
+      <stop offset="1" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+    <filter id="soft">
+      <feGaussianBlur stdDeviation="20" />
+    </filter>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="320" fill="url(#bg)" />
+    <ellipse cx="1090" cy="155" rx="300" ry="220" fill="url(#glow)" />
+    <circle cx="1120" cy="130" r="150" fill="#10B981" opacity=".06" filter="url(#soft)" />
+    <!-- Citation network -->
+    <g fill="none" stroke="#B8DCFF" stroke-width="1.6" opacity=".28">
+      <path d="M930 62 L1040 126 L1150 72 L1220 157 L1115 245 L980 225 Z" />
+      <path d="M1040 126 L1115 245 M930 62 L980 225 M1040 126 L1220 157 M1150 72 L1115 245" />
+      <path d="M900 160 L980 225 M1150 72 L1190 25" opacity=".5" />
+    </g>
+    <g>
+      <circle cx="930" cy="62" r="6" fill="#B8DCFF" />
+      <circle cx="1040" cy="126" r="10" fill="#10B981" />
+      <circle cx="1150" cy="72" r="7" fill="#E6F2FF" />
+      <circle cx="1220" cy="157" r="8" fill="#10B981" />
+      <circle cx="1115" cy="245" r="6" fill="#B8DCFF" />
+      <circle cx="980" cy="225" r="5" fill="#E6F2FF" />
+      <circle cx="1190" cy="25" r="4" fill="#B8DCFF" />
+    </g>
+    <!-- Emblem -->
+    <g transform="translate(78 78)">
+      <rect width="164" height="164" rx="34" fill="#FFFFFF" fill-opacity=".08" stroke="#B8DCFF" stroke-opacity=".42" stroke-width="2" />
+      <path d="M34 48 Q34 39 45 39 H77 Q88 39 88 50 V119 Q82 112 72 112 H45 Q34 112 34 101Z" fill="#E6F2FF" />
+      <path d="M130 48 Q130 39 119 39 H99 Q88 39 88 50 V119 Q94 112 104 112 H119 Q130 112 130 101Z" fill="#B8DCFF" />
+      <path d="M88 50 V119" stroke="#0F4C81" stroke-width="4" opacity=".65" />
+      <path d="M48 58 H72 M48 70 H72 M104 58 H118 M104 70 H118" stroke="#0F4C81" stroke-width="3" stroke-linecap="round" opacity=".35" />
+      <circle cx="122" cy="122" r="27" fill="#10B981" stroke="#0A2540" stroke-width="5" />
+      <path d="M110 122 L119 131 L135 112" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <!-- Type -->
+    <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif">
+      <text x="286" y="116" font-size="62" font-weight="800" letter-spacing="-2" fill="#FFFFFF">Sitaka</text>
+      <text x="492" y="116" font-size="34" font-weight="500" fill="#B8DCFF">Academic Research Suite</text>
+      <rect x="286" y="139" width="64" height="5" rx="2.5" fill="#10B981" />
+      <text x="286" y="181" font-size="22" font-weight="400" fill="#E6F2FF">Source-grounded research, from literature discovery to publication.</text>
+      <!-- Feature pills -->
+      <g font-size="15" font-weight="600">
+        <rect x="286" y="215" width="190" height="38" rx="19" fill="#FFFFFF" fill-opacity=".12" stroke="#B8DCFF" stroke-opacity=".35" />
+        <text x="381" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">25 Scholarly Databases</text>
+        <rect x="489" y="215" width="166" height="38" rx="19" fill="#FFFFFF" fill-opacity=".12" stroke="#B8DCFF" stroke-opacity=".35" />
+        <text x="572" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">10 Research Modes</text>
+        <rect x="668" y="215" width="150" height="38" rx="19" fill="#10B981" />
+        <text x="743" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">9 MCP Servers</text>
+        <rect x="831" y="215" width="196" height="38" rx="19" fill="#FFFFFF" fill-opacity=".12" stroke="#B8DCFF" stroke-opacity=".35" />
+        <text x="929" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">Evidence-First Workflow</text>
+      </g>
+      <text x="286" y="283" font-size="13" font-weight="600" letter-spacing="1.1" fill="#B8DCFF" opacity=".85">FOR RESEARCHERS · DEVELOPERS · AI AGENTS</text>
+    </g>
+  </g>
+</svg>
