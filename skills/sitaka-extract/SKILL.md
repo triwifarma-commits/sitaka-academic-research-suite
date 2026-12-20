@@ -16,7 +16,7 @@ Unified Sitaka pipeline for turning paper identifiers or local PDFs into **downl
 
 - Every extracted measurement, value, or annotation MUST carry a verbatim source evidence quote and verifiable provenance (page/section, table/cell coordinate, or bounding box via `verify_provenance.py`).
 - Never guess missing values, units, or sample sizes; mark absent fields `null` or `not_reported`.
-- Do not use this mode for broad literature search or topic discovery (route discovery to `/sitaka-research` first, then pass verified DOIs/IDs here).
+- **Prerequisite Gate (`/sitaka-research` First):** Do not use this mode for broad literature search or topic discovery. If the user supplies a topic without DOIs, arXiv IDs, PMIDs, PMCIDs, or local PDFs, **auto-run `/sitaka-research` (Mode A) first** to produce verified DOIs/IDs, then pass them into `get_papers.py`.
 - Require `uv` on PATH (`uv --version`) to run bundled scripts; configure `OPENALEX_API_KEY` optionally for higher OpenAlex full-text download reliability.
 
 ## 2. Three-Phase Extraction Pipeline
@@ -28,7 +28,7 @@ Load the phase-specific reference guide before running scripts so exact CLI flag
      ```bash
      uv run scripts/get_papers.py --help
      ```
-   - Supports DOIs, arXiv IDs, PMCIDs, PMIDs, and OpenAlex IDs (backed by `arxiv.py`, `openalex.py`, `pmc.py`, `publisher.py`, `paper.py`, `common.py`).
+   - Supports DOIs, arXiv IDs, PMCIDs, PMIDs, and OpenAlex IDs (backed by `arxiv.py`, `openalex.py`, `pmc.py`, `publisher.py`, `paper.py`, `common.py`). Route OA full-text acquisition by domain modifier from `/sitaka-research`: prioritize `pmc`/`europe_pmc` for `D09`–`D11`, `arxiv` for `D13`–`D14`, and `shamela-mcp` for `M02`.
 2. **Phase 2 — PDF & Supplement Decomposition** ([references/processing_guide.md](./references/processing_guide.md)):
    - Decompose a downloaded paper folder or individual PDF / supplement (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.docx`, `.doc`, `.zip`) into text segments, layout-preserved tables, cropped figure PNGs, and `paper_manifest.json` with normalized `[0, 1]` bounding boxes:
      ```bash
@@ -50,6 +50,6 @@ Load the phase-specific reference guide before running scripts so exact CLI flag
 
 - Broad paper discovery & screening → `/sitaka-research` (Mode A)
 - Bulk bibliography audit & claim fact-checking → `/sitaka-audit` (Mode I)
-- Drafting IMRaD manuscripts or comparative tables from curated datasets → `/sitaka-write` (Mode E)
+- Drafting IMRaD manuscripts or comparative tables from curated datasets → `/sitaka-write` (Mode E; skips Pre-Write B2 PDF download)
 - Prose polish & anti-AI-slop audit → `/sitaka-polish` (Mode F)
-- Final `.md` compilation & lossless 1-column A4 `.docx` export → `/sitaka-export` (Mode H)
+- Final `.md` compilation & lossless 1-column A4 `.docx` export → `/sitaka-word` (Mode H)

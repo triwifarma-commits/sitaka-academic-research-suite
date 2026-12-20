@@ -17,6 +17,7 @@
 
 <p>
   <a href="#quick-start">Quick Start</a> ·
+  <a href="docs/SKILLS_GUIDE.md">Skills Guide</a> ·
   <a href="#10-core-academic-modes">10 Modes (A–J)</a> ·
   <a href="#25-academic-providers">25 Providers</a> ·
   <a href="#cli-usage">CLI Usage</a> ·
@@ -32,6 +33,9 @@
 **Sitaka** unifies **25 scholarly databases**, **biomedical & classical heritage companions**, **9 MCP servers**, and **10 end-to-end academic modes** behind a single CLI, MCP server, and desktop Setup Wizard.
 
 - **Zero-Hallucination Integrity:** Every DOI, author, year, venue, abstract, and page tier is verified against live scholarly APIs. Retracted papers, blocked providers, and missing literature gaps (`[NEEDS_LITERATURE: ...]`) are surfaced transparently instead of guessed.
+- **Academic-Ready Citation UX (`/sitaka-cite`):** Two-layer output keeps chat clean with ready-to-paste APA 7th prose, a pure bibliography (Prestige Firewall), and one-step handoffs to `/sitaka-word` (`.docx`), `.bib`/`.ris`, and `/sitaka-polish` — while archiving 6 variations, verbatim evidence tables, Routing Plans, and reconciliation funnels in Markdown.
+- **Lean Gap Analysis & Non-Destructive Audit (`/sitaka-gap`):** Two-layer output separates concise chat summaries from portable Markdown reports (`_gap.md` for D1 with light-touch matrix reuse; `_audit.md` for D2 with quick citation/length checks, drop-in revisions, and zero-overlap handoffs).
+- **Guided Modular Drafting (`/sitaka-write`):** Mini-interview (`ask_question`) locks topic, mode (IMRaD vs. Essay), language, and outline before drafting; orchestrates two-tiered pre-writing gates (`/sitaka-research`, `verify_doi`, `/sitaka-extract`, `/sitaka-gap` D1) and automatically runs lite `/sitaka-audit` + `/sitaka-polish` on every finished draft.
 - **25 Databases + Specialized Companions:** Query **18 free scholarly databases** out of the box with just 1 email — plus optional keys for Scopus, Springer Nature, IEEE Xplore, NASA ADS / SciX, and Web of Science. Includes **SUPP.AI** (supplement–drug interactions) and **Maktabah al-Shamela** (8,000+ classical Arabic & Islamic texts).
 - **1-Line Install + Desktop Setup Wizard:** No repo clone or manual JSON editing. Install in one command, enter one email, validate optional API keys live, and sync skills + MCP configs safely with automatic `*.bak.<timestamp>` backups.
 - **Multi-Agent Ready:** Works natively across **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, **GitHub Copilot**, **Shared Agents** (`~/.agents/skills/`), and **Standalone CLI**.
@@ -45,13 +49,13 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 | Mode | Command | What It Does | Primary Deliverable |
 |---|---|---|---|
 | **A. Literature Research** | [`/sitaka-research`](skills/sitaka-research/SKILL.md) | Broad survey, thematic clustering, 4-gate evidence screening | 6-Section Master Report with verified citations & excluded list |
-| **B. Draft Citation Assistant** | [`/sitaka-cite`](skills/sitaka-cite/SKILL.md) | Grounds draft paragraphs/claims with real scholarly citations | Paste-ready draft + claim audit & validity table |
+| **B. Draft Citation Assistant** | [`/sitaka-cite`](skills/sitaka-cite/SKILL.md) | Grounds draft paragraphs/claims with real scholarly citations | Clean academic chat view (APA 7th + pure bibliography + handoff) & full Layer 2 report (6 variations, verbatim table, Funnel, optional `.bib`/`.ris`) |
 | **C. DOI Verification** | [`/sitaka-doi`](skills/sitaka-doi/SKILL.md) | Verifies a single DOI, URL, or explicit paper citation | Metadata Integrity Card + OA PDF link + APA 7th / Chicago |
-| **D. Gap Analysis & Revision** | [`/sitaka-gap`](skills/sitaka-gap/SKILL.md) | Maps literature gaps or audits a manuscript draft | 3-Axis Gap Map (Epistemological / Ontological / Axiological) or 9-Dimension Audit |
-| **E. Academic Drafting** | [`/sitaka-write`](skills/sitaka-write/SKILL.md) | Drafts IMRaD manuscripts, research designs, or essays | Source-grounded draft with 1:1 APA 7th bibliography |
-| **F. Bilingual Prose Polish** | [`/sitaka-polish`](skills/sitaka-polish/SKILL.md) | Refines EN/ID prose, removes AI-slop & calques | Human-voice rewrite + quantitative prose diagnostics |
+| **D. Gap Analysis & Revision** | [`/sitaka-gap`](skills/sitaka-gap/SKILL.md) | Maps literature gaps or audits a manuscript draft | Two-layer output (chat + `.md`): 3-Axis Gap Map (D1) or 9-Dim Audit + drop-in revisions (D2) with zero-overlap handoffs |
+| **E. Academic Drafting** | [`/sitaka-write`](skills/sitaka-write/SKILL.md) | Modular drafting orchestrator (mini-interview, two-track pre-write, IMRaD/essay) | Source-grounded draft + auto lite-audit & `/sitaka-polish` + 1:1 APA 7th bibliography |
+| **F. Bilingual Prose Polish** | [`/sitaka-polish`](skills/sitaka-polish/SKILL.md) | Refines EN/ID prose (`.md`, `.docx`, or text), removes AI-slop & calques with auto-preset | Non-destructive `*-polished` file (XML-safe `.docx` via `docx_sync.py`) + 4-block metrics & audit report |
 | **G. Journal Publishing** | [`/sitaka-publish`](skills/sitaka-publish/SKILL.md) | Targets SINTA/OJS or Scopus/WoS, mock review, rebuttal | Guideline table, mock desk-reject report, blinded pack, rebuttal matrix |
-| **H. Compilation & DOCX Export** | [`/sitaka-export`](skills/sitaka-export/SKILL.md) | Merges multi-chapter Markdown with APA 7th dedup | Unified `.md` (0 orphan refs) + 1-column A4 `.docx` |
+| **H. Compilation & DOCX Export** | [`/sitaka-word`](skills/sitaka-word/SKILL.md) | Merges multi-chapter Markdown with APA 7th dedup | Unified `.md` (0 orphan refs) + 1-column A4 `.docx` |
 | **I. Bibliography Audit** | [`/sitaka-audit`](skills/sitaka-audit/SKILL.md) | Detects fabricated refs & fact-checks claims vs PDFs | Validated verification JSON + claim-level audit report |
 | **J. Full-Text & Data Extraction** | [`/sitaka-extract`](skills/sitaka-extract/SKILL.md) | Downloads PDFs/supplements & curates structured datasets | Downloaded corpus, `paper_manifest.json`, JSON/CSV/XLSX dataset |
 
@@ -202,7 +206,7 @@ sitaka-research shamela "المطلق والمقيد" --difficulty easy --json
 sitaka-research shamela --open 10641 2424 --json
 ```
 
-> Optional DOCX export extra for `/sitaka-export`: `pip install -e ".[export]"` (or `uv run --with python-docx`).
+> Optional DOCX export extra for `/sitaka-word`: `pip install -e ".[export]"` (or `uv run --with python-docx`).
 
 ---
 

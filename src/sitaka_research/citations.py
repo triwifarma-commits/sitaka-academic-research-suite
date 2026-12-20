@@ -53,6 +53,32 @@ _TITLE_STOPWORDS = frozenset(
 )
 _BIBTEX_ESCAPE_RE = re.compile(r"([&%$#_])")
 _ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_CHICAGO_MINOR = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "and",
+        "but",
+        "or",
+        "for",
+        "nor",
+        "of",
+        "in",
+        "on",
+        "at",
+        "to",
+        "by",
+        "as",
+        "with",
+        "from",
+        "through",
+        "into",
+        "onto",
+        "over",
+        "under",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -167,6 +193,37 @@ def _strip_terminal_punct(text: str) -> str:
     return text.rstrip().rstrip(".")
 
 
+def _capitalize_after_colon(title: str) -> str:
+    """Capitalize the first ASCII lowercase letter immediately following a colon (APA 7th)."""
+    return re.sub(r"(:\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), title)
+
+
+def _chicago_headline_case(title: str) -> str:
+    """Apply conservative Chicago 17th headline capitalization, preserving existing caps."""
+    parts = re.split(r"(:\s+|\s+)", title)
+    word_indices = [i for i, p in enumerate(parts) if p.strip() and not p.startswith(":")]
+    if not word_indices:
+        return title
+    first_idx, last_idx = word_indices[0], word_indices[-1]
+    after_colon = False
+    out: list[str] = []
+    for i, tok in enumerate(parts):
+        if ":" in tok:
+            after_colon = True
+            out.append(tok)
+            continue
+        if not tok.strip():
+            out.append(tok)
+            continue
+        must_cap = (i == first_idx) or (i == last_idx) or after_colon
+        if tok[0].islower() and tok[0].isascii() and (must_cap or tok.lower() not in _CHICAGO_MINOR):
+            out.append(tok[0].upper() + tok[1:])
+        else:
+            out.append(tok)
+        after_colon = False
+    return "".join(out)
+
+
 def _canonical_doi_url(record: PaperRecord) -> str | None:
     doi = record.normalized_doi()
     if doi:
@@ -216,7 +273,7 @@ def format_apa7(record: PaperRecord) -> dict[str, str]:
     """Generate zero-hallucination APA 7th reference and in-text citation strings."""
     parsed = [parse_author_name(a) for a in record.authors if str(a).strip()]
     year_str = str(record.year) if record.year is not None else "n.d."
-    title = _strip_terminal_punct(record.title) or "Untitled"
+    title = _capitalize_after_colon(_strip_terminal_punct(record.title) or "Untitled")
 
     if not parsed:
         author_ref = ""
@@ -275,7 +332,7 @@ def format_apa7(record: PaperRecord) -> dict[str, str]:
 def format_chicago17(record: PaperRecord) -> dict[str, str]:
     """Generate zero-hallucination Chicago 17th Notes-Bibliography full and short notes."""
     parsed = [parse_author_name(a) for a in record.authors if str(a).strip()]
-    title = _strip_terminal_punct(record.title) or "Untitled"
+    title = _chicago_headline_case(_strip_terminal_punct(record.title) or "Untitled")
     short_t = _short_title(title)
 
     if not parsed:

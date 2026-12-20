@@ -115,3 +115,28 @@ def test_format_all_citations_subset_and_validation() -> None:
 
     with pytest.raises(ValueError, match="Unsupported citation style"):
         format_all_citations(rec, styles=["mla9"])
+
+
+def test_title_casing_apa_and_chicago() -> None:
+    rec = PaperRecord(
+        title="Understanding Brain Rot: a processual and philosophical analysis through Avicenna’s hierarchy of intellect",
+        provider="openalex",
+        authors=["Tri Wi Farma"],
+        year=2026,
+        venue="Journal of Philosophical Investigations",
+        doi="10.22034/jpiut.2025.67650.4130",
+    )
+    apa = format_apa7(rec)
+    assert "Understanding Brain Rot: A processual and philosophical analysis" in apa["reference"]
+
+    ch = format_chicago17(rec)
+    assert (
+        "Understanding Brain Rot: A Processual and Philosophical Analysis through Avicenna’s Hierarchy of Intellect"
+        in ch["full_note"]
+    )
+
+    bib = format_bibtex(rec)
+    assert (
+        "title = {{Understanding Brain Rot: a processual and philosophical analysis through Avicenna’s hierarchy of intellect}}"
+        in bib
+    )

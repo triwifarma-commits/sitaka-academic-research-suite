@@ -159,7 +159,7 @@ TOP_LEVEL_SKILLS: tuple[str, ...] = (
     "sitaka-write",
     "sitaka-polish",
     "sitaka-publish",
-    "sitaka-export",
+    "sitaka-word",
     "sitaka-audit",
     "sitaka-extract",
 )

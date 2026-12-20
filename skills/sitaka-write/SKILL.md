@@ -1,64 +1,69 @@
 ---
 name: sitaka-write
 description: >-
-  Mode E — Academic Drafting & Research Design (/sitaka-write). Transform
-  verified Sitaka literature matrices into IMRaD manuscripts, justified research
-  designs, comparative studies, or reflective essays with APA 7th citation
-  discipline and zero-hallucination integrity.
+  Mode E — Academic Drafting, Research Design & Modular Pipeline Orchestrator
+  (/sitaka-write). Locks topic, mode, and outline via interactive mini-interview;
+  orchestrates pre-writing skills (/sitaka-research, verify_doi, /sitaka-extract,
+  /sitaka-gap D1), drafts source-grounded IMRaD manuscripts or reflective essays
+  with APA 7th parity, and auto-runs post-draft /sitaka-audit (lite) and
+  /sitaka-polish before offering optional handoffs.
 ---
 
-# /sitaka-write — Mode E: Academic Drafting & Research Design
+# /sitaka-write — Mode E: Modular Academic Drafting & Essay Orchestrator
 
-Draft original academic manuscripts, chapters, or essays directly from verified Sitaka literature sources. Support both English and Indonesian manuscripts while preserving strict source-grounded integrity.
+Draft original academic manuscripts, chapters, or reflective essays directly from verified Sitaka literature sources. Support both English and Indonesian while acting as a **lean modular orchestrator** across pre-writing and post-writing Sitaka skills (zero overlap). See [references/pipeline_orchestration.md](./references/pipeline_orchestration.md) for the Mermaid workflow, mini-interview templates, skip rules, and failure fallbacks.
 
-## 1. Pre-Writing & Input Verification
+## 1. Stage 0 — Intake Contract & Mini-Interview (`ask_question`)
 
-1. **Inspect Verified Evidence First:** Read the user's verified Sitaka literature matrix (Markdown report, CSV, or extracted JSON source file produced via `/sitaka-research` or `/sitaka-doi`).
-2. **Missing-Evidence Fallback (Zero Hallucination):** Never fabricate claims, statistics, or citations absent from verified sources. Whenever an argument needs unverified support:
-   - Insert `[NEEDS_LITERATURE: short description of topic or claim]` inline.
-   - Recommend running `/sitaka-research` (broad discovery) or `/sitaka-cite` (paragraph citation grounding).
-   - Continue drafting sections whose evidence is already verified so work never stalls.
-3. **Define Non-Redundant Section Boundaries:** Outline strict scope per chapter or section before drafting (e.g., historical context vs. core conceptual model vs. methodological critique) to eliminate cross-section repetition.
+Before researching or drafting, lock **3 mandatory elements**: **(1)** Topic / Focus Angle (or RQs), **(2)** Mode (`--preset akademik` IMRaD vs. `--preset semiformal` Reflective Essay) + Language (`ID`/`EN`), and **(3)** Confirmed Outline.
 
-## 2. Mode, Structure & Register Mapping
+- **If any element is missing** (e.g., *references only* without topic/outline, or *topic only* without scope/outline), run a concise `ask_question` mini-interview (**1 question at a time**, `(Recommended)` option first).
+- Only bypass Stage 0 when the user has already supplied all 3 elements explicitly.
 
-Select the drafting register before writing:
+## 2. Stage 1 — Two-Tiered Pre-Writing Pipeline
 
-- **Academic Mode (`--preset akademik` for ID / formal academic register for EN):**
-  - For journal articles, research papers, theses, and literature reviews.
-  - Objective, evidence-led prose; avoid first-person *"I"* / *"saya"* in Indonesian formal academic register; prefer precise conditional phrasing (*"jika"* / *"apabila"* over *"bila"*).
-  - **Mandatory IMRaD Spine:** Read and follow [references/imrad_guide.md](./references/imrad_guide.md) (`Why? -> How? -> What? -> So What` + modern journal elements: Title, Abstract, Conclusion, Implications, Limitations, Future Research).
-  - **Research Design Justification:** In Methodology, read [references/research_designs.md](./references/research_designs.md) to declare and justify the exact design family (Quantitative, Qualitative, Mixed Methods, Action, or Review Research) and keep it distinct from data analysis techniques.
-- **Reflective Essay Mode (`--preset semiformal`):**
-  - For opinion essays, book chapters, or public-scholarship articles.
-  - Analytical yet human-centered narrative flow; authorial first person allowed where appropriate; structure stays flexible rather than forced into IMRaD.
+Execute only missing steps (never repeat work already verified in the supplied corpus):
 
-## 3. Citation & Special-Text Discipline
+- **Journal IMRaD Track (`--preset akademik`):**
+  1. `/sitaka-research` (Mode A; include `shamela_search` for `M02` classical Arabic/Islamic topics) — *skip if a verified matrix is supplied*.
+  2. `verify_doi` / `/sitaka-audit` metadata pre-check on key DOIs (registry data overrides secondary notes; never cite `RETRACTED` works) + `/sitaka-extract` OA PDF download when page-level quotes or deep empirical stats are needed.
+  3. `/sitaka-gap` (Sub-Mode D1, 3-axis research gap map) — *skip if a verified gap report is supplied*.
+  4. **Outline Lock:** Present a non-redundant section-by-section outline for quick user confirmation via `ask_question` before drafting.
+- **Reflective Essay Track (`--preset semiformal`):**
+  1. `/sitaka-research` (Mode A) — *skip if verified sources are supplied*.
+  2. `verify_doi` metadata pre-check (`Gap D1` and `/sitaka-extract` remain optional).
+  3. **Outline Lock:** Confirm the narrative arc/subheadings before drafting.
 
-1. **1:1 Source Parity:** Bind every inline citation strictly to verified source entries; include inline page numbers **only** when verified from readable full text (Sitaka Page Verification Tiering).
-2. **Scriptures & Classical Texts (APA 7th):**
-   - *Sacred texts:* Cite primary verses inline (e.g., `(QS. Al-Baqarah [2]: 30)` or `(Genesis 41:39-44)`); omit from `## References` unless citing a specific named translation or critical edition.
-   - *Classical works:* Cite author, italicized treatise title, and volume/page of the referenced edition, and list the published edition in `## References` / `## Daftar Pustaka`.
-3. **Bibliography Block:** End every completed manuscript or standalone chapter with `## References` (EN) or `## Daftar Pustaka` (ID) formatted in **APA 7th Edition**.
+## 3. Stage 2 — Core Drafting & Register Rules
 
-## 4. Conditional Comparative Standard
+- **Academic Mode (`--preset akademik` / formal EN):** Objective, evidence-led prose; zero first-person *"I"* / *"saya"* in formal Indonesian; prefer *"jika"* / *"apabila"* over *"bila"*. Follow [references/imrad_guide.md](./references/imrad_guide.md) (`Why? -> How? -> What? -> So What`) and declare/justify the exact design family using [references/research_designs.md](./references/research_designs.md) separately from data analysis techniques.
+- **Reflective Essay Mode (`--preset semiformal`):** Analytical yet human-centered narrative flow; authorial first person allowed where appropriate; flexible structure (not forced into IMRaD).
+- **Zero-Hallucination Fallback:** Never invent claims, stats, or citations. Insert `[NEEDS_LITERATURE: short description]` inline wherever verified support is missing and continue drafting verified sections.
+- **Citation & Comparative Discipline:**
+  - *1:1 Source Parity:* Bind every inline citation to verified entries; cite page numbers **only** from readable full text.
+  - *Sacred & Classical Texts (APA 7th):* Cite sacred verses inline (omit from bibliography unless citing a named translation/critical edition). Cite classical treatises with italicized title, volume/page, and edition/URL (`shamela.ws` when retrieved via Shamela) in both prose and `## References` / `## Daftar Pustaka`.
+  - *Comparative Standard (2+ thinkers/texts/frameworks):* Present each entity in separate subsections, then include a **Dual-Table Comparative Structure** (*Similarity Table* + *Critical Comparison Matrix*) before concluding.
 
-Activate **only** when comparing two or more thinkers, texts, theories, or frameworks:
-1. Present each entity cleanly in separate subsections before synthesizing critiques.
-2. Include a **Dual-Table Comparative Structure** — a *Similarity Table* paired with a *Critical Comparison Matrix* — prior to drawing final conclusions.
+## 4. Stage 3 — Automatic Post-Draft Quality Gate
 
-## 5. Quality Handoffs (Zero Overlap)
+Immediately after writing the draft (never stop raw without verifying):
 
-Do not duplicate downstream specialized workflows inside `/sitaka-write`:
-- **Claim-level citation patching:** hand off to `/sitaka-cite`.
-- **Internal 9-dimension substantive audit:** hand off to `/sitaka-gap` (Sub-Mode D2).
-- **Prose hygiene, EN/ID anti-AI-slop & metrics:** hand off to `/sitaka-polish`.
-- **Journal targeting, mock peer-review, submission & rebuttal:** hand off to `/sitaka-publish`.
-- **Multi-chapter compilation & 1-column A4 `.docx` export:** hand off to `/sitaka-export`.
+1. **Lightweight `/sitaka-audit`:** Run `verify_doi` on any newly added or doubtful DOIs and verify 1:1 parity between inline citations and `## References` / `## Daftar Pustaka` (`0` orphan entries).
+2. **`/sitaka-polish` Pass:** Run `sitaka_metrics.py --preset <akademik|semiformal>` on Indonesian prose (>= 150 words) and polish up to 1–2 loops to hit hard zero-violation targets (`0` prose em-dash `—`, `0` prose en-dash `–`, `0` `saya`/`bila` in `akademik`, `0` chatbot residue, KBBI/EYD V clean). Preserve all verified facts, numbers, tables, citations, and `[NEEDS_LITERATURE: ...]` markers.
 
-## 6. Definition of Done (Draft Gate)
+## 5. Stage 4 — Optional Downstream Handoffs (Zero Overlap)
 
-- [ ] IMRaD logic (`Why? -> How? -> What? -> So What`) and justified research design satisfied (Academic Mode).
-- [ ] Every inline citation matches `## References` / `## Daftar Pustaka` 1:1 (excluding standard sacred-text citations), and zero `[NEEDS_LITERATURE: ...]` markers remain before final sign-off.
-- [ ] Zero cross-section argument repetition; Conclusion directly answers the Research Questions.
-- [ ] Ready for `/sitaka-polish` editorial pass and `/sitaka-publish` journal preparation.
+Close by recommending only the relevant optional next steps:
+- **Close `[NEEDS_LITERATURE: ...]` markers / claim-level patching:** `/sitaka-cite` (Mode B).
+- **Internal 9-dimension substantive audit:** `/sitaka-gap` (Sub-Mode D2).
+- **Journal targeting, mock peer-review & rebuttal:** `/sitaka-publish` (Mode G).
+- **Multi-chapter compilation & 1-column A4 `.docx` export:** `/sitaka-word` (Mode H).
+
+## 6. Definition of Done
+
+- [ ] Stage 0 locked (Topic/Angle, Mode+Language, Outline).
+- [ ] Track-appropriate pre-writing gates completed (matrix, verified DOIs, Gap D1 for IMRaD, confirmed outline).
+- [ ] IMRaD & justified research design satisfied (Academic Mode) or cohesive narrative arc (Essay Mode).
+- [ ] Lightweight `/sitaka-audit` passed (1:1 citation parity, `0` orphans, zero `RETRACTED` sources).
+- [ ] `/sitaka-polish` passed (`sitaka_metrics.py` checked, `0` prose em/en-dash, `0` `saya`/`bila` in `akademik`).
+- [ ] Any remaining `[NEEDS_LITERATURE: ...]` flags reported transparently with recommended handoffs.

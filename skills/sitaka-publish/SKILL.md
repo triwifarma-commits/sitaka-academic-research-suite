@@ -42,7 +42,7 @@ Use bilingual templates in [references/submission_and_rebuttal_templates.md](./r
 1. **Title Page vs. Blinded Manuscript:** Strip author names, affiliations, emails, ORCIDs, acknowledgments, grant IDs, identifying self-citations, and file metadata from the blinded manuscript.
 2. **Cover Letter:** Draft a concise letter to the Editor-in-Chief highlighting core contribution, scope alignment, originality, and non-simultaneous submission confirmation.
 3. **Compliance Statements:** Assemble required declarations (*CRediT Author Contributions*, *Conflict of Interest*, *Funding*, *Ethical Approval / Informed Consent*, *Data Availability*, and *Generative AI Use Disclosure* where required).
-4. **Layout Handoff:** Hand off 1-column A4 Word generation to `/sitaka-export` (pass no `--author` flags for blinded copies); for custom publisher templates (2-column OJS, Elsevier, Springer, IEEE), follow the journal's official template.
+4. **Layout Handoff:** Hand off 1-column A4 Word generation to `/sitaka-word` (pass no `--author` flags for blinded copies); for custom publisher templates (2-column OJS, Elsevier, Springer, IEEE), follow the journal's official template.
 
 ## Phase 4: Response-to-Reviewers Matrix & Rebuttal Letter
 
@@ -61,4 +61,4 @@ Activate when the user receives an editorial decision (`Minor`/`Major Revision`)
 - [ ] Target journal metadata & Author Guidelines verified (zero fabricated metrics).
 - [ ] All Major findings from mock review or real reviewers resolved and synced to the manuscript.
 - [ ] Zero `[NEEDS_LITERATURE: ...]` markers remaining; missing references routed to `/sitaka-research`.
-- [ ] Blinding and compliance blocks complete; prose and letters audited via `/sitaka-polish`; final `.docx` built via `/sitaka-export`.
+- [ ] Blinding and compliance blocks complete; prose and letters audited via `/sitaka-polish`; final `.docx` built via `/sitaka-word`.

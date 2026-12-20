@@ -206,6 +206,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "description": "Include formatted APA 7th, Chicago 17th, and BibTeX citations (default true).",
                     "default": True,
                 },
+                "verbose": {
+                    "type": "boolean",
+                    "description": "Return full per-provider summary diagnostics instead of compact sources_checked (default false).",
+                    "default": False,
+                },
             },
             "required": ["doi"],
         },
@@ -253,6 +258,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "type": "boolean",
                     "description": "Include formatted APA 7th, Chicago 17th, and BibTeX citations (default true).",
                     "default": True,
+                },
+                "verbose": {
+                    "type": "boolean",
+                    "description": "Return full per-provider summary diagnostics instead of compact sources_checked (default false).",
+                    "default": False,
                 },
             },
             "required": ["identifier"],
@@ -1093,6 +1103,9 @@ async def _call_tool_async(
         include_citations, err = _parse_bool_param(arguments.get("include_citations"), "include_citations", default=True)
         if err:
             return _tool_result({"error": err}, is_error=True)
+        verbose, err = _parse_bool_param(arguments.get("verbose"), "verbose", default=False)
+        if err:
+            return _tool_result({"error": err}, is_error=True)
 
         if progress is not None:
             await progress(0.0, 1.0, f"Verifying DOI '{doi}' across authoritative registries...")
@@ -1102,6 +1115,7 @@ async def _call_tool_async(
             expected_author=expected_author,
             expected_year=expected_year,
             include_citations=include_citations,
+            verbose=verbose,
         )
         if progress is not None:
             await progress(1.0, 1.0, f"DOI verification complete: {card.get('status')}.")

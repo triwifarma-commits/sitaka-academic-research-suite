@@ -1,4 +1,4 @@
-"""Tests for Sitaka authoring & publishing scripts (sitaka_metrics.py & sitaka_docx_export.py)."""
+"""Tests for Sitaka authoring & publishing scripts (sitaka_metrics.py & sitaka_word.py)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 METRICS_SCRIPT = REPO_ROOT / "skills" / "sitaka-polish" / "scripts" / "sitaka_metrics.py"
-DOCX_SCRIPT = REPO_ROOT / "skills" / "sitaka-export" / "scripts" / "sitaka_docx_export.py"
+DOCX_SCRIPT = REPO_ROOT / "skills" / "sitaka-word" / "scripts" / "sitaka_word.py"
 
 
 def _run_metrics(args: list[str], stdin_text: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -55,9 +55,12 @@ def test_sitaka_metrics_help_and_presets(tmp_path: Path) -> None:
     assert "Rerata panjang kalimat" in res_semi.stdout
 
 
-def test_sitaka_docx_export_help() -> None:
+def test_sitaka_word_help() -> None:
+    runner = _docx_runner_cmd()
+    if runner is None:
+        pytest.skip("Neither python-docx/lxml nor uv is available in this test environment")
     res = subprocess.run(
-        [sys.executable, str(DOCX_SCRIPT), "--help"],
+        [*runner, str(DOCX_SCRIPT), "md-to-docx", "--help"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -67,28 +70,29 @@ def test_sitaka_docx_export_help() -> None:
     assert "--author" in res.stdout
     assert "--affiliation" in res.stdout
     assert "--email" in res.stdout
+    assert "--blind" in res.stdout
     assert "--no-verify" in res.stdout
 
 
 def _docx_runner_cmd() -> list[str] | None:
-    if importlib.util.find_spec("docx") is not None:
+    if importlib.util.find_spec("docx") is not None and importlib.util.find_spec("lxml") is not None:
         return [sys.executable]
     uv = shutil.which("uv")
     if uv:
-        return [uv, "run", "--with", "python-docx", "python"]
+        return [uv, "run", "--with", "python-docx", "--with", "lxml", "python"]
     return None
 
 
-def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
+def test_sitaka_word_named_and_blinded(tmp_path: Path) -> None:
     runner = _docx_runner_cmd()
     if runner is None:
-        pytest.skip("Neither python-docx nor uv is available in this test environment")
+        pytest.skip("Neither python-docx/lxml nor uv is available in this test environment")
 
     sample_md = tmp_path / "manuscript.md"
     sample_md.write_text(
         "# Comparative Study of Citation Integrity\n\n"
         "## Abstract\n\n"
-        "This study evaluates *citation verification* with **strict zero-hallucination** gates.\n\n"
+        "This study evaluates *citation verification* with **strict zero-hallucination** gates.[^1]\n\n"
         "**Keywords:** scholarly metadata, verification, ***citation integrity***\n\n"
         "## 1. Introduction\n\n"
         "Academic workflows require verifiable references across open indices.\n\n"
@@ -99,6 +103,7 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
         "|---|---|---|\n"
         "| Gate 1 | *Domain **isolation*** | Strict |\n"
         "| Gate 2 | Metadata | Canonical DOI |\n\n"
+        "[^1]: A. Smith, *Open Scholarly Metadata* (London: Press, 2024), 12.\n\n"
         "## References\n\n"
         "Smith, A. (2024). *Open scholarly metadata*. Journal of Information Science, 12(1), 1-14.\n",
         encoding="utf-8",
@@ -109,8 +114,8 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
         [
             *runner,
             str(DOCX_SCRIPT),
+            "md-to-docx",
             str(sample_md),
-            "--output",
             str(named_docx),
             "--author",
             "Jane Researcher",
@@ -126,12 +131,13 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
     )
     assert res_named.returncode == 0, res_named.stdout + "\n" + res_named.stderr
     assert named_docx.is_file()
-    assert "Verification gate : PASS" in res_named.stdout
-    assert "Raw ** or ## left : 0" in res_named.stdout
+    assert "Verification gate         : PASS" in res_named.stdout
+    assert "Raw markers left          : 0" in res_named.stdout
+    assert "Footnotes (MD/XML/refs)   : 1 / 1 / 1" in res_named.stdout
 
     blinded_docx = tmp_path / "blinded.docx"
     res_blinded = subprocess.run(
-        [*runner, str(DOCX_SCRIPT), str(sample_md), "--output", str(blinded_docx)],
+        [*runner, str(DOCX_SCRIPT), "md-to-docx", str(sample_md), str(blinded_docx), "--blind"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -139,8 +145,8 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
     )
     assert res_blinded.returncode == 0, res_blinded.stdout + "\n" + res_blinded.stderr
     assert blinded_docx.is_file()
-    assert "author block: 0" in res_blinded.stdout
-    assert "Verification gate : PASS" in res_blinded.stdout
+    assert "author/injected=0" in res_blinded.stdout
+    assert "Verification gate         : PASS" in res_blinded.stdout
 
 
 def test_sitaka_audit_and_extract_scripts_compile() -> None:

@@ -25,7 +25,7 @@ Load [references/audit_workflow.md](./references/audit_workflow.md) and [referen
 1. **Phase 1 — Manuscript / Reference Extraction:**
    - Convert PDF manuscripts to Markdown via `uv run scripts/pdf_to_markdown.py` when needed, then extract structured references and attributed claims via `uv run scripts/chunked_extraction.py` and validate against `references/extraction.schema.json` using `uv run scripts/validate_output.py`.
 2. **Phase 2 — Bibliography Metadata & Existence Verification:**
-   - Run `uv run scripts/lookup_refs.py`, `uv run scripts/check_existence.py`, and `uv run scripts/compare_refs.py` against CrossRef/OpenAlex (optionally enriched with `sitaka-mcp` `verify_doi` / `search_papers` for edge cases or retractions).
+   - Run `uv run scripts/lookup_refs.py`, `uv run scripts/check_existence.py`, and `uv run scripts/compare_refs.py` against CrossRef/OpenAlex (optionally enriched with `sitaka-mcp` `verify_doi` / `search_papers` for edge cases or retractions). Apply modifier `M04` (`verify_doi`/`resolve_identifier`) for DOI/dataset checks and `M02` (`shamela-mcp`) whenever the bibliography cites classical Arabic/Islamic books.
    - Flag fabricated/ghost references, author/year/venue discrepancies, and `RETRACTED` works explicitly.
 3. **Phase 3 — Full-Text Claim Fact-Checking (Attributed Claims Only):**
    - Acquire full-text OA PDFs of cited sources (delegate to `/sitaka-extract` `scripts/get_papers.py` or OA URLs from Phase 2).
@@ -37,7 +37,7 @@ Load [references/audit_workflow.md](./references/audit_workflow.md) and [referen
 ## 3. Scope Boundaries & Handoffs (Zero Overlap)
 
 - Single DOI/URL metadata card → `/sitaka-doi` (Mode C)
-- Patching missing or replacement citations into a draft → `/sitaka-cite` (Mode B)
+- Patching missing or replacement citations into a draft → `/sitaka-cite` (Mode B; emits Academic Reading View + Layer 2 report)
 - Broad literature discovery to replace invalid sources → `/sitaka-research` (Mode A)
 - Bulk PDF/supplement download & structured extraction → `/sitaka-extract` (Mode J)
 - Substantive manuscript revision after audit findings → `/sitaka-gap` (Mode D)

@@ -16,7 +16,7 @@ TOP_LEVEL_SITAKA_SKILLS = (
     "sitaka-write",
     "sitaka-polish",
     "sitaka-publish",
-    "sitaka-export",
+    "sitaka-word",
     "sitaka-audit",
     "sitaka-extract",
 )
@@ -141,7 +141,7 @@ def test_skill_methodology_sections_present() -> None:
         "/sitaka-write",
         "/sitaka-polish",
         "/sitaka-publish",
-        "/sitaka-export",
+        "/sitaka-word",
         "/sitaka-audit",
         "/sitaka-extract",
         "Master Literature Research",
