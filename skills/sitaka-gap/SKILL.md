@@ -37,7 +37,7 @@ Write these 5 sections (+ Handoff block) to `./sitaka_output/gap/YYYY-MM-DD_<slu
 
 ## Sub-Mode D2: Deep Academic Revision (9-Dimension Audit)
 
-> **Quick Deterministic Check (Run First):** Before scoring prose, run a lightweight script/check against the manuscript and companion matrix (if present) for:
+> **Quick Deterministic Check (Run First — Zero-Overlap Guard):** Before scoring prose, run a lightweight check against the manuscript and companion matrix (if present). Do **not** re-run bulk `verify_doi` sweeps here (delegate DOI/full-text PDF audits to `/sitaka-audit`, and venue length/blinding checks to `/sitaka-publish`):
 > 1. Body word count (benchmark vs. typical 6,000–8,000 journal limit).
 > 2. Orphan bibliography entries & in-text citations missing from the reference list.
 > 3. Single-source dependency (top cited frequencies per author/year).

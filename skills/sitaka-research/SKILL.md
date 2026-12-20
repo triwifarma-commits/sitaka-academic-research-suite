@@ -73,7 +73,7 @@ Classify every item transparently as **`VERIFIED`**, **`PARTIAL`**, or **`EXCLUD
 
 ### Dual Delivery Format (Chat vs. Saved Matrix File)
 - **Saved Matrix File (always full):** Write the complete 6-section Master Report to `./sitaka_output/research/YYYY-MM-DD_<slug>.md` relative to the active workspace/CWD (or the workspace `AGENTS.md` override folder if defined).
-- **Chat Response (compact):** Present only **(1)** clickable link to the saved `.md` file, **(2)** Pre-Search Routing Plan summary, **(3)** Executive Synthesis & Key Debates/Gaps, **(4)** Audit Metrics (including provider status), and **(5)** **Handoff & Next Steps** block (ready OA DOIs for `/sitaka-extract`, ready for `/sitaka-gap`, or `/sitaka-write`).
+- **Chat Response (compact):** Present only **(1)** clickable link to the saved `.md` file, **(2)** Pre-Search Routing Plan summary, **(3)** Executive Synthesis & Key Debates/Gaps, **(4)** Audit Metrics (including provider status), and **(5)** **Handoff & Next Steps** block (ready OA DOIs for `/sitaka-extract` via `--input_json_path`, default `artikel_bersih.md` + `check` for previews/scans; or `/sitaka-gap`, `/sitaka-write`).
 
 ### 6-Section Master Report Structure (inside the `.md` file)
 1. **Executive Summary & Consensus Synthesis:** Points of consensus, key debates/inconsistencies, anomalies, and open gaps.
@@ -86,7 +86,7 @@ Classify every item transparently as **`VERIFIED`**, **`PARTIAL`**, or **`EXCLUD
 5. **Verified References (APA 7th):** Complete bibliographic list derived strictly from verified metadata (offer Chicago/IEEE/MLA on request).
 6. **Excluded Papers, Audit Metrics & Handoff:**
    - Transparency counts (`Harvested`, `Unique`, `Validated`, `Synthesis-Ready`), brief exclusion reasons, and a **provider status summary** (`active` with hit counts, `0-hit`, `blocked`, `skipped_missing_key`, plus any `D00 -> Dxx` reclassification).
-   - **Handoff & Next Steps** block listing ready OA DOIs for `/sitaka-extract`, gap-mapping prompt for `/sitaka-gap`, and drafting trigger for `/sitaka-write` *(matrix skips Stage 1 research; proceeds to verify_doi/Gap D1/Outline Lock)*.
+   - **Handoff & Next Steps** block listing ready OA DOIs for `/sitaka-extract` (pass via `--input_json_path`, default `artikel_bersih.md` + `academic_helper.py check`), gap-mapping prompt for `/sitaka-gap`, and drafting trigger for `/sitaka-write` *(matrix skips Stage 1 research; proceeds to verify_doi/Gap D1/Outline Lock)*.
 
 ## 4. Integrity Rules
 

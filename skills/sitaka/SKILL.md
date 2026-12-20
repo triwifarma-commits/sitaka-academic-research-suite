@@ -18,15 +18,15 @@ Central entry point for the **Sitaka** ecosystem. Classify the user's intent, di
 | User Intent | Dispatch Target | Exclusive Scope & Output |
 |---|---|---|
 | Broad literature review, state-of-the-art survey, multi-paper synthesis | `/sitaka-research` | Mode A: 6-Section Master Report + 4-gate audit metrics |
-| Ground a draft paragraph or claim with verified scholarly citations | `/sitaka-cite` | Mode B: Clean academic chat view (ready APA 7th prose + pure bibliography + handoff to `/sitaka-word`/`.bib`/`.ris`/`@Thata`) & full audit report (`02_referensi/sitasi/*.md`, Routing Plan, 6 variations, verbatim table, Funnel) |
+| Ground a draft paragraph or claim with verified scholarly citations | `/sitaka-cite` | Mode B: Clean academic chat view (ready APA 7th prose + pure bibliography + handoff to `/sitaka-word`/`.bib`/`.ris`/`/sitaka-polish`) & full audit report (`./sitaka_output/cite/*.md`, Routing Plan, 6 variations, verbatim table, Funnel) |
 | Verify a single DOI, URL, or explicit paper citation | `/sitaka-doi` | Mode C: Official Metadata Integrity Card (APA 7th + Chicago) |
-| Map 3-axis research gaps or run internal 9-dimension substantive audit | `/sitaka-gap` | Mode D: 2-layer output (chat summary + `02_referensi/gap/*.md` or `03_draf/audit/*.md`) with zero-overlap handoffs |
+| Map 3-axis research gaps or run internal 9-dimension substantive audit | `/sitaka-gap` | Mode D: 2-layer output (chat summary + `./sitaka_output/gap/*_gap.md` or `*_audit.md`) with zero-overlap handoffs |
 | Draft a new IMRaD paper, justified research design, or essay from verified sources | `/sitaka-write` | Mode E: Modular orchestrator (mini-interview -> research/verify/gap D1/outline lock -> draft -> auto lite-audit + polish) |
 | Polish EN/ID prose, remove AI-slop/calques, audit LLM edits, or run metrics | `/sitaka-polish` | Mode F: Clean human-voice rewrite + `sitaka_metrics.py` audit notes |
-| Target SINTA/Scopus journals, run mock peer-review, blind/submit, or write rebuttal | `/sitaka-publish` | Mode G: Targeting table, mock review, submission pack, rebuttal matrix |
+| Target SINTA/Scopus journals, run mock peer-review, blind/submit, or write rebuttal | `/sitaka-publish` | Mode G: 3-Gate (Target Lock -> Pre-Flight `manuscript_stats.py` & Mock Review -> Submission Pack) + `sitaka_publish_report.md` & `<journal_slug>/` |
 | Compile multi-chapter Markdown + APA 7th dedup and export 1-column A4 `.docx` | `/sitaka-word` | Mode H: Unified `.md` (0 orphan refs) + verified lossless `.docx` |
 | Audit a bibliography/manuscript for fabricated refs or fact-check claims against PDFs | `/sitaka-audit` | Mode I: Reference integrity table + full-text claim entailment report |
-| Download full-text PDFs/supplements, decompose PDFs, or curate structured datasets | `/sitaka-extract` | Mode J: Downloaded papers, `paper_manifest.json`, provenance-verified JSON/CSV/XLSX |
+| Download full-text PDFs/supplements, decompose PDFs, search quotes, or curate datasets | `/sitaka-extract` | Mode J: Default `artikel_bersih.md`, `matriks_kutipan.md` on request, optional JSON/CSV/XLSX; `academic_helper.py` (`check`/`clean`/`find`) |
 | Plan, execute, verify, or debug a structured project/phase | Bundled GSD workflows | Atomic wave plan, empirical proof, clean state handoff |
 
 ### Workflow Dependency & Prerequisite Gate (`/sitaka-research`)

@@ -66,7 +66,8 @@ RETRY_DELAY_S = 2.0
 _REF_HEADING = re.compile(
     r'^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:\d+\\?\.?\s*)?(?:\*\*)?'
     r'(?:References(?:\s+and\s+Notes)?|Bibliography|Literature\s+Cited'
-    r'|Works\s+Cited)(?:\*\*)?\s*:?\s*$',
+    r'|Works\s+Cited|Daftar\s+Pustaka|Kepustakaan|Referensi'
+    r'|Sumber\s+Rujukan|Rujukan)(?:\*\*)?\s*:?\s*$',
     re.IGNORECASE,
 )
 # Not Methods: in Nature-style papers, Methods has a second reference list.

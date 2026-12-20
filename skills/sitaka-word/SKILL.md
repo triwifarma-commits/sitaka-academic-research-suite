@@ -14,7 +14,9 @@ description: >-
 Unified standalone engine replacing `/sitaka-export`. Merges lossless manuscript export with the lean core of `word-heading-manager` (10 presets, native `Heading 1–3`, Auto-BiDi/RTL Arabic, Open Tables, `SEQ` captions, Roman/Arabic paging, `audit`, `extract`) plus native `word/footnotes.xml` rendering for existing Markdown `[^N]` markers.
 
 ## Scope & Zero-Overlap Handoffs
-- **Research, claim grounding & DOI verification** → `/sitaka-cite`
+- **Broad literature discovery & synthesis** → `/sitaka-research`
+- **Claim-level grounding & replacement citations** → `/sitaka-cite`
+- **Single DOI/URL metadata & retraction check** → `/sitaka-doi`
 - **CSL citation rendering (*Ibid.*, *Op. cit.*), `[@key]` & live Mendeley/Zotero** → `/mendeley-cite`
 - **Journal targeting, blinding checklist & rebuttal** → `/sitaka-publish`
 - **Prose polish & anti-AI-slop audit** → `/sitaka-polish`

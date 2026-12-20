@@ -52,10 +52,10 @@ flowchart LR
 | **D** | `/sitaka-gap` | 3-Axis gap map (D1) or 9-dim draft audit (D2) | Topic/matrix (D1) or draft (D2) | `./sitaka_output/gap/YYYY-MM-DD_<slug>_gap.md` *(D1)* / `*_audit.md` *(D2)* |
 | **E** | `/sitaka-write` | Modular drafting orchestrator (IMRaD, design, or essay) | Topic, verified matrix/DOI, or refs (Stage 0 mini-interview locks outline) | `./sitaka_output/drafts/YYYY-MM-DD_<slug>.md` *(auto lite-audit + polish)* |
 | **F** | `/sitaka-polish` | EN/ID prose polish & anti-AI-slop audit (auto-preset, XML-safe `.docx` sync) | Draft text, `.md`, `.docx`, or `.md + .docx` | Non-destructive `*-polished.<ext>` beside source + 4-block metrics/audit report |
-| **G** | `/sitaka-publish` | Journal targeting, mock review, blinding, rebuttal | Near-final manuscript (+ reviews) | `./sitaka_output/publish/YYYY-MM-DD_<slug>.md` |
-| **H** | `/sitaka-word` | Merging chapters + lossless 1-col A4 `.docx` | Markdown manuscript / chapters | `./sitaka_output/export/YYYY-MM-DD_<slug>.docx` + `.md` |
-| **I** | `/sitaka-audit` | Bulk bibliography & PDF claim fact-checking | Reference list or manuscript PDF/MD | `./sitaka_output/audit/YYYY-MM-DD_<slug>.md` + `.json` |
-| **J** | `/sitaka-extract` | Full-text PDF/XML download & dataset curation | DOIs/IDs/PDFs (or clear topic) | `./sitaka_output/extract/<slug>/` *(PDFs, manifest, CSV/XLSX)* |
+| **G** | `/sitaka-publish` | 3-gate: Target Lock → Pre-Flight Hygiene (`manuscript_stats.py`) & Mock Review → Submission Pack (+ optional rebuttal) | Near-final manuscript (+ reviews) | `sitaka_publish_report.md` + `<manuscript_dir>/<journal_slug>/` (`*_blinded.md/.docx`, `submission_pack.md`) |
+| **H** | `/sitaka-word` | Multi-chapter merge, native `word/footnotes.xml`, 10 presets (incl. RTL Arabic), `--blind` scrub | Markdown manuscript / chapters | `./sitaka_output/export/YYYY-MM-DD_<slug>.docx` + `.md` *(post-export gate)* |
+| **I** | `/sitaka-audit` | Bulk bibliography & PDF/DOCX claim fact-checking (EN/ID headings, Parallel DOI Sweep, Shamela `M02`, 1-DOI fast-path → `/sitaka-doi`) | Reference list, manuscript PDF/MD/DOCX, or 1 DOI | 2-layer output: chat summary + `./sitaka_output/audit/YYYY-MM-DD_<slug>.md` + `.json` |
+| **J** | `/sitaka-extract` | Full-text PDF/XML download (`--input_json_path`), preview/scan check, clean MD & quote lookup (`academic_helper.py`) | DOIs/IDs/PDFs, `daftar-pustaka.md`, or clear topic | Default `artikel_bersih.md`, `matriks_kutipan.md` on request, optional JSON/CSV/XLSX under `./sitaka_output/extract/<slug>/` |
 
 ### Example Prompts (Copy-Paste Ready)
 
@@ -77,13 +77,15 @@ flowchart LR
   - *Markdown (auto-preset or explicit):* `/sitaka-polish ./sitaka_output/drafts/2026-12-19_dopamine-gacha.md --preset akademik`
   - *Paired `.md` + `.docx` (syncs body via `scripts/docx_sync.py`):* `/sitaka-polish manuscript_B5.docx manuscript.md`
 - **Mode G (`/sitaka-publish`):**
-  `/sitaka-publish run a mock double-blind review and suggest 3 Scopus Q2/Q3 target journals`
+  `/sitaka-publish ./manuscript.md` *(Gate 1 locks target journal & official guidelines → Gate 2 runs `manuscript_stats.py` + mock review → Gate 3 builds `<journal_slug>/` submission pack)*
 - **Mode H (`/sitaka-word`):**
   `/sitaka-word ./sitaka_output/drafts/2026-12-19_dopamine-gacha.md`
 - **Mode I (`/sitaka-audit`):**
-  `/sitaka-audit ./my_paper/manuscript.pdf`
+  `/sitaka-audit ./my_paper/manuscript.pdf` *(or `.docx` — supports `Daftar Pustaka` & `footnotes.xml`; a single DOI auto-routes to `/sitaka-doi`)*
 - **Mode J (`/sitaka-extract`):**
-  `/sitaka-extract extract sample size, imaging modality, and key findings from 10.1371/journal.pbio.3002031, 10.1111/adb.13264`
+  - *Download & clean copy (default `artikel_bersih.md`):* `/sitaka-extract download and convert 10.1111/ejed.12533 to artikel_bersih.md` *(uses `--input_json_path`, runs `academic_helper.py check` + `clean`)*
+  - *Cross-line quote lookup:* `/sitaka-extract find "practice of freedom" in ./sitaka_output/extract/`
+  - *Optional structured dataset:* `/sitaka-extract extract sample size, imaging modality, and key findings from 10.1371/journal.pbio.3002031, 10.1111/adb.13264`
 
 ---
 
@@ -142,7 +144,7 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
 |---|---|---|
 | Harvest corpus / close `[NEEDS_LITERATURE: ...]` | `/sitaka-research` | D1 lacks a matrix; D2 flags missing primary sources |
 | Spot-check 1 DOI / metadata / retraction | `/sitaka-doi` | Suspicious DOI, year, edition, or page mismatch |
-| Full PDF bibliography & claim entailment audit | `/sitaka-audit` | Deep programmatic verification against full-text PDFs |
+| Full PDF/DOCX bibliography & claim entailment audit | `/sitaka-audit` | Deep verification (Parallel DOI Sweep, Shamela `M02`, full-text PDFs) |
 | Draft IMRaD manuscript from gap map & RQs | `/sitaka-write` | After author approves the D1 gap report |
 | EN/ID prose polish, anti-AI-slop & calques | `/sitaka-polish` | After D2 substantive revisions are applied |
 | Venue targeting, mock double-blind review, rebuttal | `/sitaka-publish` | Manuscript ready for pre-submission stress test |
@@ -159,6 +161,29 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
 - **Stage 2 — Core Drafting Rules:** IMRaD spine (`Why? -> How? -> What? -> So What`) and justified research design (Academic Mode), flexible narrative flow (Essay Mode), `[NEEDS_LITERATURE: ...]` fallback, Dual-Table Comparative Standard for 2+ entities, and 1:1 APA 7th parity (including classical Arabic works via `shamela.ws`).
 - **Stage 3 — Automatic Post-Draft Quality Gate:** Automatically runs lightweight **`/sitaka-audit`** (`verify_doi` spot-check + 1:1 citation parity, `0` orphans) and **`/sitaka-polish`** (`sitaka_metrics.py` + `0` prose em/en-dash, `0` `saya`/`bila` in Indonesian `akademik`).
 - **Stage 4 — Optional Handoffs:** `/sitaka-cite` (close `[NEEDS_LITERATURE]` markers), `/sitaka-gap` (D2), `/sitaka-publish`, and `/sitaka-word`.
+
+### Mode G (`/sitaka-publish`): 3-Gate Lifecycle & Per-Venue Packaging
+
+- **Gate 1 — Target & Guideline Lock (Hard Stop):** Halts before revising or packaging until a target journal (SINTA/OJS or Scopus/WoS) and its official Author Guidelines / template are locked. Verifies active ISSN status and OA model (`Diamond OA` vs. `Hybrid` / `Gold OA` / `Toll-Access`).
+- **Gate 2 — Compliance, Pre-Flight Hygiene & Mock Review:** Runs stdlib `scripts/manuscript_stats.py` for dual word/character counts, `[^N]` footnote parity, prose em/en dashes, reference recency & heuristic flags, and blinding leaks, followed by mock desk-reject and double-blind peer review (`references/peer_review_rubric.md`).
+- **Gate 3 — Venue-Specific Submission Pack (+ Optional Rebuttal):** Places the living report at `sitaka_publish_report.md` and builds a sibling submission folder `<manuscript_dir>/<journal_slug>/` (`*_blinded.md/.docx`, optional named copy, `submission_pack.md`, and required official forms) — intentionally adjacent to the manuscript rather than under `./sitaka_output/`.
+
+### Mode H (`/sitaka-word`): Unified Compilation & Native Footnotes
+
+- Compiles single or multi-chapter Markdown with zero orphan references or notes, converting `[^N]` markers into native `word/footnotes.xml`.
+- Ships **10 academic/book/Arabic-RTL presets** (native `Heading 1–3`, Auto-BiDi/RTL, 3-rule Open Tables, `SEQ` captions, Roman/Arabic paging), optional `--blind` metadata scrubbing, and a mandatory post-export verification gate.
+
+### Mode I (`/sitaka-audit`): 2-Layer Integrity Audit & Fast-Path
+
+- **Single-DOI Fast-Path:** When given one standalone DOI, URL, or identifier (PMID/PMCID/arXiv), auto-routes directly to `/sitaka-doi` without requiring `uv` (prefixed with a 1-line routing note).
+- **Bulk Pipeline:** Converts `.docx` via stdlib `scripts/docx_to_markdown.py` (body, tables, `footnotes.xml`, `endnotes.xml`), parses English & Indonesian bibliography headings (`Daftar Pustaka`, `Kepustakaan`, `Referensi`, `Sumber Rujukan`, `Rujukan`), runs a **mandatory Parallel DOI Sweep** via `sitaka-mcp` `verify_doi` (including `SKIPPED` books/reports), checks classical Arabic citations via `shamela-mcp` (`M02`), and screens downloaded OA PDFs with `academic_helper.py check` before fact-checking claims.
+- **2-Layer Output:** Concise chat summary + `audit_report.md` and validated JSON (`extraction.json`, `verification.json`, optional `fact_check.json`; `citations_viewer_mcp` optional).
+
+### Mode J (`/sitaka-extract`): Lean On-Demand Extraction
+
+- **Prerequisite & Shortcut:** Auto-runs `/sitaka-research` if given only a topic without DOIs/IDs/PDFs; supports bibliography folders containing `daftar-pustaka.md` (extract DOIs → confirm scope → batch JSON via `--input_json_path`, never `--input_json`).
+- **3-Phase Pipeline:** Phase 1 downloads OA PDFs/XML/supplements (`get_papers.py --input_json_path`), Phase 2 decomposes PDFs (`process_paper.py`) and runs stdlib `scripts/academic_helper.py check` + `clean` (UTF-8-safe artifact stripping, paragraph reflow, YAML frontmatter), and Phase 3 runs on-demand quote lookup (`academic_helper.py find`) or schema curation (`verify_provenance.py`).
+- **Lean Defaults:** Delivers `artikel_bersih.md` by default, `matriks_kutipan.md` on request, and full JSON/CSV/XLSX datasets only when explicitly asked.
 
 ---
 
@@ -193,3 +218,6 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
 | `[NEEDS_LITERATURE: ...]` | Claim or gap lacking verified supporting literature in the evaluated corpus (Indonesian synonym: `[BUTUH_LITERATUR: ...]`). |
 | `[Q: N/A]` | Journal quartile metadata unavailable from API/registry responses; shown only in Layer 2 reports (never guessed as `Non-Q`). |
 | `RECONCILIATION: PASS/FAIL` | End-to-end funnel check (`HARVESTED` → `NORMALIZED` → `DEDUPLICATED` → `UNIQUE` → `CLAIM-QUALIFIED` → `EVIDENCE-READY`) inside `/sitaka-cite` Layer 2 §4. |
+| `full_text` / `preview_suspected` / `scanned_or_ocr_needed` | Completeness classification from `academic_helper.py check` (`/sitaka-extract` & `/sitaka-audit` pre-check) before quoting or fact-checking PDFs. |
+| `MISMATCH` / `NOT_FOUND` | Metadata or DOI resolution failure in `/sitaka-audit` (e.g., HTTP 404, wrong-book DOI, or title/author/year discrepancy). |
+| `SUPPORTED` / `UNSUPPORTED` / `UNCHECKABLE` | Full-text claim entailment verdict in `/sitaka-audit` Phase 3 (`check_claims_against_fulltext_pdf.py`). |

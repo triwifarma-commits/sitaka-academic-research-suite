@@ -17,33 +17,47 @@ Unified Sitaka pipeline for turning paper identifiers or local PDFs into **downl
 - Every extracted measurement, value, or annotation MUST carry a verbatim source evidence quote and verifiable provenance (page/section, table/cell coordinate, or bounding box via `verify_provenance.py`).
 - Never guess missing values, units, or sample sizes; mark absent fields `null` or `not_reported`.
 - **Prerequisite Gate (`/sitaka-research` First):** Do not use this mode for broad literature search or topic discovery. If the user supplies a topic without DOIs, arXiv IDs, PMIDs, PMCIDs, or local PDFs, **auto-run `/sitaka-research` (Mode A) first** to produce verified DOIs/IDs, then pass them into `get_papers.py`.
+- **Bibliography Folder Shortcut:** If the user passes a folder containing `daftar-pustaka.md` (or `.md`/`.docx` without PDFs), extract verified DOIs first, confirm scope, then pass the JSON file via `--input_json_path` (`-p`) — never `--input_json` (which expects an inline JSON string).
 - Require `uv` on PATH (`uv --version`) to run bundled scripts; configure `OPENALEX_API_KEY` optionally for higher OpenAlex full-text download reliability.
 
 ## 2. Three-Phase Extraction Pipeline
 
-Load the phase-specific reference guide before running scripts so exact CLI flags and schemas are followed:
+Load the phase-specific reference guide before running scripts so exact CLI flags and schemas are followed (`<SKILL_DIR>` is the directory containing this `SKILL.md`):
 
 1. **Phase 1 — Full-Text & Supplement Download** ([references/download_guide.md](./references/download_guide.md)):
    - Download PDFs, XMLs, LaTeX sources, figures, and supplements from arXiv, OpenAlex, PMC, and publishers:
      ```bash
-     uv run scripts/get_papers.py --help
+     uv run <SKILL_DIR>/scripts/get_papers.py --input_json_path targets.json --download_dir <dir>
      ```
    - Supports DOIs, arXiv IDs, PMCIDs, PMIDs, and OpenAlex IDs (backed by `arxiv.py`, `openalex.py`, `pmc.py`, `publisher.py`, `paper.py`, `common.py`). Route OA full-text acquisition by domain modifier from `/sitaka-research`: prioritize `pmc`/`europe_pmc` for `D09`–`D11`, `arxiv` for `D13`–`D14`, and `shamela-mcp` for `M02`.
 2. **Phase 2 — PDF & Supplement Decomposition** ([references/processing_guide.md](./references/processing_guide.md)):
    - Decompose a downloaded paper folder or individual PDF / supplement (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.docx`, `.doc`, `.zip`) into text segments, layout-preserved tables, cropped figure PNGs, and `paper_manifest.json` with normalized `[0, 1]` bounding boxes:
      ```bash
-     uv run scripts/process_paper.py --paper_dir <dir>
+     uv run <SKILL_DIR>/scripts/process_paper.py --paper_dir <dir>
      ```
+   - **Completeness & Clean-Copy Step (Mandatory after Phase 2):**
+     ```bash
+     python <SKILL_DIR>/scripts/academic_helper.py check <downloads_dir>
+     python <SKILL_DIR>/scripts/academic_helper.py clean <downloads_dir>
+     ```
+     Flag `preview_suspected` files (e.g., `bookpreview-pdf`, short book excerpts) and `scanned_or_ocr_needed` PDFs before citing or extracting claims.
 3. **Phase 3 — Structured Dataset Curation & Provenance Verification** ([references/curation_schema_guide.md](./references/curation_schema_guide.md)):
    - Define a strict extraction schema, extract records across single or multi-paper collections (using subagent delegation for large batches), and run programmatic provenance verification:
      ```bash
-     uv run scripts/verify_provenance.py --help
+     uv run <SKILL_DIR>/scripts/verify_provenance.py --help
+     ```
+   - For quick verbatim quote lookup (cross-line aware) without full curation:
+     ```bash
+     python <SKILL_DIR>/scripts/academic_helper.py find <downloads_dir> "<kata kunci/regex>"
      ```
    - Export verified outputs as `.json`, `.csv`, or `.xlsx`.
 
 ## 3. Deliverable & Optional Sidecar Viewer
 
-- **Standalone Default (Always):** Deliver the downloaded/processed directory summary, structured dataset file (`.json`/`.csv`/`.xlsx`), and provenance verification summary (verified count, unverified/flagged rows, skipped papers).
+- **Lean On-Demand Outputs (Avoid Bloat):**
+  - **Default (salin/baca artikel):** Deliver **`artikel_bersih.md`** per paper (and hand off to `/sitaka-word` if the user asks for `.docx`).
+  - **Quote / Matrix Request:** Add **`matriks_kutipan.md`** (verbatim quote + page + citation + `full_text`/`preview` label).
+  - **Heavy Dataset (JSON/CSV/XLSX + `verify_provenance.py`):** Run **only when requested** (e.g., structured/quantitative extraction or `dataset_viewer`).
 - **Optional Interactive UI:** If the `scientific-literature` plugin's `dataset_viewer` MCP server is available, follow `curated_dataset_viewer` (`open_run` / `update_run`) to display the interactive filterable table. Never fail or block if the sidecar is unavailable.
 
 ## 4. Scope Boundaries & Handoffs (Zero Overlap)

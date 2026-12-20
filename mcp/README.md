@@ -45,7 +45,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 - `sitaka_polish` — Mode F: Bilingual Prose Polish & Anti-AI-Slop Audit (`text`, optional `language`, `strictness`).
 - `sitaka_publish` — Mode G: Journal Targeting, Peer-Review & Rebuttal (`manuscript_summary`, optional `venue_tier`, `stage`).
 - `sitaka_export` — Mode H: Manuscript Compilation & Lossless DOCX Export (`source_path`, optional `citation_style`, `paper_size`).
-- `sitaka_audit` — Mode I: Bibliography Audit & Claim Fact-Checking (`source_path`, optional `audit_scope`).
+- `sitaka_audit` — Mode I: Bibliography Audit & Claim Fact-Checking (`source_path` PDF/MD/DOCX or 1-DOI fast-path to `/sitaka-doi`, Parallel DOI Sweep, `M02` Shamela attribution check, 2-layer output, optional `audit_scope`).
 - `sitaka_extract` — Mode J: Full-Text Acquisition, PDF Decomposition & Dataset Curation (`target`, optional `stage`, `output_format`).
 - **Optional — Hide MCP Prompts (`SITAKA_DISABLE_MCP_PROMPTS=1`):** On platforms that already install Sitaka Agent Skills (`/sitaka-*`), set `"env": { "SITAKA_DISABLE_MCP_PROMPTS": "1" }` on the `sitaka-mcp` server entry to avoid duplicate `mcp:sitaka-mcp:*` slash commands. All tools and resources remain active while the `prompts` capability is omitted (`prompts/list` returns `[]`).
 

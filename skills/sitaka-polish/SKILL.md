@@ -22,7 +22,7 @@ Single Sitaka authority for editorial prose hygiene across **English** and **Ind
   3. Clean human prose only (never detector gaming or fake typos).
   4. Voice & register first: author voice profile overrides generic targets.
   5. First-person guardrail: forbidden to inject `saya`/`aku` outside quotes in Indonesian `akademik`/`ajar`.
-- **Non-Destructive Default:** Always write `*-polished.<ext>` beside the draft source (`03_draf/` or input folder). Never overwrite originals or `final`/`(done)` archives without explicit user approval.
+- **Non-Destructive Default:** Always write `*-polished.<ext>` beside the draft source (or workspace `AGENTS.md` override folder). Never overwrite originals or `final`/`(done)` archives without explicit user approval.
 
 ## 2. Input, Language & Register Router
 
@@ -45,9 +45,9 @@ Single Sitaka authority for editorial prose hygiene across **English** and **Ind
 
 ## 3. Standard Workflow
 
-1. **Baseline Diagnostics (ID ≥ 150 words):**
+1. **Baseline Diagnostics (ID ≥ 150 words; `<SKILL_DIR>` is this skill's directory):**
    ```powershell
-   python scripts/sitaka_metrics.py <input.md> --preset <preset>
+   python <SKILL_DIR>/scripts/sitaka_metrics.py <input.md> --preset <preset>
    ```
    *(If script cannot run, report `not measured`.)*
 2. **Targeted Editorial Pass:**
@@ -57,7 +57,7 @@ Single Sitaka authority for editorial prose hygiene across **English** and **Ind
 3. **Post-Edit Verification:** Re-run `sitaka_metrics.py` (max 1–2 loops). Verify paragraph count, citations, bibliography, epigraphs, years, and numeric sets match baseline.
 4. **DOCX Sync (when `.docx` input present):**
    ```powershell
-   python scripts/docx_sync.py <orig.docx> <polished.md> <out-polished.docx> --start "<Heading I text>" --end "<Notes/Refs heading>"
+   python <SKILL_DIR>/scripts/docx_sync.py <orig.docx> <polished.md> <out-polished.docx> --start "<Heading I text>" --end "<Notes/Refs heading>"
    ```
    Preserves B5/A4 layout, styles, fonts, inline bold/italic, superscript `[N]` markers, `<w:br/>` list items, and original `<w:document>` XML namespaces (`mc:Ignorable`).
 

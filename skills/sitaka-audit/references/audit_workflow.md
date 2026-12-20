@@ -102,6 +102,13 @@ metadata:
 
 -   Set `OUTPUT_DIR="<artifact_dir>"` so all intermediate and final outputs are
     written under the artifact directory.
+-   **DOCX input** (Word manuscript): Run the bundled stdlib converter to preserve body headings, tables, `word/footnotes.xml`, and `word/endnotes.xml`:
+
+    ```bash
+    python ./scripts/docx_to_markdown.py --input "<path/to/file.docx>" --output "${OUTPUT_DIR}/manuscript.md"
+    ```
+
+    Set `INPUT_PATH="${OUTPUT_DIR}/manuscript.md"`. Record the printed `footnotes=` / `endnotes=` count (flag if `0` when inline `[N]` notes appear as plain text).
 -   **PDF input** (full manuscript or reference-only PDF): Save `manuscript.pdf`
     in the artifact directory and set
     `INPUT_PATH="<artifact_dir>/manuscript.pdf"`.
@@ -129,8 +136,10 @@ metadata:
     Needs web search: 3 (ref-4, ref-10, ref-53)
     ```
 
+-   **Parallel DOI Sweep (Mandatory for ALL DOIs):** After `check_existence.py` completes, call `sitaka-mcp` `verify_doi` in parallel for **every** DOI present in the bibliography/notes — **including books, monographs, and reports marked `SKIPPED` by `check_existence.py`**. Check `is_retracted`, `status`, and `mismatch_report` (`expected_title`, `expected_author`, `expected_year`) to catch HTTP 404/fabricated DOIs, wrong-book DOIs, and edition-year mismatches.
+-   **Classical Heritage Verification (`M02`):** Whenever classical Arabic/Islamic books are cited, query `shamela-mcp` (`shamela_find` / `shamela_open`) to verify book existence, exact chapter/page, and whether attributed proverbs/quotes appear affirmatively in the cited volume.
 -   **Agentic Web Search**: Follow [Web Search](references/web_search.md) for
-    each reference on the `Needs web search` line, and for no other reference.
+    each remaining reference on the `Needs web search` line not already resolved by `verify_doi` or `shamela-mcp`, and for no other reference.
     These are the references whose status is still `MAJOR_INCONSISTENCY` after
     CrossRef and OpenAlex, and the `SKIPPED` ones (blog posts, tweets, datasets,
     software, and other non-paper sources). Then re-run `uv run
@@ -274,15 +283,13 @@ failed during extraction. If there is an error for a small number of references
 (<20%) you can just proceed to the next step; otherwise try again once, and if
 it fails again ask the user for help.
 
-## Step 4: Present Results in Citations Viewer
+## Step 4: Present Results (2-Layer Output + Optional Viewer)
 
-Read and follow the `citation-check-viewer` skill to load the audit in the
-Citations Viewer via `load_audit`, passing bare file names for files in the
-artifact directory (`extraction.json`, `verification.json`, `manuscript.pdf` or
-`manuscript.md` as `manuscriptPath`, and `fact_check.json` only when Step 3 ran;
-omit `factCheckPath` when Steps 2 and 3 were skipped). Do not create a separate
-`audit_report.json` or HTML report, and do not produce any other summary or
-report than via the citation viewer.
+Always deliver the **2-Layer Output** standard from `SKILL.md`:
+
+-   **Layer 1 — Chat Summary (Concise):** Total counts (`VERIFIED`, `MISMATCH`, `NOT_FOUND`, `RETRACTED`, `UNCHECKABLE`), critical findings only, draft-comparison note when >1 file was audited, clickable link to `audit_report.md`, and recommended next action.
+-   **Layer 2 — Full Report Artifact:** Write `${OUTPUT_DIR}/audit_report.md` containing the executive summary table, complete DOI audit table, non-DOI/Shamela/local-source table, claim fact-check table with verbatim evidence quotes, citation diff across draft versions (if >1 file), and prioritized actionable fixes — alongside validated `extraction.json`, `verification.json`, and `fact_check.json` (when Step 3 ran).
+-   **Optional Citations Viewer:** If `citations_viewer_mcp` is available, read and follow the `citation-check-viewer` skill to load the audit via `load_audit`, passing bare file names (`extraction.json`, `verification.json`, `manuscript.pdf` or `manuscript.md` as `manuscriptPath`, and `fact_check.json` only when Step 3 ran; omit `factCheckPath` when Steps 2 and 3 were skipped). Never fail or block if the viewer sidecar is unavailable.
 
 ## Reference
 

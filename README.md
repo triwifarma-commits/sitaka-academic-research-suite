@@ -36,6 +36,8 @@
 - **Academic-Ready Citation UX (`/sitaka-cite`):** Two-layer output keeps chat clean with ready-to-paste APA 7th prose, a pure bibliography (Prestige Firewall), and one-step handoffs to `/sitaka-word` (`.docx`), `.bib`/`.ris`, and `/sitaka-polish` — while archiving 6 variations, verbatim evidence tables, Routing Plans, and reconciliation funnels in Markdown.
 - **Lean Gap Analysis & Non-Destructive Audit (`/sitaka-gap`):** Two-layer output separates concise chat summaries from portable Markdown reports (`_gap.md` for D1 with light-touch matrix reuse; `_audit.md` for D2 with quick citation/length checks, drop-in revisions, and zero-overlap handoffs).
 - **Guided Modular Drafting (`/sitaka-write`):** Mini-interview (`ask_question`) locks topic, mode (IMRaD vs. Essay), language, and outline before drafting; orchestrates two-tiered pre-writing gates (`/sitaka-research`, `verify_doi`, `/sitaka-extract`, `/sitaka-gap` D1) and automatically runs lite `/sitaka-audit` + `/sitaka-polish` on every finished draft.
+- **3-Gate Journal Publishing (`/sitaka-publish`):** Locks target venue & official guidelines before editing, runs stdlib pre-flight hygiene (`manuscript_stats.py` dual word/char counts, `[^N]` parity, dash/blinding checks) + mock peer review, and packages venue-specific blinded/named submission folders.
+- **Hardened Audit & Lean Extraction (`/sitaka-audit`, `/sitaka-extract`):** Single-DOI fast-path to `/sitaka-doi`, stdlib `.docx` + Indonesian bibliography headings, parallel `verify_doi` sweep, Shamela `M02` checks, plus completeness-checked `artikel_bersih.md` clean copies (`academic_helper.py`).
 - **25 Databases + Specialized Companions:** Query **18 free scholarly databases** out of the box with just 1 email — plus optional keys for Scopus, Springer Nature, IEEE Xplore, NASA ADS / SciX, and Web of Science. Includes **SUPP.AI** (supplement–drug interactions) and **Maktabah al-Shamela** (8,000+ classical Arabic & Islamic texts).
 - **1-Line Install + Desktop Setup Wizard:** No repo clone or manual JSON editing. Install in one command, enter one email, validate optional API keys live, and sync skills + MCP configs safely with automatic `*.bak.<timestamp>` backups.
 - **Multi-Agent Ready:** Works natively across **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, **GitHub Copilot**, **Shared Agents** (`~/.agents/skills/`), and **Standalone CLI**.
@@ -54,10 +56,10 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 | **D. Gap Analysis & Revision** | [`/sitaka-gap`](skills/sitaka-gap/SKILL.md) | Maps literature gaps or audits a manuscript draft | Two-layer output (chat + `.md`): 3-Axis Gap Map (D1) or 9-Dim Audit + drop-in revisions (D2) with zero-overlap handoffs |
 | **E. Academic Drafting** | [`/sitaka-write`](skills/sitaka-write/SKILL.md) | Modular drafting orchestrator (mini-interview, two-track pre-write, IMRaD/essay) | Source-grounded draft + auto lite-audit & `/sitaka-polish` + 1:1 APA 7th bibliography |
 | **F. Bilingual Prose Polish** | [`/sitaka-polish`](skills/sitaka-polish/SKILL.md) | Refines EN/ID prose (`.md`, `.docx`, or text), removes AI-slop & calques with auto-preset | Non-destructive `*-polished` file (XML-safe `.docx` via `docx_sync.py`) + 4-block metrics & audit report |
-| **G. Journal Publishing** | [`/sitaka-publish`](skills/sitaka-publish/SKILL.md) | Targets SINTA/OJS or Scopus/WoS, mock review, rebuttal | Guideline table, mock desk-reject report, blinded pack, rebuttal matrix |
-| **H. Compilation & DOCX Export** | [`/sitaka-word`](skills/sitaka-word/SKILL.md) | Merges multi-chapter Markdown with APA 7th dedup | Unified `.md` (0 orphan refs) + 1-column A4 `.docx` |
-| **I. Bibliography Audit** | [`/sitaka-audit`](skills/sitaka-audit/SKILL.md) | Detects fabricated refs & fact-checks claims vs PDFs | Validated verification JSON + claim-level audit report |
-| **J. Full-Text & Data Extraction** | [`/sitaka-extract`](skills/sitaka-extract/SKILL.md) | Downloads PDFs/supplements & curates structured datasets | Downloaded corpus, `paper_manifest.json`, JSON/CSV/XLSX dataset |
+| **G. Journal Publishing** | [`/sitaka-publish`](skills/sitaka-publish/SKILL.md) | 3-gate workflow (Target Lock → Pre-Flight Hygiene via `manuscript_stats.py` & Mock Review → Submission Pack) + optional rebuttal | `sitaka_publish_report.md`, `<journal_slug>/` blinded/named pack, guideline table, mock review, rebuttal matrix |
+| **H. Compilation & DOCX Export** | [`/sitaka-word`](skills/sitaka-word/SKILL.md) | Multi-chapter merge, native `word/footnotes.xml`, 10 academic/book/RTL presets, `--blind` scrub | Unified `.md` (0 orphan refs/notes) + verified 1-column A4 `.docx` |
+| **I. Bibliography Audit** | [`/sitaka-audit`](skills/sitaka-audit/SKILL.md) | Audits PDF/MD/DOCX (EN/ID headings), Parallel DOI Sweep (`verify_doi`), Shamela (`M02`), claim fact-check, 1-DOI fast-path → `/sitaka-doi` | 2-layer output (concise chat + `audit_report.md` & validated JSON; optional viewer) |
+| **J. Full-Text & Data Extraction** | [`/sitaka-extract`](skills/sitaka-extract/SKILL.md) | Downloads PDFs/supplements, detects `full_text`/`preview_suspected`/`scanned_or_ocr_needed`, searches cross-line quotes (`academic_helper.py`) | Default `artikel_bersih.md`, `matriks_kutipan.md` on request, optional JSON/CSV/XLSX dataset |
 
 ### Companion Modules & Bundled GSD Suite
 - **SUPP.AI** — Live or offline (`SUPP_AI_DATA_DIR`) biomedical supplement–drug interaction lookup with evidence level and `RETRACTED` flags.
@@ -111,7 +113,7 @@ sitaka-research setup
 ```mermaid
 flowchart TD
     User["User / AI Agent (Antigravity, Hermes, Claude, Codex, CLI)"] --> Entry["SKILL.md / CLI (sitaka-research)"]
-    Entry --> Wizard["4-Stage Setup Wizard & MCP Auto-Setup (setup_wizard.py)"]
+    Entry --> Wizard["4-Stage Setup Wizard (setup_core.py / setup_cli.py / setup_gui.py)"]
     Wizard --> Env[".env (synced from .env.example)"]
     Entry --> Router["Async Provider Router (25 Providers)"]
     Router --> T1["Tier 1: Free / Polite / Public Pool (18 Providers)"]
@@ -119,7 +121,7 @@ flowchart TD
     Router --> T3["Tier 3: Freemium / Inst. Email / Paid-Only (4 Providers)"]
     Router --> Norm["Normalizer & DOI Deduplicator"]
     Norm --> Out["JSON / Terminal / Citation Matrix"]
-    Out --> Author["Sitaka Modes E-J (Write, Polish, Publish, Export, Audit, Extract)"]
+    Out --> Author["Sitaka Modes E-J (Write, Polish, Publish, Word, Audit, Extract)"]
     User --> GSD["Sitaka GSD Suite (27 Workflows, 12 GSD Skills, 5 Agents)"]
 ```
 

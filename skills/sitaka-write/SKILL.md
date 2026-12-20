@@ -26,7 +26,7 @@ Execute only missing steps (never repeat work already verified in the supplied c
 
 - **Journal IMRaD Track (`--preset akademik`):**
   1. `/sitaka-research` (Mode A; include `shamela_search` for `M02` classical Arabic/Islamic topics) — *skip if a verified matrix is supplied*.
-  2. `verify_doi` / `/sitaka-audit` metadata pre-check on key DOIs (registry data overrides secondary notes; never cite `RETRACTED` works) + `/sitaka-extract` OA PDF download when page-level quotes or deep empirical stats are needed.
+  2. `verify_doi` / `/sitaka-audit` metadata pre-check on key DOIs (registry data overrides secondary notes; never cite `RETRACTED` works) + `/sitaka-extract` OA PDF download (`artikel_bersih.md` / `academic_helper.py find` for verified page-level quotes or deep empirical stats).
   3. `/sitaka-gap` (Sub-Mode D1, 3-axis research gap map) — *skip if a verified gap report is supplied*.
   4. **Outline Lock:** Present a non-redundant section-by-section outline for quick user confirmation via `ask_question` before drafting.
 - **Reflective Essay Track (`--preset semiformal`):**
