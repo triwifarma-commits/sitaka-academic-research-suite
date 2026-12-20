@@ -4,6 +4,19 @@ Reference rubric for `/sitaka-publish` Phase 2 to stress-test manuscript readine
 
 ---
 
+## 0. Pre-Flight Hygiene Checklist (Run Before Scoring)
+
+| # | Check | Tool / Method | Pass Indicator |
+| :-: | :--- | :--- | :--- |
+| 1 | **Dual Length Metrics** | `python scripts/manuscript_stats.py <file.md>` | Both **words** and **characters with spaces** (`abstract`, `body`, `footnotes`, `refs`, `total excl. abstract`) fit official limits |
+| 2 | **Citation & Note Parity** | `manuscript_stats.py` + manual APA check | `missing_defs == []`, `unused_defs == []`, 1:1 inline-to-bibliography match |
+| 3 | **Bibliography Sanity** | `sitaka-mcp` `verify_doi` spot-check | Zero platform names as journals (e.g., *DergiPark*), *PkM* venues flagged, PDF-vs-Crossref year mismatches noted, publisher cities verified |
+| 4 | **Prose & Dash Hygiene** | `manuscript_stats.py` + `sitaka_metrics.py --preset akademik` | `0` prose em dashes (`—`), zero chatbot residue, consistent US/UK spelling |
+| 5 | **Scope Fit Reality** | Compare manuscript method vs venue *Aims & Scope* | No fieldwork/excavation-only mismatch for literature/synthetic manuscripts |
+| 6 | **Blinding Check** | `manuscript_stats.py` `blinding_leaks` | Zero author emails, ORCIDs, grant IDs, or acknowledgments in blinded copy |
+
+---
+
 ## 1. Editor-in-Chief Desk-Reject Gate
 
 Rate each of the 6 gates as **Pass / Moderate Risk / Desk-Reject Risk**:

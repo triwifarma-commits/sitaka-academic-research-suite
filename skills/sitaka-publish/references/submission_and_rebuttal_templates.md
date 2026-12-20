@@ -58,7 +58,17 @@ Hormat kami,
 - [ ] Move author names, affiliations, emails, and ORCIDs exclusively to a separate `Title_Page` file.
 - [ ] Mask *Acknowledgments*, grant numbers, and identifying research-site names (e.g., `[Institution A]`).
 - [ ] Convert first-person self-citations to third person (change *"As we previously showed (Author, 2023)"* to *"Author (2023) previously showed..."*).
-- [ ] Strip author metadata properties from `.docx` / `.pdf` files (in `/sitaka-word`, omit `--author`, `--affiliation`, and `--email`).
+- [ ] Strip author metadata properties from `.docx` / `.pdf` files (in `/sitaka-word`, omit `--author`, `--affiliation`, and `--email`, and pass `--blind`).
+
+### A2. Venue Upload Profile & Required Official Forms
+- **Upload Profile (confirm from official guidelines before packaging):**
+  - *Strict Blinded Day-1:* anonymized `.docx`/`.pdf` only; `Title_Page` and *Acknowledgments* uploaded separately (e.g., *PAM*, OJS double-blind venues).
+  - *Initial Named + Stage-3 Blinded:* named `.docx`/`.pdf` sent to editorial office **plus** optional clean blinded copy ready for peer review (e.g., *Études et Travaux*).
+- **Required Official Forms (attach direct official download URLs in `submission_pack.md`):**
+  - [ ] Signed **Author Declaration** (single-author vs multi-author PDF).
+  - [ ] **Creative Commons Licence Selection** form (at submission) & **Non-exclusive Licence Agreement** (post-acceptance).
+  - [ ] **Suggested Peer Reviewers** list (when mandated, e.g., 3 reviewers with institutional emails and zero COI).
+  - [ ] **Abbreviations List** (e.g., IFAO/field-standard codes) & **Separate Table/Figure Files** (if mandated; confirm max width in `cm`).
 
 ### B. Standard Compliance Statement Blocks (Select Per Venue Guidelines)
 - **Author Contributions (CRediT):** *Conceptualization, Methodology, Investigation, Data Curation, Writing – Original Draft, Writing – Review & Editing, Supervision.*
