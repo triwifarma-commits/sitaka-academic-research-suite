@@ -60,26 +60,26 @@ flowchart LR
 ### Example Prompts (Copy-Paste Ready)
 
 - **Mode A (`/sitaka-research`):**
-  `/sitaka-research dopamine reward prediction error in gacha games and online gambling`
+  `/sitaka-research digital reading formats and reading comprehension among university students`
 - **Mode B (`/sitaka-cite`):**
-  `/sitaka-cite "Variable-ratio schedules sustain compulsive betting even when expected monetary value is negative."`
+  `/sitaka-cite "Students who read long academic texts in print tend to show stronger reading comprehension than those reading on screens."`
 - **Mode C (`/sitaka-doi`):**
   `/sitaka-doi 10.1186/1744-9081-6-24`
 - **Mode D (`/sitaka-gap`):**
-  - *D1 (Gap Map):* `/sitaka-gap ./sitaka_output/research/2026-12-19_dopamine-gacha.md`
-  - *D2 (Draft Audit):* `/sitaka-gap audit and revise ./sitaka_output/drafts/2026-12-19_dopamine-gacha.md`
+  - *D1 (Gap Map):* `/sitaka-gap ./sitaka_output/research/2026-12-21_digital-reading.md`
+  - *D2 (Draft Audit):* `/sitaka-gap audit and revise ./sitaka_output/drafts/2026-12-21_digital-reading.md`
 - **Mode E (`/sitaka-write`):**
-  - *From verified matrix:* `/sitaka-write draft an IMRaD literature review from ./sitaka_output/research/2026-12-19_dopamine-gacha.md`
+  - *From verified matrix:* `/sitaka-write draft an IMRaD literature review from ./sitaka_output/research/2026-12-21_digital-reading.md`
   - *Topic only (triggers Stage 0 mini-interview + research + Gap D1 + Outline Lock):* `/sitaka-write --preset akademik legal framework of asteroid mining`
-  - *References only (triggers focus-angle & outline mini-interview):* `/sitaka-write propose 2–3 angles and draft an essay from ./02_referensi/matrix.csv`
+  - *References only (triggers focus-angle & outline mini-interview):* `/sitaka-write propose 2–3 angles and draft an essay from ./sitaka_output/research/matrix.csv`
   - *Comparative study (activates Dual-Table structure):* `/sitaka-write --preset akademik compare international space law and Islamic mining fiqh`
 - **Mode F (`/sitaka-polish`):**
-  - *Markdown (auto-preset or explicit):* `/sitaka-polish ./sitaka_output/drafts/2026-12-19_dopamine-gacha.md --preset akademik`
+  - *Markdown (auto-preset or explicit):* `/sitaka-polish ./sitaka_output/drafts/2026-12-21_digital-reading.md --preset akademik`
   - *Paired `.md` + `.docx` (syncs body via `scripts/docx_sync.py`):* `/sitaka-polish manuscript_B5.docx manuscript.md`
 - **Mode G (`/sitaka-publish`):**
   `/sitaka-publish ./manuscript.md` *(Gate 1 locks target journal & official guidelines → Gate 2 runs `manuscript_stats.py` + mock review → Gate 3 builds `<journal_slug>/` submission pack)*
 - **Mode H (`/sitaka-word`):**
-  `/sitaka-word ./sitaka_output/drafts/2026-12-19_dopamine-gacha.md`
+  `/sitaka-word ./sitaka_output/drafts/2026-12-21_digital-reading.md`
 - **Mode I (`/sitaka-audit`):**
   `/sitaka-audit ./my_paper/manuscript.pdf` *(or `.docx` — supports `Daftar Pustaka` & `footnotes.xml`; a single DOI auto-routes to `/sitaka-doi`)*
 - **Mode J (`/sitaka-extract`):**
