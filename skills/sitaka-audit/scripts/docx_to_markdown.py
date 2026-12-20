@@ -7,9 +7,9 @@ Uses only the Python standard library so it runs without extra dependencies.
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
