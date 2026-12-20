@@ -28,7 +28,7 @@ Verify a single scholarly work against official bibliographic metadata and emit 
 - **Title:** Exact title
 - **Authors:** Complete author list
 - **Publication:** Venue · Year · Vol(Issue):Pages · Publisher (`unavailable in metadata` if missing)
-- **Access:** OA PDF ([PDF](...) · HTTP status) | Citations: N (source)
+- **Access:** OA PDF ([PDF](https://...) · HTTP status) | Citations: N (source)
 - **Sources:** `<ok>` (404: `<not_found>`)
 
 > **Abstract (Verbatim):** Verbatim abstract or `Unavailable in metadata`
