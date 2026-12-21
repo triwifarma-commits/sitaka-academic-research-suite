@@ -3,7 +3,7 @@ set -eu
 
 CLI_MODE=0
 NO_WIZARD=0
-DEFAULT_REF="v1.2.0"
+DEFAULT_REF="v1.3.0"
 REF=""
 SHA256=""
 
