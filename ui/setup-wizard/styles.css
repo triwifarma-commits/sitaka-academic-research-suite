@@ -941,3 +941,39 @@ details[open] > summary::before {
     padding-left: 16px;
   }
 }
+
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--sitaka-info-border);
+  background: var(--sitaka-info-bg);
+  color: var(--sitaka-text-primary);
+}
+
+.update-banner-body {
+  min-width: 240px;
+  flex: 1 1 320px;
+}
+
+.update-banner-cmd {
+  margin-top: 6px;
+}
+
+.update-banner-cmd code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

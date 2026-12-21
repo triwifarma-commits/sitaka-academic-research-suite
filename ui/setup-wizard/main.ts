@@ -57,6 +57,16 @@ interface MendeleyLogin {
   error?: string;
 }
 
+interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  published_at?: string;
+  upgrade_command: string;
+  source?: string;
+}
+
 interface WizardState {
   env_path: string;
   env_exists: boolean;
@@ -80,6 +90,7 @@ interface WizardState {
   mendeley_auth_tool?: boolean;
   global_cli_available?: boolean;
   detected_hosts?: string[];
+  update?: UpdateInfo | null;
   skills_source_available?: boolean;
   skills_installed_hosts?: string[];
   shared_skills_target?: string;
@@ -221,6 +232,59 @@ let pendingClearVar: string | null = null;
 let busyRestoreFocus: FocusSnapshot | null = null;
 let overviewFilter: OverviewFilter = "all";
 let overviewQuery = "";
+let dismissedUpdateVersion: string | null = null;
+let updateCopied = false;
+
+function readDismissedUpdateVersion(): string | null {
+  if (dismissedUpdateVersion) return dismissedUpdateVersion;
+  try {
+    const saved = /(?:^|; )sitaka_dismissed_update=([^;]*)/.exec(document.cookie);
+    if (saved) return saved[1];
+    return window.localStorage.getItem("sitaka_dismissed_update");
+  } catch {
+    return null;
+  }
+}
+
+function saveDismissedUpdateVersion(version: string): void {
+  dismissedUpdateVersion = version;
+  try {
+    // The standalone wizard gets a new port each run: cookies are shared across ports, localStorage is not.
+    document.cookie = `sitaka_dismissed_update=${version}; Max-Age=31536000; Path=/; SameSite=Strict`;
+    window.localStorage.setItem("sitaka_dismissed_update", version);
+  } catch {
+    // Ignore storage restrictions inside sandboxed iframes.
+  }
+}
+
+function renderUpdateBanner(): string {
+  const info = state?.update;
+  if (!info || !info.update_available) return "";
+  if (readDismissedUpdateVersion() === info.latest_version) return "";
+  const safeUrl = info.release_url.startsWith("https://github.com/triwifarma-commits/sitaka-academic-research-suite/releases/")
+    ? info.release_url
+    : "";
+  const notesLink = safeUrl && canOpenLinks
+    ? `<button type="button" class="btn ghost" data-open-url="${esc(safeUrl)}">Release Notes</button>`
+    : "";
+  return `
+    <div class="update-banner" role="status" aria-live="polite">
+      <div class="update-banner-body">
+        <strong>Sitaka v${esc(info.latest_version)} is available</strong>
+        <span class="muted"> (installed: v${esc(info.current_version)})</span>
+        <div class="update-banner-cmd">
+          <code>${esc(info.upgrade_command)}</code>
+        </div>
+        <div class="muted">Close AI apps that use sitaka-mcp before you upgrade. A running server can block it.</div>
+      </div>
+      <div class="update-banner-actions">
+        <button type="button" class="btn" id="btn-copy-upgrade-cmd">${updateCopied ? "Copied" : "Copy upgrade"}</button>
+        ${notesLink}
+        <button type="button" class="btn ghost" id="btn-dismiss-update" aria-label="Dismiss update notice">&times;</button>
+      </div>
+    </div>
+  `;
+}
 let bulkTestProgress: string | null = null;
 let wizardClosed = false;
 const revealedVars = new Set<string>();
@@ -681,6 +745,7 @@ function renderOverview(): string {
       : "Every database is set up. Connect your AI app in Step 4.";
 
   return `
+    ${renderUpdateBanner()}
     <section class="card">
       <h2>${state.ready_count} of ${state.total_providers} databases ready</h2>
       <p class="guide-note">${hint}</p>
@@ -1683,6 +1748,26 @@ function render(): void {
 }
 
 function bindOverviewTableActions(): void {
+  root.querySelector("#btn-copy-upgrade-cmd")?.addEventListener("click", async () => {
+    const cmd = state?.update?.upgrade_command;
+    if (!cmd) return;
+    const ok = await copyText(cmd);
+    if (ok) {
+      updateCopied = true;
+      banner = { kind: "ok", text: "Upgrade command copied to clipboard." };
+    } else {
+      banner = { kind: "warn", text: "Clipboard copy blocked by host; select and copy manually." };
+    }
+    render();
+  });
+
+  root.querySelector("#btn-dismiss-update")?.addEventListener("click", () => {
+    const latest = state?.update?.latest_version;
+    if (!latest) return;
+    saveDismissedUpdateVersion(latest);
+    render();
+  });
+
   root.querySelector("#btn-reset-overview-filter")?.addEventListener("click", () => {
     overviewFilter = "all";
     overviewQuery = "";

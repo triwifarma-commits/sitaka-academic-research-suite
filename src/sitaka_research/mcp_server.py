@@ -40,6 +40,7 @@ from .setup_core import (
 )
 from .shamela import VALID_DIFFICULTIES, open_shamela_page, search_shamela
 from .supp_ai import query_supp_ai
+from .update_check import check_for_update
 
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 RFC5424_LOG_LEVELS = ("debug", "info", "notice", "warning", "error", "critical", "alert", "emergency")
@@ -401,6 +402,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "supp_ai": {"type": "object"},
                 "server_version": {"type": "string"},
                 "python_version": {"type": "string"},
+                "update": {"type": ["object", "null"]},
             },
             "required": ["ready_count", "total_providers", "modes", "tools"],
         },
@@ -863,7 +865,11 @@ def _refresh_env_if_changed() -> None:
 
 
 def _doctor_payload() -> dict[str, Any]:
-    return collect_doctor_status()
+    payload = collect_doctor_status()
+    update_info = check_for_update()
+    if update_info is not None:
+        payload["update"] = update_info
+    return payload
 
 
 def _tool_result(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
@@ -990,6 +996,9 @@ async def _call_tool_async(
     progress: Optional[ProgressCallback] = None,
 ) -> dict[str, Any]:
     _refresh_env_if_changed()
+    if name in ("doctor", "open_setup_wizard") or name.startswith("setup_wizard_"):
+        # Fill the update cache off the event loop; the payload builders below then read it without network I/O.
+        await asyncio.to_thread(check_for_update)
 
     if name == "list_providers":
         rows = list_provider_statuses()
@@ -1583,6 +1592,8 @@ class SitakaMCPServer:
                         ]
                     },
                 }
+            if uri == "sitaka://config/status":
+                await asyncio.to_thread(check_for_update)
             payload = _read_resource_payload(uri)
             if payload is None:
                 return {

@@ -107,6 +107,8 @@ sitaka-research setup
 ```
 
 > Pass `--cli` for the interactive terminal wizard, or `--no-wizard` / `-NoWizard` to skip launching setup. Both installers default to release tag `v1.2.0`, accept `-Ref` / `--ref` (tag, 40-char commit SHA, or branch such as `main`), and support SHA-256 verification via `.\install.ps1 -Sha256 <64-hex>` or `./install.sh --sha256 <64-hex>`.
+>
+> **Stay updated:** Click **Watch → Custom → Releases** on GitHub for email notifications on new releases. `sitaka-research doctor`, `sitaka-mcp`, and the Setup Wizard also check `releases/latest` at most once every 24 hours (disable with `SITAKA_NO_UPDATE_CHECK=1`). Close AI apps that use `sitaka-mcp` before upgrading, because a running server can block the install.
 
 ---
 

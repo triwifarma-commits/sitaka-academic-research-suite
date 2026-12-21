@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Release notification:** `sitaka-research doctor`, the `doctor` MCP tool, and the Setup Wizard Overview report a newer GitHub release with its notes and upgrade command. The check runs at most once every 24 hours, waits at most 2 seconds, and sends only the installed version. Set `SITAKA_NO_UPDATE_CHECK=1` to turn it off.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

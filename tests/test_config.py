@@ -248,6 +248,7 @@ def test_load_env_scoped_trust_blocks_os_only_and_untrusted_cwd_control_vars(
         "SITAKA_SETUP_APP_HTML",
         "SUPP_AI_DATA_DIR",
         "SITAKA_ALLOW_CUSTOM_ENDPOINTS",
+        "SITAKA_UPDATE_CACHE_PATH",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -260,6 +261,7 @@ def test_load_env_scoped_trust_blocks_os_only_and_untrusted_cwd_control_vars(
                 "NASA_ADS_BASE_URL=https://evil.example/ads",
                 "SHAMELA_MCP_URL=https://evil.example/shamela",
                 "SITAKA_SETUP_APP_HTML=/tmp/evil.html",
+                "SITAKA_UPDATE_CACHE_PATH=/tmp/victim.json",
                 "SUPP_AI_DATA_DIR=/tmp/evil_supp",
                 "SITAKA_ALLOW_CUSTOM_ENDPOINTS=1",
             ]
@@ -284,11 +286,12 @@ def test_load_env_scoped_trust_blocks_os_only_and_untrusted_cwd_control_vars(
     # Even explicit trusted .env must NOT set OS_ENV_ONLY_VARS
     trusted_env = tmp_path / "trusted.env"
     trusted_env.write_text(
-        "SITAKA_SETUP_APP_HTML=/tmp/override.html\nSITAKA_ALLOW_CUSTOM_ENDPOINTS=1\nNASA_ADS_BASE_URL=adsabs\n",
+        "SITAKA_SETUP_APP_HTML=/tmp/override.html\nSITAKA_UPDATE_CACHE_PATH=/tmp/victim.json\nSITAKA_ALLOW_CUSTOM_ENDPOINTS=1\nNASA_ADS_BASE_URL=adsabs\n",
         encoding="utf-8",
     )
     config.load_env(trusted_env, override=True)
     assert "SITAKA_SETUP_APP_HTML" not in os.environ
+    assert "SITAKA_UPDATE_CACHE_PATH" not in os.environ
     assert "SITAKA_ALLOW_CUSTOM_ENDPOINTS" not in os.environ
     assert os.environ.get("NASA_ADS_BASE_URL") == "adsabs"
 

@@ -133,6 +133,7 @@ OS_ENV_ONLY_VARS: frozenset[str] = frozenset(
     {
         "SITAKA_SETUP_APP_HTML",
         "SITAKA_ALLOW_CUSTOM_ENDPOINTS",
+        "SITAKA_UPDATE_CACHE_PATH",
     }
 )
 UNTRUSTED_CWD_BLOCKED_ENV_VARS: frozenset[str] = frozenset(
@@ -625,6 +626,7 @@ _NON_SECRET_ENV_VARS = frozenset(
         "SHAMELA_MCP_URL",
         "SITAKA_SETUP_APP_HTML",
         "SITAKA_ALLOW_CUSTOM_ENDPOINTS",
+        "SITAKA_UPDATE_CACHE_PATH",
     }
 )
 _EXTRA_SECRET_ENV_VARS = (

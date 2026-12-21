@@ -35,6 +35,7 @@ from .config import (
     resolve_nasa_ads_base_url,
     validate_wos_database_id,
 )
+from .update_check import check_for_update
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ASSETS_DIR = Path(__file__).resolve().parent / "_assets"
@@ -1992,6 +1993,7 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
         "mendeley_duplicates": find_mendeley_duplicates(list(VALID_HOSTS)),
         "global_cli_available": shutil.which("sitaka-research") is not None,
         "detected_hosts": detect_installed_hosts(),
+        "update": check_for_update(),
         "skills_source_available": (resolve_assets_root() / "SKILL.md").is_file(),
         "skills_installed_hosts": skills_installed_hosts,
         "shared_skills_target": str(_skill_platform_paths()["shared"]),

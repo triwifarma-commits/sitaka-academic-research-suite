@@ -20,6 +20,7 @@ from .providers.registry import PROVIDERS, collect_doctor_status, list_provider_
 from .resolver import VALID_ID_TYPES, resolve_identifier, verify_doi
 from .shamela import VALID_DIFFICULTIES, open_shamela_page, search_shamela
 from .supp_ai import query_supp_ai, search_supp_ai_agents
+from .update_check import check_for_update
 
 MIN_LIMIT = 1
 MAX_LIMIT = 50
@@ -112,6 +113,9 @@ def cmd_list_providers(as_json: bool = False) -> int:
 
 def cmd_doctor(as_json: bool = False) -> int:
     payload = collect_doctor_status()
+    update_info = check_for_update()
+    if update_info is not None:
+        payload["update"] = update_info
     if as_json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
@@ -169,6 +173,16 @@ def cmd_doctor(as_json: bool = False) -> int:
             spec = PROVIDER_SPECS_BY_ID.get(r["id"])
             name = spec.name if spec else r["id"]
             console.print(f"  - {name} ({', '.join(r['env_vars'])}) -> {r['signup_url']}", markup=False)
+    if update_info and update_info.get("update_available"):
+        console.print(
+            f"\n[yellow]Update available:[/yellow] v{escape(str(update_info['current_version']))} "
+            f"-> v{escape(str(update_info['latest_version']))}"
+        )
+        # soft_wrap keeps the URL and command on one logical line, so they copy intact.
+        console.print(f"  Release notes: {update_info['release_url']}", markup=False, soft_wrap=True)
+        console.print("  Close AI apps that use sitaka-mcp first; a running server can block the upgrade.", markup=False)
+        console.print(f"  Upgrade:       {update_info['upgrade_command']}", markup=False, soft_wrap=True)
+        console.print("  (Disable with SITAKA_NO_UPDATE_CHECK=1)", markup=False)
     return 0
 
 
