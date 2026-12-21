@@ -59,7 +59,7 @@ metadata:
     (`flash_lite`, `flash`, `pro`), `inherit` (active conversation model), and
     concrete model IDs or display names from the Language Server catalog (such
     as `gemini-4-hydrogen`).
-6.  **Required Skills**: `uv`, `paper-finder`, `credentials`,
+6.  **Required Skills**: `uv`, `/sitaka-extract` (Step 2 only), `credentials`,
     `citation-check-viewer`.
 
 ## Core rules
@@ -67,7 +67,7 @@ metadata:
 -   Use `check_existence.py` for reference metadata verification,
     [Web Search](references/web_search.md) (`search_web` and `read_url_content`)
     for the references it lists on its `Needs web search` line, and the
-    `paper-finder` skill for full-text PDF retrieval. Never use `curl` or
+    `/sitaka-extract` skill for full-text PDF retrieval. Never use `curl` or
     `wget`.
 -   Write all output to files (`--output` or `> file.json`) to keep the context
     window small.
@@ -102,6 +102,13 @@ metadata:
 
 -   Set `OUTPUT_DIR="<artifact_dir>"` so all intermediate and final outputs are
     written under the artifact directory.
+-   **DOCX input** (Word manuscript): Run the bundled stdlib converter to preserve body headings, tables, `word/footnotes.xml`, and `word/endnotes.xml`:
+
+    ```bash
+    python ./scripts/docx_to_markdown.py --input "<path/to/file.docx>" --output "${OUTPUT_DIR}/manuscript.md"
+    ```
+
+    Set `INPUT_PATH="${OUTPUT_DIR}/manuscript.md"`. Record the printed `footnotes=` / `endnotes=` count (flag if `0` when inline `[N]` notes appear as plain text).
 -   **PDF input** (full manuscript or reference-only PDF): Save `manuscript.pdf`
     in the artifact directory and set
     `INPUT_PATH="<artifact_dir>/manuscript.pdf"`.
@@ -129,8 +136,10 @@ metadata:
     Needs web search: 3 (ref-4, ref-10, ref-53)
     ```
 
+-   **Parallel DOI Sweep (Mandatory for ALL DOIs):** After `check_existence.py` completes, call `sitaka-mcp` `verify_doi` in parallel for **every** DOI present in the bibliography/notes — **including books, monographs, and reports marked `SKIPPED` by `check_existence.py`**. Check `is_retracted`, `status`, and `mismatch_report` (`expected_title`, `expected_author`, `expected_year`) to catch HTTP 404/fabricated DOIs, wrong-book DOIs, and edition-year mismatches.
+-   **Classical Heritage Verification (`M02`):** Whenever classical Arabic/Islamic books are cited, query `shamela-mcp` (`shamela_find` / `shamela_open`) to verify book existence, exact chapter/page, and whether attributed proverbs/quotes appear affirmatively in the cited volume.
 -   **Agentic Web Search**: Follow [Web Search](references/web_search.md) for
-    each reference on the `Needs web search` line, and for no other reference.
+    each remaining reference on the `Needs web search` line not already resolved by `verify_doi` or `shamela-mcp`, and for no other reference.
     These are the references whose status is still `MAJOR_INCONSISTENCY` after
     CrossRef and OpenAlex, and the `SKIPPED` ones (blog posts, tweets, datasets,
     software, and other non-paper sources). Then re-run `uv run
@@ -159,87 +168,40 @@ claim as defined in the Step 1 Entailment-Check Gate**. If a cited paper
 (`ref-N`) has no checkable claims in `${OUTPUT_DIR}/extraction.json`, do **not**
 attempt to download or convert that paper.
 
-Download PDFs for the remaining claim-grounding references using the
-`paper-finder` skill. Skip references that already have `ref-N.pdf` or
-`ref-N.md` from Step 1. Skip references that are not for a scientific paper (but
-e.g. a book, dataset, software, etc). Skip references that were not successfully
-matched in Step 1 (i.e. references that have a major mismatch or were not
-found). When inspecting the parsed claims and verification report from Step 1,
-read each file once in full to get all required information; avoid reading the
-files multiple times with different bits of python helper code. Download into
-`"${OUTPUT_DIR}/downloads"`.
+Skip references that already have `ref-N.pdf` or `ref-N.md` from Step 1, that are
+not scientific papers (books, datasets, software), or that Step 1 could not
+match. Read the claims and verification report once in full; do not re-read them
+with separate helper snippets.
 
-1.  **Bulk download via `paper-finder`** — Read the `paper-finder` skill,
-    complete its prerequisite checks (`.licenses/paper_finder_LICENSE.txt` and
-    optional `OPENALEX_API_KEY` / `USER_EMAIL` polite-pool check), and invoke
-    its `scripts/get_papers.py` in a single bulk call across all eligible
-    claim-grounding references:
+1.  **Hand off to `/sitaka-extract` (Phase 1).** This skill does not download
+    papers and does not run another skill's scripts. Give `/sitaka-extract`:
 
-    -   Build a JSON list of `TargetPaper` objects (e.g. saved to
-        `"${OUTPUT_DIR}/paper_finder_targets.json"`) using **only** verified
-        or extracted identifiers from Step 1 (`${OUTPUT_DIR}/verification.json`
-        and `${OUTPUT_DIR}/extraction.json` — never from parametric memory). Do
-        **not** add extra keys such as `ref_id` to `TargetPaper` objects (which
-        will raise a `TypeError`); instead, keep a parallel ordered list of
-        `ref-N` IDs in the exact same order as `paper_finder_targets.json` so
-        you can map each entry in `logs.json` (which preserves the input list
-        order) back to its `ref-N`. Omit any identifier field whose value is
-        empty or `null` (never pass `""`):
-        -   `openalex`: `openalex_id` (bare `W...` ID; strip any
-            `https://openalex.org/` prefix)
-        -   `doi`: `crossref_doi`, `matched_fields.doi.found`, or extracted
-            `doi` (bare `10.xxxx/...` without `doi:` or URL prefix)
-        -   `arxiv`: `arxiv_id` (bare arXiv ID without `arXiv:` prefix)
-        -   `title`: `matched_fields.title.found` or extracted `title`
-        -   `name_by`: set to the first non-null identifier field on that object
-            in priority order (`"doi"`, `"arxiv"`, `"openalex"`, `"title"`)
-        -   `content_needed`: `["fulltext_pdf"]`
-    -   Run `get_papers.py` using its path in the `paper-finder` skill
-        directory. Set `POLITE_HTTP_LOCK_DIR` to the `.polite_http` folder that
-        Step 1 reset, so stale rate-limit files elsewhere can't stall it:
+    -   an ordered target list in `"${OUTPUT_DIR}/fulltext_targets.json"`, built
+        **only** from identifiers in `verification.json` and `extraction.json`
+        (never from memory), in its documented target format and without extra
+        keys such as `ref_id`. Keep a parallel list of `ref-N` IDs in the same
+        order;
+    -   the download folder `"${OUTPUT_DIR}/downloads"`, and
+        `POLITE_HTTP_LOCK_DIR="${OUTPUT_DIR}/.polite_http"` so stale rate-limit
+        files elsewhere cannot stall it;
+    -   the request: full-text PDFs only, plus one completeness label per PDF
+        (`full_text`, `preview_suspected`, or `scanned_or_ocr_needed`).
 
-        ```bash
-        POLITE_HTTP_LOCK_DIR="${OUTPUT_DIR}/.polite_http" \
-          uv run <paper_finder_skill_dir>/scripts/get_papers.py \
-          --input_json_path "${OUTPUT_DIR}/paper_finder_targets.json" \
-          --download_dir "${OUTPUT_DIR}/downloads/paper_finder"
-        ```
+2.  **Take back its results.** Use the `logs.json` it returns (same order as the
+    target list):
 
-        In PowerShell (Windows), set the variable in the same command as
-        `uv run`, since each shell call may start a new session:
-
-        ```powershell
-        $env:POLITE_HTTP_LOCK_DIR = "${OUTPUT_DIR}/.polite_http"; uv run <paper_finder_skill_dir>/scripts/get_papers.py --input_json_path "${OUTPUT_DIR}/paper_finder_targets.json" --download_dir "${OUTPUT_DIR}/downloads/paper_finder"
-        ```
-
-        If `get_papers.py` raises `ValueError: Invalid ...` during upfront
-        identifier validation (for example, on a malformed extracted DOI or
-        arXiv ID), remove the offending identifier field from that target entry
-        in `paper_finder_targets.json` (updating `name_by` if needed) and
-        re-run `get_papers.py`.
-
-    -   Inspect `"${OUTPUT_DIR}/downloads/paper_finder/logs.json"` (matching
-        each entry by index to your ordered `ref-N` list). For each reference
-        where `found.fulltext_pdf.source` is non-null:
-
-        -   Copy `<download_dir>/<dirname>/main.pdf` (using the top-level
-            `dirname` field on the `logs.json` entry) to
-            `"${OUTPUT_DIR}/ref-N.pdf"`.
-        -   Map `found.fulltext_pdf.source` to `fulltext_source` and
-            `fulltext_url`:
-            -   `"pmc_s3"` → `fulltext_source: "pmc"` (and set `fulltext_url` to
-                `"https://pmc.ncbi.nlm.nih.gov/articles/<pmcid>/"` if top-level
-                `pmcid` on the `logs.json` entry is present, else `null`)
-            -   `"openalex_content"` → `fulltext_source: "openalex"`
-            -   `"arxiv_gcp"` or `"arxiv_export_domain"` →
-                `fulltext_source: "arxiv"` (and set `fulltext_url` to
-                `"https://arxiv.org/pdf/<arxiv>.pdf"` if top-level `arxiv` on
-                the `logs.json` entry is present, else `null`)
-            -   Any HTTP(S) URL (from publisher PDF or landing page sources) →
-                `fulltext_source: "publisher"` and `fulltext_url: <source URL>`
-2.  **Fallback** — For any reference where `paper-finder` did not obtain a PDF
-    (`found.fulltext_pdf.source` is `null`), set `fulltext_source` and
-    `fulltext_url` to `null` and move on.
+    -   For each `full_text` PDF, copy it to `"${OUTPUT_DIR}/ref-N.pdf"`.
+    -   Map the reported source to `fulltext_source` and `fulltext_url`:
+        `"pmc_s3"` → `"pmc"` (URL
+        `https://pmc.ncbi.nlm.nih.gov/articles/<pmcid>/` when `pmcid` is given);
+        `"openalex_content"` → `"openalex"`; `"arxiv_gcp"` or
+        `"arxiv_export_domain"` → `"arxiv"` (URL
+        `https://arxiv.org/pdf/<arxiv>.pdf` when `arxiv` is given); any HTTP(S)
+        URL → `"publisher"` with that URL. Use `null` when no URL is known.
+    -   Do not fact-check against a `preview_suspected` or
+        `scanned_or_ocr_needed` file. Report its claims as `UNCHECKABLE`.
+    -   When no PDF was obtained, or `/sitaka-extract` is unavailable, set both
+        fields to `null` and move on.
 
 For every reference, update `fulltext_source` (`openalex`, `arxiv`, `pmc`,
 `publisher`, `web_search`, or `null`) and `fulltext_url` on its
@@ -274,15 +236,13 @@ failed during extraction. If there is an error for a small number of references
 (<20%) you can just proceed to the next step; otherwise try again once, and if
 it fails again ask the user for help.
 
-## Step 4: Present Results in Citations Viewer
+## Step 4: Present Results (2-Layer Output + Optional Viewer)
 
-Read and follow the `citation-check-viewer` skill to load the audit in the
-Citations Viewer via `load_audit`, passing bare file names for files in the
-artifact directory (`extraction.json`, `verification.json`, `manuscript.pdf` or
-`manuscript.md` as `manuscriptPath`, and `fact_check.json` only when Step 3 ran;
-omit `factCheckPath` when Steps 2 and 3 were skipped). Do not create a separate
-`audit_report.json` or HTML report, and do not produce any other summary or
-report than via the citation viewer.
+Always deliver the **2-Layer Output** standard from `SKILL.md`:
+
+-   **Layer 1 — Chat Summary (Concise):** Total counts (`VERIFIED`, `MISMATCH`, `NOT_FOUND`, `RETRACTED`, `UNCHECKABLE`), critical findings only, draft-comparison note when >1 file was audited, clickable link to `audit_report.md`, and recommended next action.
+-   **Layer 2 — Full Report Artifact:** Write `${OUTPUT_DIR}/audit_report.md` containing the executive summary table, complete DOI audit table, non-DOI/Shamela/local-source table, claim fact-check table with verbatim evidence quotes, citation diff across draft versions (if >1 file), and prioritized actionable fixes — alongside validated `extraction.json`, `verification.json`, and `fact_check.json` (when Step 3 ran).
+-   **Optional Citations Viewer:** If `citations_viewer_mcp` is available, read and follow the `citation-check-viewer` skill to load the audit via `load_audit`, passing bare file names (`extraction.json`, `verification.json`, `manuscript.pdf` or `manuscript.md` as `manuscriptPath`, and `fact_check.json` only when Step 3 ran; omit `factCheckPath` when Steps 2 and 3 were skipped). Never fail or block if the viewer sidecar is unavailable.
 
 ## Reference
 

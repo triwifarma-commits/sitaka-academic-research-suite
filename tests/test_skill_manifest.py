@@ -1,4 +1,4 @@
-"""Tests for Sitaka SKILL.md and 11 Sitaka command skills (25 providers + 9 MCPs + Modes A-J)."""
+"""Tests for Sitaka SKILL.md and 12 Sitaka command skills (25 providers + 10 MCPs + Modes A-J)."""
 
 from __future__ import annotations
 
@@ -16,9 +16,10 @@ TOP_LEVEL_SITAKA_SKILLS = (
     "sitaka-write",
     "sitaka-polish",
     "sitaka-publish",
-    "sitaka-export",
+    "sitaka-word",
     "sitaka-audit",
     "sitaka-extract",
+    "sitaka-mendeley",
 )
 GSD_SKILLS = (
     "codebase-mapper",
@@ -61,7 +62,7 @@ ALL_25_PROVIDERS = (
     "PMC",
     "OpenCitations",
 )
-ALL_9_MCPS = (
+ALL_10_MCPS = (
     "sitaka-mcp",
     "pubmed-mcp",
     "arxiv-mcp-server",
@@ -71,6 +72,7 @@ ALL_9_MCPS = (
     "hal-mcp",
     "scix-mcp",
     "shamela-mcp",
+    "mendeley-mcp",
 )
 FORBIDDEN_HOST_PATH_PATTERNS = (
     r"[A-Za-z]:\\Users\\",
@@ -116,14 +118,14 @@ def test_skill_relative_links_exist() -> None:
         assert resolved.exists(), f"Broken relative link in SKILL.md: {target}"
 
 
-def test_root_and_router_cover_all_25_providers_supp_ai_and_9_mcps() -> None:
+def test_root_and_router_cover_all_25_providers_supp_ai_and_10_mcps() -> None:
     for rel_path in ("SKILL.md", "skills/sitaka/SKILL.md"):
         text = _read_text(REPO_ROOT / rel_path)
         assert "SUPP.AI" in text, f"{rel_path} missing SUPP.AI coverage"
         assert "Shamela" in text, f"{rel_path} missing Shamela coverage"
         for provider in ALL_25_PROVIDERS:
             assert provider in text, f"{rel_path} missing provider: {provider}"
-        for mcp_name in ALL_9_MCPS:
+        for mcp_name in ALL_10_MCPS:
             assert mcp_name in text, f"{rel_path} missing MCP server: {mcp_name}"
     shamela_tpl = REPO_ROOT / "mcp" / "shamela-mcp.json"
     assert shamela_tpl.is_file()
@@ -141,9 +143,10 @@ def test_skill_methodology_sections_present() -> None:
         "/sitaka-write",
         "/sitaka-polish",
         "/sitaka-publish",
-        "/sitaka-export",
+        "/sitaka-word",
         "/sitaka-audit",
         "/sitaka-extract",
+        "/sitaka-mendeley",
         "Master Literature Research",
         "Draft Citation Assistant",
         "DOI Verification",
@@ -167,7 +170,7 @@ def test_skill_methodology_sections_present() -> None:
         assert marker in text, f"Missing expected Sitaka methodology section/marker: {marker}"
 
 
-def test_eleven_sitaka_command_skills_structure_links_and_portability() -> None:
+def test_twelve_sitaka_command_skills_structure_links_and_portability() -> None:
     for skill_name in TOP_LEVEL_SITAKA_SKILLS:
         skill_dir = REPO_ROOT / "skills" / skill_name
         skill_file = skill_dir / "SKILL.md"
@@ -227,7 +230,7 @@ def test_third_party_notices_present() -> None:
     assert "sitaka-extract" in notices
 
 
-def test_installers_sync_all_eleven_sitaka_command_skills() -> None:
+def test_installers_sync_all_twelve_sitaka_command_skills() -> None:
     from sitaka_research import setup_core
 
     assert sorted(setup_core.TOP_LEVEL_SKILLS) == sorted(TOP_LEVEL_SITAKA_SKILLS)
@@ -235,10 +238,10 @@ def test_installers_sync_all_eleven_sitaka_command_skills() -> None:
         assert (REPO_ROOT / "skills" / skill_name / "SKILL.md").is_file()
 
 
-def test_skills_dir_contains_only_eleven_sitaka_skills() -> None:
+def test_skills_dir_contains_only_twelve_sitaka_skills() -> None:
     actual_dirs = sorted(p.name for p in (REPO_ROOT / "skills").iterdir() if p.is_dir())
     assert actual_dirs == sorted(TOP_LEVEL_SITAKA_SKILLS), (
-        f"skills/ must contain only the 11 Sitaka command skills; found {actual_dirs}"
+        f"skills/ must contain only the 12 Sitaka command skills; found {actual_dirs}"
     )
 
 
@@ -284,3 +287,24 @@ def test_gsd_directory_layout_and_internal_references() -> None:
             assert marker not in text, f"Stale upstream ref {marker!r} in {rel}"
         for gsd_ref in re.findall(r"gsd/(?:skills|workflows|agents)/[A-Za-z0-9_.-]+(?:/SKILL\.md)?", text):
             assert (REPO_ROOT / gsd_ref).exists(), f"Broken GSD ref {gsd_ref!r} in {rel}"
+
+
+def test_skills_hand_off_instead_of_calling_each_others_scripts() -> None:
+    """Zero overlap: a skill's Markdown names only its own scripts and stays inside its own directory."""
+    scripts = {
+        name: {p.name for p in (REPO_ROOT / "skills" / name / "scripts").rglob("*.py")} - {"__init__.py"}
+        for name in TOP_LEVEL_SITAKA_SKILLS
+    }
+    for name in TOP_LEVEL_SITAKA_SKILLS[1:]:  # the router lists what each mode produces
+        foreign = {f: other for other, files in scripts.items() if other != name for f in files - scripts[name]}
+        for path in (REPO_ROOT / "skills" / name).rglob("*.md"):
+            text = _read_text(path)
+            hits = sorted(f"{f} ({other})" for f, other in foreign.items() if re.search(rf"(?<![\w-]){re.escape(f)}\b", text))
+            assert not hits, f"{path.relative_to(REPO_ROOT)} calls scripts owned by another skill: {hits}"
+            paths = [o for o in TOP_LEVEL_SITAKA_SKILLS if o != name and re.search(rf"(?<!/){re.escape(o)}/(scripts|references)\b", text)]
+            assert not paths, f"{path.relative_to(REPO_ROOT)} reaches into: {paths}"
+
+
+def test_other_citation_styles_route_only_to_mendeley() -> None:
+    for name in ("sitaka-cite", "sitaka-publish", "sitaka-write", "sitaka-research", "sitaka-doi", "sitaka-word", "sitaka"):
+        assert "/sitaka-mendeley" in _read_text(REPO_ROOT / "skills" / name / "SKILL.md"), name

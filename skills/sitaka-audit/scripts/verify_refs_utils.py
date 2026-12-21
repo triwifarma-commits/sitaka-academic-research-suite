@@ -975,7 +975,7 @@ def extract_arxiv_id(value: str | None) -> str | None:
   Returns a bare arXiv ID without `arXiv:` prefix or version suffix, using
   lowercase archive and uppercase 2-letter subject class for old-style IDs
   (e.g. `'2301.12345'`, `'hep-th/9901001'`, `'math.AG/0601001'`), matching
-  `paper-finder`'s `TargetPaper.arxiv` format.
+  `/sitaka-extract`'s `TargetPaper.arxiv` format.
 
   Args:
     value: Raw URL, DOI, or arXiv identifier string.

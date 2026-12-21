@@ -160,7 +160,7 @@ def use_private_rate_limit_dir(output_dir: str) -> None:
 
   Sets `POLITE_HTTP_LOCK_DIR` to `<output_dir>/.polite_http` for this process,
   even if it was set before. Step 2 of SKILL.md passes the same folder to
-  paper-finder.
+  /sitaka-extract.
 
   Args:
     output_dir: The audit's output folder.

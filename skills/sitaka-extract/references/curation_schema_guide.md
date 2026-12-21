@@ -165,7 +165,7 @@ scientific publications, from single papers to large-scale literature corpora.
     -   **Prefer OpenAlex first when `OPENALEX_API_KEY` is set:** Start with
         `literature-search-openalex` when `OPENALEX_API_KEY` is available
         (broad cross-disciplinary coverage, DOIs, citation counts, and OpenAlex
-        IDs that also feed directly into `paper-finder`'s OpenAlex full-text
+        IDs that also feed directly into the Phase 1 OpenAlex full-text
         fetching), and supplement with domain-specific databases (e.g., PubMed,
         Europe PMC, arXiv) as needed.
     -   Filter by relevant metadata and study criteria (e.g., study design,
@@ -188,7 +188,7 @@ scientific publications, from single papers to large-scale literature corpora.
             its own `target_text`, `page_number`, optional `row_anchor` or
             `table_locator`, and single `[0, 1]` `box`).
 
-3.  **Paper Retrieval (`paper-finder`) & Decomposition (`paper-processing`):**
+3.  **Paper Retrieval (Phase 1) & Decomposition (Phase 2):**
 
     -   **Working Directory & Output Root:** When an active workspace is open,
         use the workspace root as the base for `data/downloads/` and
@@ -196,16 +196,16 @@ scientific publications, from single papers to large-scale literature corpora.
         conversation scratch directory
         `<appDataDir>/brain/<conversation-id>/scratch/` as the working directory
         for `data/downloads/` and `curation_outputs/`.
-    -   **Step 3a — Retrieve Papers & Supplements via `paper-finder`:** Read
-        and follow the `paper-finder` skill (`SKILL.md`) to download the
+    -   **Step 3a — Retrieve Papers & Supplements (Phase 1):** Read
+        and follow [`download_guide.md`](download_guide.md) to download the
         full-text article (`"fulltext_pdf"`, `"fulltext_any"`) and all available
         supplementary materials (`"supplements"`) into
         `data/downloads/<paper_id>/`. Then read the `logs.json` inside the
         paper's folder to check its files. Don't use `data/downloads/logs.json`
         for this: every download run rewrites it, so when papers download in
         parallel it may describe another paper.
-    -   **Step 3b — Decompose PDFs, XMLs & Supplements via `paper-processing`:**
-        Read and follow the `paper-processing` skill (`SKILL.md`) to decompose
+    -   **Step 3b — Decompose PDFs, XMLs & Supplements (Phase 2):**
+        Read and follow [`processing_guide.md`](processing_guide.md) to decompose
         each downloaded paper directory (`data/downloads/<paper_id>`) into
         `data/downloads/<paper_id>/processed` (producing `paper_manifest.json`
         along with extracted text, tables, and cropped figures). Read these

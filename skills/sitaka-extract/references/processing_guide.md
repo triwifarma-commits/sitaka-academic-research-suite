@@ -49,7 +49,7 @@ uv run <SKILL_DIR>/scripts/process_paper.py \
     interim status messages while waiting for processing to complete.
 -   **Never open raw `.pdf` files with a file-reading tool.** Read the extracted
     `<pdf_basename>.txt` and page PNGs instead. For a standalone PDF file (e.g.
-    downloaded via `paper-finder` or provided in the workspace), run
+    downloaded in Phase 1 or provided in the workspace), run
     `process_paper.py --input_file` on it before using it.
 -   **Fake PDFs are set aside automatically:** `process_paper.py` checks every
     `.pdf` for the `%PDF-` header. Files that are really HTML pages (paywall,
@@ -124,7 +124,7 @@ uv run /path/to/extract_table.py
 ## 3. Recording Sidecar-Compatible Provenance
 
 When constructing output JSON records for `curator`, populate each record's
-`provenance` object using the coordinates produced by `paper-processing` (in
+`provenance` object using the coordinates produced by Phase 2 (in
 `paper_manifest.json`) so the Antigravity Workbench sidecar can highlight the
 exact PDF region or spreadsheet cells:
 

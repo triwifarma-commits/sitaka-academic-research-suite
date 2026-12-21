@@ -25,7 +25,7 @@ Tingkat keyakinan tiap penanda pada Bagian 2:
 
 ## 1. Metrik Sasaran
 
-Jalankan `python skills/sitaka-polish/scripts/sitaka_metrics.py tulisan.md --preset akademik` pada dokumen tingkat A dan B, lalu salin hasilnya ke sini:
+Jalankan `python <SKILL_DIR>/scripts/sitaka_metrics.py tulisan.md --preset akademik` pada dokumen tingkat A dan B, lalu salin hasilnya ke sini:
 
 | Dokumen | Rerata panjang kalimat | Simpangan baku | Konektor per 100 kata | Kepadatan pemadat |
 |---|---|---|---|---|

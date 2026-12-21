@@ -4,6 +4,19 @@ Reference rubric for `/sitaka-publish` Phase 2 to stress-test manuscript readine
 
 ---
 
+## 0. Pre-Flight Hygiene Checklist (Run Before Scoring)
+
+| # | Check | Tool / Method | Pass Indicator |
+| :-: | :--- | :--- | :--- |
+| 1 | **Dual Length Metrics** | `python scripts/manuscript_stats.py <file.md>` | Both **words** and **characters with spaces** (`abstract`, `body`, `footnotes`, `refs`, `total excl. abstract`) fit official limits |
+| 2 | **Citation & Note Parity** | `manuscript_stats.py` + manual APA check | `missing_defs == []`, `unused_defs == []`, 1:1 inline-to-bibliography match |
+| 3 | **Bibliography Sanity (flags only)** | Read the reference list; hand doubtful DOIs to `/sitaka-doi` (one) or `/sitaka-audit` (several) | Platform names used as journals (e.g., *DergiPark*), *PkM* venues, and missing publisher cities are listed; no entry is certified here |
+| 4 | **Prose & Dash Hygiene** | `manuscript_stats.py` dash counts; prose scoring → `/sitaka-polish` | `0` prose em dashes (`—`), consistent US/UK spelling |
+| 5 | **Scope Fit Reality** | Compare manuscript method vs venue *Aims & Scope* | No fieldwork/excavation-only mismatch for literature/synthetic manuscripts |
+| 6 | **Blinding Check** | `manuscript_stats.py` `blinding_leaks` | Zero author emails, ORCIDs, grant IDs, or acknowledgments in blinded copy |
+
+---
+
 ## 1. Editor-in-Chief Desk-Reject Gate
 
 Rate each of the 6 gates as **Pass / Moderate Risk / Desk-Reject Risk**:
@@ -30,7 +43,7 @@ Deliver numbered comments (`R1.1`, `R1.2`, ...) covering:
 
 ### Reviewer 2: Methodology, Data & Technical Readability
 Deliver numbered comments (`R2.1`, `R2.2`, ...) covering:
-1. **Research Design Precision:** Is the design properly named and justified (per `sitaka-write/references/research_designs.md`) and distinguished from data analysis techniques?
+1. **Research Design Precision:** Is the design properly named and justified and distinguished from data analysis techniques?
 2. **Reproducibility / Auditability:** Are data collection, inclusion/exclusion criteria (for reviews/SLRs), and analytical steps transparent enough to audit?
 3. **Validity, Reliability & Ethics:** Are quality assurance mechanisms (*validity/reliability* or *trustworthiness*) and ethical approvals/informed consent explicitly documented?
 4. **Results & Tables:** Are *Results* objective, non-repetitive with tables, and free of premature interpretation?
