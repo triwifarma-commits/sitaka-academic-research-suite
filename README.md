@@ -11,7 +11,7 @@
 **Verified academic research from literature discovery to publication — built for both researchers and AI agents.**
 
 [![CI](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.1.0-10B981.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.2.0-10B981.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F4C81.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0F4C81.svg)](pyproject.toml)
 
@@ -83,12 +83,12 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.1.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.2.0/install.ps1 | iex
 ```
 
 **macOS / Linux:**
 ```bash
-curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.1.0/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.2.0/install.sh | sh
 ```
 
 The installer sets up `uv`, installs `sitaka-research` (engine, 12 Sitaka skills, GSD workflows, and MCP templates), and opens the **Sitaka Setup Wizard**:
@@ -102,11 +102,11 @@ The installer sets up `uv`, installs `sitaka-research` (engine, 12 Sitaka skills
 ### Option 2: Already Have `uv`? (2 Lines, No Clone)
 
 ```bash
-uv tool install https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.1.0.zip
+uv tool install https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.2.0.zip
 sitaka-research setup
 ```
 
-> Pass `--cli` for the interactive terminal wizard, or `--no-wizard` / `-NoWizard` to skip launching setup. Both installers default to release tag `v1.1.0`, accept `-Ref` / `--ref` (tag, 40-char commit SHA, or branch such as `main`), and support SHA-256 verification via `.\install.ps1 -Sha256 <64-hex>` or `./install.sh --sha256 <64-hex>`.
+> Pass `--cli` for the interactive terminal wizard, or `--no-wizard` / `-NoWizard` to skip launching setup. Both installers default to release tag `v1.2.0`, accept `-Ref` / `--ref` (tag, 40-char commit SHA, or branch such as `main`), and support SHA-256 verification via `.\install.ps1 -Sha256 <64-hex>` or `./install.sh --sha256 <64-hex>`.
 
 ---
 
@@ -330,7 +330,7 @@ If you use Sitaka Academic Research Suite in your research workflow or publicati
   title   = {Sitaka Academic Research Suite},
   author  = {{Sitaka Academic Research Suite Contributors}},
   year    = {2026},
-  version = {1.1.0},
+  version = {1.2.0},
   url     = {https://github.com/triwifarma-commits/sitaka-academic-research-suite},
   license = {MIT}
 }

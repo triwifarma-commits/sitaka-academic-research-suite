@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
 ### Added
 - **`/sitaka-mendeley` Companion Skill (12th skill):** CSL rendering of `[@key]` markers from `.bib`, `.ris`, or CSL-JSON with 8 bundled styles, *Ibid./Op. cit.* notes, optional Mendeley Desktop (Cite-O-Matic) fields via `--word-field csl`, and a strict verification gate.
 - **`mendeley-mcp` Template (10th MCP):** Setup installs `mendeley-mcp==0.9.0` into an isolated venv, skips apps that already run Mendeley under another name, and keeps the OAuth login as a separate user step.
@@ -32,6 +34,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added stdlib-only `skills/sitaka-extract/scripts/academic_helper.py` with `check` (`full_text` / `preview_suspected` / `scanned_or_ocr_needed`), `clean` (PDF invisible-artifact sanitization, paragraph reflow, YAML frontmatter → `artikel_bersih.md`), and `find` (cross-line verbatim quote lookup skipping YAML).
   - Updated `skills/sitaka-extract/SKILL.md` with `<SKILL_DIR>` portable paths, `--input_json_path` guidance, `daftar-pustaka.md` shortcut, and lean on-demand deliverables (`artikel_bersih.md` default, `matriks_kutipan.md` on request, JSON/CSV/XLSX optional).
   - Synced Mode J handoffs across `sitaka`, `sitaka-research`, `sitaka-write`, `sitaka-audit`, `README.md`, `SKILL.md`, `docs/ARCHITECTURE.md`, and `docs/SKILLS_GUIDE.md`.
+
+### Migration Notes
+- **`/sitaka-export` → `/sitaka-word`:** Mode H is renamed from `/sitaka-export` to `/sitaka-word` with native `word/footnotes.xml` footnotes, 10 academic/book/RTL presets, and a strict post-export verification gate (`diff=0`). Update any saved prompts, aliases, or scripts referencing `/sitaka-export`.
+- **Setup `--mcp` numbering:** `--mcp 10` now selects `mendeley-mcp`. Use `--mcp 11` or `--mcp all` to install every MCP server.
+- **No cross-skill script calls:** All 12 skills are now decoupled with zero cross-skill script execution. Use the documented skill handoffs instead of invoking another skill's `scripts/` directly.
+- **Existing `mendeley` MCP entries:** Setup detects existing Mendeley server entries across JSON, Codex TOML, and Hermes YAML configs and skips installing a duplicate `mendeley-mcp` entry alongside an older `mendeley` configuration.
 
 ## [1.1.0] - 2026-12-16
 
