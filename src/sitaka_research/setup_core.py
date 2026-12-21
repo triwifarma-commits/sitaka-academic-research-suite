@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import atexit
 import base64
 import datetime
 import json
 import os
+import re
 import shlex
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -109,6 +114,7 @@ LOGIN_HINTS: dict[str, str] = {
 
 PUBMED_MCP_REPO = "https://github.com/aeghnnsw/pubmed-mcp.git"
 PUBMED_MCP_COMMIT = "2854013e7443ea80d0f074214fcec022283a21ce"
+MENDELEY_MCP_SPEC = "mendeley-mcp==0.9.0"
 
 MCP_TEMPLATE_FILES: dict[str, str] = {
     "pubmed-mcp": "pubmed-mcp.json",
@@ -120,6 +126,7 @@ MCP_TEMPLATE_FILES: dict[str, str] = {
     "scix-mcp": "scix-mcp.json",
     "sitaka-mcp": "sitaka-mcp.json",
     "shamela-mcp": "shamela-mcp.json",
+    "mendeley-mcp": "mendeley-mcp.json",
 }
 
 MCP_DESCRIPTIONS: dict[str, str] = {
@@ -132,6 +139,7 @@ MCP_DESCRIPTIONS: dict[str, str] = {
     "hal-mcp": "Official CCSD HAL Remote Streamable HTTP (free, no auth)",
     "scix-mcp": "Official adsabs/scix-mcp via npx (NASA ADS/SciX, requires Node.js)",
     "shamela-mcp": "Official Maktabah Shamela Remote Streamable HTTP (8,000+ classical Arabic & Islamic texts)",
+    "mendeley-mcp": "Isolated venv for pallaprolus/mendeley-mcp (personal Mendeley library, requires a separate OAuth login)",
 }
 
 HOST_CONFIG_TARGETS: dict[str, str] = {
@@ -159,9 +167,10 @@ TOP_LEVEL_SKILLS: tuple[str, ...] = (
     "sitaka-write",
     "sitaka-polish",
     "sitaka-publish",
-    "sitaka-export",
+    "sitaka-word",
     "sitaka-audit",
     "sitaka-extract",
+    "sitaka-mendeley",
 )
 
 ALLOWED_ENV_KEYS: frozenset[str] = frozenset(
@@ -580,44 +589,18 @@ def live_test_openaire_client_credentials(client_id: str, client_secret: str) ->
         return "unverified", f"Could not verify ({type(exc).__name__}: {safe_err})"
 
 
-def safe_merge_mcp_config(
-    config_path: Path,
-    new_servers: dict[str, dict],
-    root_key: str = "mcpServers",
-) -> tuple[Path, Optional[Path]]:
-    """Atomically merge new_servers into root_key in a JSON config, handling 0-byte files and creating backups."""
-    backup_path: Optional[Path] = None
-    data: dict = {}
+def _backup_config(config_path: Path, raw_bytes: bytes) -> Path:
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}")
+    counter = 1
+    while backup_path.exists():
+        backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}_{counter}")
+        counter += 1
+    _write_private_bytes(backup_path, raw_bytes)
+    return backup_path
 
-    if config_path.exists():
-        raw_bytes = config_path.read_bytes()
-        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}")
-        counter = 1
-        while backup_path.exists():
-            backup_path = config_path.with_name(f"{config_path.name}.bak.{ts}_{counter}")
-            counter += 1
-        _write_private_bytes(backup_path, raw_bytes)
 
-        raw_text = raw_bytes.decode("utf-8-sig").strip()
-        if raw_text:
-            parsed = json.loads(raw_text)
-            if not isinstance(parsed, dict):
-                raise ValueError(f"Expected JSON object in {config_path}")
-            data = parsed
-    else:
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-    existing_servers = data.get(root_key)
-    if existing_servers is None:
-        existing_servers = {}
-    if not isinstance(existing_servers, dict):
-        raise ValueError(f"'{root_key}' in {config_path} must be a JSON object")
-
-    merged_servers = dict(existing_servers)
-    merged_servers.update(new_servers)
-    data[root_key] = merged_servers
-
+def _write_json_atomic(config_path: Path, data: dict) -> None:
     payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     fd, tmp_name = tempfile.mkstemp(prefix=f".{config_path.name}.", suffix=".tmp", dir=str(config_path.parent))
     tmp_path = Path(tmp_name)
@@ -636,7 +619,66 @@ def safe_merge_mcp_config(
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
 
+
+def safe_merge_mcp_config(
+    config_path: Path,
+    new_servers: dict[str, dict],
+    root_key: str = "mcpServers",
+) -> tuple[Path, Optional[Path]]:
+    """Atomically merge new_servers into root_key in a JSON config, handling 0-byte files and creating backups."""
+    backup_path: Optional[Path] = None
+    data: dict = {}
+
+    if config_path.exists():
+        raw_bytes = config_path.read_bytes()
+        backup_path = _backup_config(config_path, raw_bytes)
+        raw_text = raw_bytes.decode("utf-8-sig").strip()
+        if raw_text:
+            parsed = json.loads(raw_text)
+            if not isinstance(parsed, dict):
+                raise ValueError(f"Expected JSON object in {config_path}")
+            data = parsed
+    else:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+
+    existing_servers = data.get(root_key)
+    if existing_servers is None:
+        existing_servers = {}
+    if not isinstance(existing_servers, dict):
+        raise ValueError(f"'{root_key}' in {config_path} must be a JSON object")
+
+    merged_servers = dict(existing_servers)
+    merged_servers.update(new_servers)
+    data[root_key] = merged_servers
+    _write_json_atomic(config_path, data)
     return config_path, backup_path
+
+
+def remove_mcp_entries(
+    config_path: Path,
+    names: list[str],
+    root_key: str = "mcpServers",
+    *,
+    dry_run: bool = False,
+) -> tuple[list[str], Optional[Path]]:
+    """Atomically drop only the named servers from a JSON config; writes nothing on dry_run or when none are present."""
+    if not config_path.is_file():
+        return [], None
+    raw_bytes = config_path.read_bytes()
+    raw_text = raw_bytes.decode("utf-8-sig").strip()
+    data = json.loads(raw_text) if raw_text else {}
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected JSON object in {config_path}")
+    servers = data.get(root_key) or {}
+    if not isinstance(servers, dict):
+        raise ValueError(f"'{root_key}' in {config_path} must be a JSON object")
+    removed = [n for n in names if n in servers]
+    if dry_run or not removed:
+        return removed, None
+    backup_path = _backup_config(config_path, raw_bytes)
+    data[root_key] = {k: v for k, v in servers.items() if k not in removed}
+    _write_json_atomic(config_path, data)
+    return removed, backup_path
 
 
 def _run_pubmed_cmd(cmd: list[str], *, quiet: bool) -> Any:
@@ -757,6 +799,263 @@ def install_pubmed_mcp(target_dir: Optional[Path] = None, *, quiet: bool = False
     return venv_python.resolve(), server_py.resolve()
 
 
+def mendeley_mcp_paths(target_dir: Optional[Path] = None) -> tuple[Path, Path]:
+    """Return the expected (mendeley-mcp, mendeley-auth) executables inside the isolated venv."""
+    venv_dir = (target_dir or (Path.home() / ".sitaka" / "mcp-servers" / "mendeley-mcp")) / ".venv"
+    if os.name == "nt":
+        return venv_dir / "Scripts" / "mendeley-mcp.exe", venv_dir / "Scripts" / "mendeley-auth.exe"
+    return venv_dir / "bin" / "mendeley-mcp", venv_dir / "bin" / "mendeley-auth"
+
+
+def install_mendeley_mcp(target_dir: Optional[Path] = None, *, quiet: bool = False) -> tuple[Path, Path]:
+    """Install the pinned mendeley-mcp into an isolated venv (it needs mcp>=2, unlike pubmed-mcp). Never logs in."""
+    server_bin, auth_bin = mendeley_mcp_paths(target_dir)
+    venv_dir = server_bin.parent.parent
+    venv_python = server_bin.with_name("python.exe" if os.name == "nt" else "python")
+    if not venv_python.exists():
+        venv_dir.parent.mkdir(parents=True, exist_ok=True)
+        res = _run_pubmed_cmd([sys.executable, "-m", "venv", str(venv_dir)], quiet=quiet)
+        if res.returncode != 0:
+            detail = _format_quiet_stderr(res) if quiet else ""
+            raise RuntimeError(f"Failed to create mendeley-mcp venv (exit {res.returncode}){detail}")
+    res = _run_pubmed_cmd([str(venv_python), "-m", "pip", "install", MENDELEY_MCP_SPEC], quiet=quiet)
+    if res.returncode != 0:
+        detail = _format_quiet_stderr(res) if quiet else ""
+        raise RuntimeError(f"pip install {MENDELEY_MCP_SPEC} failed (exit {res.returncode}){detail}")
+    for path in (server_bin, auth_bin):
+        if not path.is_file():
+            raise FileNotFoundError(f"{path.name} not found in {path.parent}")
+    return server_bin, auth_bin
+
+
+def find_mendeley_auth() -> Optional[Path]:
+    """Return an installed mendeley-auth: Sitaka's isolated copy, else the user's own uv/pipx install."""
+    isolated = mendeley_mcp_paths()[1]
+    # Fixed locations only: a PATH search would also look in the current folder on Windows.
+    return next((p for p in (isolated, Path.home() / ".local" / "bin" / isolated.name) if p.is_file()), None)
+
+
+def mendeley_login_command(auth_bin: Optional[Path] = None) -> str:
+    """Return the copy-ready login command for the user's shell (PowerShell needs the call operator)."""
+    quoted = f'"{auth_bin or find_mendeley_auth() or mendeley_mcp_paths()[1]}" login'
+    return f"& {quoted}" if os.name == "nt" else quoted
+
+
+MENDELEY_LOGIN_PORT = 8585
+MENDELEY_LOGIN_TIMEOUT_SECONDS = 600
+_mendeley_login_lock = threading.Lock()
+_mendeley_login: dict[str, Any] = {}
+
+
+def start_mendeley_login(client_id: str, client_secret: str) -> dict[str, Any]:
+    """Start the browser login in the background. The secret goes only to the child environment, never to disk or logs."""
+    client_id, client_secret = client_id.strip(), client_secret.strip()
+    if not re.fullmatch(r"[0-9]{1,20}", client_id):
+        return _mendeley_login_failed("Client ID must be the number shown on the Mendeley My Apps page, not your email.")
+    if not re.fullmatch(r"[!-~]{1,256}", client_secret):
+        return _mendeley_login_failed("Client Secret is empty or contains spaces. Copy it again from the My Apps page.")
+    with _mendeley_login_lock:
+        running = _mendeley_login.get("proc")
+        if running is None or running.poll() is not None:
+            _mendeley_login.clear()
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                    probe.bind(("", MENDELEY_LOGIN_PORT))
+            except OSError:
+                return _mendeley_login_failed(
+                    f"Port {MENDELEY_LOGIN_PORT} is in use. Close any other Mendeley login window, wait a minute, then try again."
+                )
+            try:
+                proc = subprocess.Popen(
+                    [str(find_mendeley_auth() or install_mendeley_mcp(quiet=True)[1]), "login"],
+                    env={**os.environ, "MENDELEY_CLIENT_ID": client_id, "MENDELEY_CLIENT_SECRET": client_secret},
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except (OSError, RuntimeError) as exc:
+                return _mendeley_login_failed(f"Could not start the Mendeley login: {redact_secrets(str(exc))}")
+            lines: list[str] = []
+            reader = threading.Thread(target=lambda: lines.extend(iter(proc.stdout.readline, "")), daemon=True)
+            reader.start()
+            timer = threading.Timer(MENDELEY_LOGIN_TIMEOUT_SECONDS, proc.terminate)
+            timer.daemon = True
+            timer.start()
+            _mendeley_login.update(proc=proc, lines=lines, reader=reader, timer=timer)
+            atexit.unregister(cancel_mendeley_login)
+            atexit.register(cancel_mendeley_login)
+    return mendeley_login_status()
+
+
+def _mendeley_login_failed(message: str) -> dict[str, Any]:
+    return {"ok": False, "status": "failed", "message": message, "error": message}
+
+
+def mendeley_login_status() -> dict[str, Any]:
+    """Report the background login as idle, waiting, success, or failed. Raw helper output is never returned."""
+    login = dict(_mendeley_login)
+    proc = login.get("proc")
+    if proc is None:
+        return {"ok": True, "status": "idle", "message": ""}
+    code = proc.poll()
+    if code is None:
+        url = re.search(r"https://api\.mendeley\.com/oauth/authorize\?\S+", "".join(list(login["lines"])))
+        return {
+            "ok": True,
+            "status": "waiting",
+            "message": "Approve access in the browser page that opened.",
+            "auth_url": url.group(0) if url else "",
+        }
+    login["timer"].cancel()
+    login["reader"].join(timeout=2)
+    if code == 0:
+        return {"ok": True, "status": "success", "message": "Mendeley login saved."}
+    output = "".join(list(login["lines"])).lower()
+    if "token exchange failed" in output:
+        return _mendeley_login_failed("Mendeley rejected the Client ID or Client Secret. Check both on the My Apps page, then try again.")
+    if "authentication failed" in output:
+        return _mendeley_login_failed("Access was not approved in the browser. Try again and approve the request.")
+    return _mendeley_login_failed("The login stopped before it finished. Try again.")
+
+
+def cancel_mendeley_login() -> dict[str, Any]:
+    """Stop a login that is still waiting for the browser. Saved credentials stay untouched."""
+    with _mendeley_login_lock:
+        proc = _mendeley_login.get("proc")
+        if proc is not None:
+            _mendeley_login["timer"].cancel()
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=10)
+        _mendeley_login.clear()
+    return mendeley_login_status()
+
+
+def run_mendeley_login_action(action: Any, client_id: Any = "", client_secret: Any = "") -> dict[str, Any]:
+    """Dispatch the wizard's Mendeley login action (shared by the GUI and the MCP App)."""
+    if action == "start" and isinstance(client_id, str) and isinstance(client_secret, str):
+        return start_mendeley_login(client_id, client_secret)
+    if action == "status":
+        return mendeley_login_status()
+    if action == "cancel":
+        return cancel_mendeley_login()
+    return _mendeley_login_failed("Parameter 'action' must be start, status, or cancel.")
+
+
+def check_mendeley_auth_status() -> bool:
+    """Report whether a mendeley-auth login is saved, without network, keyring access, or exposing any value."""
+    try:
+        data = json.loads((Path.home() / ".config" / "mendeley-mcp" / "credentials.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and bool(data.get("client_id"))
+
+
+def _active_codex_mcps() -> dict[str, str]:
+    """Return active {server_name: command} entries from ~/.codex/config.toml (stdlib line match)."""
+    cfg_path = Path.home() / ".codex" / "config.toml"
+    if not cfg_path.is_file():
+        return {}
+    try:
+        text = cfg_path.read_text(encoding="utf-8-sig")
+    except (OSError, ValueError):
+        return {}
+    header_re = re.compile(r'(?m)^[ \t]*\[mcp_servers\.(?:"([^"]+)"|\'([^\']+)\'|([A-Za-z0-9_-]+))\][ \t]*(?:#.*)?$')
+    any_header_re = re.compile(r"(?m)^[ \t]*\[")
+    active: dict[str, str] = {}
+    for m in header_re.finditer(text):
+        name = m.group(1) or m.group(2) or m.group(3)
+        nxt = any_header_re.search(text, m.end())
+        body = text[m.end() : nxt.start() if nxt else len(text)]
+        if re.search(r"(?m)^[ \t]*enabled[ \t]*=[ \t]*false\b", body):
+            continue
+        cmd_m = re.search(r'(?m)^[ \t]*command[ \t]*=[ \t]*(?:"([^"]*)"|\'([^\']*)\')', body)
+        cmd = (cmd_m.group(1) if cmd_m.group(1) is not None else cmd_m.group(2)) if cmd_m else ""
+        active[name] = cmd
+    return active
+
+
+def _active_hermes_mcps() -> dict[str, str]:
+    """Return active {server_name: command} entries from Hermes config.yaml (stdlib block match)."""
+    # Windows builds of Hermes also keep a config under AppData/Local.
+    paths = (Path.home() / ".hermes" / "config.yaml", Path.home() / "AppData" / "Local" / "hermes" / "config.yaml")
+    active: dict[str, str] = {}
+    for cfg_path in paths:
+        if not cfg_path.is_file():
+            continue
+        try:
+            raw = cfg_path.read_text(encoding="utf-8-sig")
+        except (OSError, ValueError):
+            continue
+        block_m = re.search(r"(?m)^mcp_servers:[ \t]*\r?\n((?:[ \t#].*(?:\r?\n|$)|\r?\n)*)", raw)
+        if not block_m:
+            continue
+        block = block_m.group(1)
+        indents = [
+            len(line) - len(line.lstrip(" "))
+            for line in block.splitlines()
+            if line.strip() and not line.lstrip().startswith("#") and line.startswith(" ")
+        ]
+        if not indents:
+            continue
+        entry_re = re.compile(rf'(?m)^{" " * min(indents)}(?:"([^"]+)"|\'([^\']+)\'|([A-Za-z0-9_-]+))[ \t]*:(.*)$')
+        matches = list(entry_re.finditer(block))
+        for idx, m in enumerate(matches):
+            name = m.group(1) or m.group(2) or m.group(3)
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(block)
+            body = block[m.end() : end]
+            if re.search(r"(?m)^[ \t]+(?:enabled[ \t]*:[ \t]*false|disabled[ \t]*:[ \t]*true)\b", body, re.IGNORECASE):
+                continue
+            cmd_m = re.search(r"(?m)^[ \t]+command[ \t]*:[ \t]*(.*)$", body)
+            cmd = cmd_m.group(1).strip().strip("\"'") if cmd_m else ""
+            active[name] = cmd
+    return active
+
+
+def find_mendeley_duplicates(hosts: list[str]) -> dict[str, dict[str, Any]]:
+    """Map hosts that already run Mendeley under another name to {name, both}; both = mendeley-mcp runs there too."""
+    found: dict[str, dict[str, Any]] = {}
+    for host in hosts:
+        cfg_path = _json_host_path(host)
+        if cfg_path is not None:
+            if not cfg_path.is_file():
+                continue
+            try:
+                data = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            servers = data.get(_host_specific_servers(host, {}, "")[1]) if isinstance(data, dict) else None
+            if not isinstance(servers, dict):
+                continue
+            active = {
+                name: str(entry.get("command", ""))
+                for name, entry in servers.items()
+                if isinstance(entry, dict) and entry.get("disabled") is not True and entry.get("enabled") is not False
+            }
+        elif host == "codex":
+            active = _active_codex_mcps()
+        elif host == "hermes":
+            active = _active_hermes_mcps()
+        else:
+            continue
+        for name, command in active.items():
+            if name != "mendeley-mcp" and (name == "mendeley" or "mendeley-mcp" in command):
+                found[host] = {"name": name, "both": "mendeley-mcp" in active}
+                break
+    return found
+
+
+def mendeley_skip_message(host: str, name: str) -> str:
+    return (
+        f"{host}: skipped mendeley-mcp because the MCP entry '{name}' already runs Mendeley there. "
+        f"To switch to mendeley-mcp, remove '{name}' first."
+    )
+
+
 def _resolve_sitaka_python(repo_root: Optional[Path] = None) -> str:
     """Prefer the repository .venv Python for sitaka-mcp when available, else sys.executable."""
     root = repo_root or REPO_ROOT
@@ -829,6 +1128,7 @@ def _build_mcp_payloads(
     *,
     mcp_dir: Optional[Path] = None,
     repo_root: Optional[Path] = None,
+    mendeley_command: Optional[Path] = None,
 ) -> dict[str, dict]:
     """Build host-agnostic MCP server specs rendered from mcp/*.json templates with safe fallbacks."""
     servers: dict[str, dict] = {}
@@ -921,6 +1221,11 @@ def _build_mcp_payloads(
             servers["sitaka-mcp"] = entry
         elif mid == "shamela-mcp":
             servers["shamela-mcp"] = tpl or {"serverUrl": "https://mcp.shamela.ws"}
+        elif mid == "mendeley-mcp":
+            entry = tpl or {"command": "mendeley-mcp", "args": []}
+            if mendeley_command is not None:
+                entry["command"] = str(mendeley_command)
+            servers["mendeley-mcp"] = entry
     return servers
 
 
@@ -928,7 +1233,7 @@ def _parse_mcp_selection(
     raw_tokens: list[str],
     on_unknown: Optional[Callable[[str], None]] = None,
 ) -> list[str]:
-    """Resolve MCP server names, numbers (1-10), or 'all' into canonical MCP IDs."""
+    """Resolve MCP server names, numbers (1-11), or 'all' into canonical MCP IDs."""
     mcp_map = {
         "1": "pubmed-mcp",
         "2": "arxiv-mcp-server",
@@ -939,8 +1244,9 @@ def _parse_mcp_selection(
         "7": "scix-mcp",
         "8": "sitaka-mcp",
         "9": "shamela-mcp",
+        "10": "mendeley-mcp",
     }
-    mcp_aliases = {"shamela": "shamela-mcp"}
+    mcp_aliases = {"shamela": "shamela-mcp", "mendeley": "mendeley-mcp"}
     valid_ids = set(mcp_map.values())
     selected: list[str] = []
     for item in raw_tokens:
@@ -948,7 +1254,7 @@ def _parse_mcp_selection(
             cleaned = tok.strip().lower()
             if not cleaned or cleaned == "0":
                 continue
-            if cleaned in ("10", "all"):
+            if cleaned in ("11", "all"):
                 for mid in mcp_map.values():
                     if mid not in selected:
                         selected.append(mid)
@@ -1117,6 +1423,180 @@ def _json_host_path(host: str) -> Optional[Path]:
     return mapping.get(host)
 
 
+def installed_mcps(host: str) -> list[str]:
+    """Return the catalog MCP IDs registered in one host's config (read-only; unreadable configs count as empty)."""
+    json_path = _json_host_path(host)
+    try:
+        if json_path is not None:
+            data = json.loads(json_path.read_text(encoding="utf-8-sig"))
+            servers = data.get(_host_specific_servers(host, {}, "")[1]) if isinstance(data, dict) else None
+            return [m for m in MCP_TEMPLATE_FILES if isinstance(servers, dict) and m in servers]
+        # shortcut: line match instead of a TOML/YAML parser, upgrade if a host allows inline tables here
+        if host == "codex":
+            text = (Path.home() / ".codex" / "config.toml").read_text(encoding="utf-8-sig")
+            return [m for m in MCP_TEMPLATE_FILES if re.search(rf'(?m)^\s*\[mcp_servers\.(["\']?){re.escape(m)}\1\]', text)]
+        if host == "hermes":
+            # Windows builds of Hermes also keep a config under AppData/Local.
+            paths = (Path.home() / ".hermes" / "config.yaml", Path.home() / "AppData" / "Local" / "hermes" / "config.yaml")
+            blocks = [
+                re.search(r"(?m)^mcp_servers:[ \t]*\r?\n((?:[ \t#].*(?:\r?\n|$)|\r?\n)*)", p.read_text(encoding="utf-8-sig"))
+                for p in paths
+                if p.is_file()
+            ]
+            text = "\n".join(b.group(1) for b in blocks if b)
+            return [m for m in MCP_TEMPLATE_FILES if re.search(rf'(?m)^\s+(["\']?){re.escape(m)}\1:', text)]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+# What each MCP needs before it works: helper tool, required .env key, or a separate login.
+MCP_REQUIREMENTS: dict[str, dict[str, str]] = {
+    "pubmed-mcp": {"tool": "git", "note": "NCBI key is optional (faster requests)."},
+    "arxiv-mcp-server": {"tool": "uvx"},
+    "paper-search-mcp": {"tool": "uvx", "note": "Semantic Scholar, CORE, and IEEE keys are optional."},
+    "serpapi-mcp": {"key": "SERPAPI_API_KEY"},
+    "openalex-mcp": {"login": "Needs a one-time OpenAlex sign-in inside your AI app."},
+    "scix-mcp": {"tool": "npx", "key": "NASA_ADS_API_KEY"},
+    "mendeley-mcp": {"login": "Needs a one-time login."},
+}
+
+
+def mcp_readiness(mcp_id: str, env_map: dict[str, str]) -> dict[str, Any]:
+    """Classify one MCP as ready, needs_tool, needs_key, or needs_login. Never returns key values."""
+    req = MCP_REQUIREMENTS.get(mcp_id, {})
+    missing: list[dict[str, str]] = []
+    if "tool" in req and shutil.which(req["tool"]) is None:
+        missing.append({"kind": "tool", "name": req["tool"]})
+    if "key" in req and not is_valid_env_value(env_map.get(req["key"])):
+        missing.append({"kind": "key", "name": req["key"]})
+    if "login" in req and not (mcp_id == "mendeley-mcp" and check_mendeley_auth_status()):
+        missing.append({"kind": "login", "name": req["login"]})
+    return {
+        "status": f"needs_{missing[0]['kind']}" if missing else "ready",
+        "missing": missing,
+        "note": req.get("note", ""),
+    }
+
+
+MCP_VENV_IDS: tuple[str, ...] = ("pubmed-mcp", "mendeley-mcp")
+
+
+def _mcp_install_dir(mcp_id: str) -> Path:
+    return Path.home() / ".sitaka" / "mcp-servers" / mcp_id
+
+
+def _remove_install_dir(mcp_id: str) -> None:
+    """Delete one isolated install. The rename first fails cleanly while the server still runs, so nothing is half-deleted."""
+    target = _mcp_install_dir(mcp_id)
+    if target.resolve() != target.parent.resolve() / mcp_id:
+        raise ValueError(f"{target} is a link; remove it manually.")
+    trash = target.with_name(f".{mcp_id}.removing-{os.getpid()}")
+    os.replace(target, trash)
+
+    def _retry_writable(func: Callable[..., Any], path: str, _exc: Any) -> None:
+        os.chmod(path, stat.S_IWRITE)  # git marks its object files read-only on Windows
+        func(path)
+
+    shutil.rmtree(trash, onerror=_retry_writable)
+
+
+def preview_or_apply_uninstall_mcp(
+    selected_mcps: list[str],
+    hosts: list[str],
+    *,
+    dry_run: bool,
+    remove_venv: bool = False,
+) -> dict[str, Any]:
+    """Preview or apply MCP removal. Removes config entries only, plus isolated venvs on request; never credentials."""
+    mcps = _parse_mcp_selection(selected_mcps)
+    canonical_hosts = _parse_platforms(hosts)
+    if not mcps or not (canonical_hosts or remove_venv):
+        return {"ok": False, "error": "Select at least one MCP server and one AI host to uninstall from."}
+
+    warnings: list[str] = []
+    results: list[dict[str, Any]] = []
+    for host in canonical_hosts:
+        cfg_path = _json_host_path(host)
+        if cfg_path is None:
+            present = installed_mcps(host)
+            commands = [f"{host} mcp remove {m}" for m in mcps if m in present]
+            results.append(
+                {
+                    "host": host,
+                    "status": "manual_cli" if commands else "not_found",
+                    "path": HOST_CONFIG_TARGETS[host],
+                    "removed": [],
+                    "commands": commands,
+                    "message": "Run the command(s) in your terminal; Sitaka does not edit this config."
+                    if commands
+                    else "None of the selected MCP servers are registered here.",
+                }
+            )
+            continue
+        row: dict[str, Any] = {"host": host, "path": str(cfg_path), "removed": [], "commands": [], "backup_path": None}
+        try:
+            root_key = _host_specific_servers(host, {}, "")[1]
+            removed, backup = remove_mcp_entries(cfg_path, mcps, root_key, dry_run=dry_run)
+            row["backup_path"] = str(backup) if backup else None
+            row["removed"] = removed
+            row["status"] = ("would_remove" if dry_run else "removed") if removed else "not_found"
+            row["message"] = (
+                f"{'Would remove' if dry_run else 'Removed'} {', '.join(removed)}."
+                if removed
+                else "None of the selected MCP servers are registered here."
+            )
+            if host == "claude" and removed and dry_run:
+                warnings.append("Quit Claude Code first; a running session can write the old entry back.")
+        except (ValueError, OSError) as exc:
+            row["status"] = "error"
+            row["message"] = redact_secrets(str(exc))
+        results.append(row)
+
+    venvs: list[dict[str, str]] = []
+    if remove_venv:
+        for mcp_id in (m for m in MCP_VENV_IDS if m in mcps and _mcp_install_dir(m).is_dir()):
+            venv_row = {"mcp": mcp_id, "path": str(_mcp_install_dir(mcp_id)), "status": "would_remove", "message": ""}
+            going_away = {h for h in canonical_hosts if dry_run and _json_host_path(h)}
+            still_used = [h for h in VALID_HOSTS if h not in going_away and mcp_id in installed_mcps(h)]
+            if still_used:
+                venv_row["status"] = "skipped"
+                venv_row["message"] = f"Kept: still registered in {', '.join(still_used)}. Remove it there first."
+            elif not dry_run:
+                try:
+                    _remove_install_dir(mcp_id)
+                    venv_row["status"] = "removed"
+                except (ValueError, OSError) as exc:
+                    venv_row["status"] = "error"
+                    venv_row["message"] = f"Close your AI app, then try again. {redact_secrets(str(exc))}"
+            venvs.append(venv_row)
+
+    mendeley_logout = ""
+    if "mendeley-mcp" in mcps and check_mendeley_auth_status():
+        if find_mendeley_auth():
+            mendeley_logout = mendeley_login_command().removesuffix("login") + "logout"
+            how = "run the logout command yourself" + (" before removing the isolated environment" if remove_venv else "")
+        else:
+            how = (
+                "delete ~/.config/mendeley-mcp/credentials.json and the 'mendeley-mcp' entries "
+                "in your system credential manager yourself"
+            )
+        warnings.append(f"Your Mendeley login is kept. To delete it too, {how}.")
+
+    failed = [f"{r['host']}: {r['message']}" for r in results if r["status"] == "error"]
+    failed += [f"{v['mcp']}: {v['message']}" for v in venvs if v["status"] == "error"]
+    return {
+        "ok": not failed,
+        "dry_run": dry_run,
+        "mcps": mcps,
+        "results": results,
+        "venvs": venvs,
+        "mendeley_logout_command": mendeley_logout,
+        "warnings": warnings,
+        **({"error": "; ".join(failed)} if failed else {}),
+    }
+
+
 def _skill_platform_paths() -> dict[str, Path]:
     home = Path.home()
     return {
@@ -1169,7 +1649,7 @@ def install_skills_for_hosts(
     dry_run: bool = False,
     repo_root: Optional[Path] = None,
 ) -> dict[str, Any]:
-    """Stage-and-swap install Sitaka SKILL.md, GSD suite, and 11 top-level command skills."""
+    """Stage-and-swap install Sitaka SKILL.md, GSD suite, and 12 top-level command skills."""
     src_root = resolve_assets_root(repo_root)
     manifest_src = src_root / "SKILL.md"
     platform_paths = _skill_platform_paths()
@@ -1472,8 +1952,12 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
         "uvx": shutil.which("uvx") is not None,
         "git": shutil.which("git") is not None,
         "npx": shutil.which("npx") is not None,
+        "mendeley_mcp": mendeley_mcp_paths()[0].is_file(),
+        "mendeley_auth": check_mendeley_auth_status(),
     }
 
+    env_map = _extract_mcp_env_map(lines)
+    mcps_by_host = {h: installed_mcps(h) for h in VALID_HOSTS}
     skills_status = get_skills_install_status()
     skills_installed_hosts = [h for h, installed in skills_status.items() if installed]
 
@@ -1503,13 +1987,23 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
             "optional_upgrades": [{"var": v, "provider_id": pid} for v, pid in OPTIONAL_UPGRADE_VARS],
         },
         "mcp_prereqs": prereqs,
+        "mendeley_login_command": mendeley_login_command(),
+        "mendeley_auth_tool": find_mendeley_auth() is not None,
+        "mendeley_duplicates": find_mendeley_duplicates(list(VALID_HOSTS)),
         "global_cli_available": shutil.which("sitaka-research") is not None,
         "detected_hosts": detect_installed_hosts(),
         "skills_source_available": (resolve_assets_root() / "SKILL.md").is_file(),
         "skills_installed_hosts": skills_installed_hosts,
         "shared_skills_target": str(_skill_platform_paths()["shared"]),
         "mcp_catalog": [
-            {"id": mid, "template": fname, "description": MCP_DESCRIPTIONS.get(mid, "")}
+            {
+                "id": mid,
+                "template": fname,
+                "description": MCP_DESCRIPTIONS.get(mid, ""),
+                **mcp_readiness(mid, env_map),
+                "installed_hosts": [h for h, ids in mcps_by_host.items() if mid in ids],
+                "venv_installed": mid in MCP_VENV_IDS and _mcp_install_dir(mid).is_dir(),
+            }
             for mid, fname in MCP_TEMPLATE_FILES.items()
         ],
         "host_catalog": [
@@ -1717,13 +2211,33 @@ def preview_or_apply_stage4_mcp(
                 warnings.append(f"Failed to install pubmed-mcp: {redact_secrets(str(exc))}")
                 canonical_mcps = [m for m in canonical_mcps if m != "pubmed-mcp"]
 
+    mendeley_command: Optional[Path] = None
+    mendeley_dups = find_mendeley_duplicates(canonical_hosts) if "mendeley-mcp" in canonical_mcps else {}
+    warnings.extend(mendeley_skip_message(host, dup["name"]) for host, dup in mendeley_dups.items())
+    only_duplicates = bool(mendeley_dups) and len(mendeley_dups) == len(canonical_hosts)
+    if only_duplicates:
+        canonical_mcps = [m for m in canonical_mcps if m != "mendeley-mcp"]
+    if "mendeley-mcp" in canonical_mcps:
+        mendeley_command = mendeley_mcp_paths()[0]
+        if not dry_run:
+            try:
+                mendeley_command = install_mendeley_mcp(quiet=True)[0]
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"Failed to install mendeley-mcp: {redact_secrets(str(exc))}")
+                canonical_mcps = [m for m in canonical_mcps if m != "mendeley-mcp"]
+
     arxiv_storage = (Path.home() / ".sitaka" / "arxiv_papers").resolve()
     if "arxiv-mcp-server" in canonical_mcps and not dry_run:
         arxiv_storage.mkdir(parents=True, exist_ok=True)
 
-    servers = _build_mcp_payloads(canonical_mcps, env_map, pubmed_paths, arxiv_storage, repo_root=repo_root)
-    if not servers:
+    servers = _build_mcp_payloads(
+        canonical_mcps, env_map, pubmed_paths, arxiv_storage, repo_root=repo_root, mendeley_command=mendeley_command
+    )
+    if not servers and not only_duplicates:
         return {"ok": False, "error": "No MCP servers ready to configure.", "warnings": warnings}
+
+    def servers_for(host: str) -> dict[str, Any]:
+        return {k: v for k, v in servers.items() if k != "mendeley-mcp" or host not in mendeley_dups}
 
     secret_values = [v for k, v in env_map.items() if not k.endswith("_EMAIL") and is_valid_env_value(v)]
     redacted_preview = _redact_preview_value(servers, secret_values)
@@ -1732,7 +2246,7 @@ def preview_or_apply_stage4_mcp(
         host_previews: dict[str, Any] = {}
         for host in canonical_hosts:
             if _json_host_path(host) is not None:
-                host_servers, root_key = _host_specific_servers(host, servers, serpapi_key)
+                host_servers, root_key = _host_specific_servers(host, servers_for(host), serpapi_key)
                 host_previews[host] = _redact_preview_value({root_key: host_servers}, secret_values)
             else:
                 host_previews[host] = {
@@ -1755,9 +2269,11 @@ def preview_or_apply_stage4_mcp(
     results: list[dict[str, Any]] = []
     for host in canonical_hosts:
         cfg_path = _json_host_path(host)
-        if cfg_path is not None:
+        if not servers_for(host):
+            results.append({"host": host, "status": "skipped", "message": "Nothing to add. Mendeley is already set up here."})
+        elif cfg_path is not None:
             try:
-                host_servers, root_key = _host_specific_servers(host, servers, serpapi_key)
+                host_servers, root_key = _host_specific_servers(host, servers_for(host), serpapi_key)
                 out_path, bak_path = safe_merge_mcp_config(cfg_path, host_servers, root_key=root_key)
                 results.append(
                     {

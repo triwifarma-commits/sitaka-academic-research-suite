@@ -184,6 +184,8 @@ def cmd_setup(
     gui: bool = False,
     cli_mode: bool = False,
     no_browser: bool = False,
+    uninstall: bool = False,
+    remove_venv: bool = False,
 ) -> int:
     if gui and cli_mode:
         return _emit_error(
@@ -197,10 +199,10 @@ def cmd_setup(
             as_json=False,
             prefix="Setup error",
         )
-    non_interactive = check or sync_env or dry_run
+    non_interactive = check or sync_env or dry_run or uninstall or remove_venv
     if gui and non_interactive:
         return _emit_error(
-            "--gui / --window cannot be combined with --check, --sync-env, or --dry-run.",
+            "--gui / --window cannot be combined with --check, --sync-env, --dry-run, or --uninstall.",
             as_json=False,
             prefix="Setup error",
         )
@@ -251,6 +253,10 @@ def cmd_setup(
         cli_argv.extend(mcps)
     if dry_run:
         cli_argv.append("--dry-run")
+    if uninstall:
+        cli_argv.append("--uninstall")
+    if remove_venv:
+        cli_argv.append("--remove-venv")
     return setup_cli.main(cli_argv)
 
 
@@ -736,6 +742,17 @@ def main(argv: list[str] | None = None) -> int:
         help="In GUI mode, print the local wizard URL without auto-opening a browser window",
     )
 
+    p_setup.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="Remove the --mcp servers from the --platforms hosts (backs up each config; keeps venvs and logins)",
+    )
+    p_setup.add_argument(
+        "--remove-venv",
+        action="store_true",
+        help="With --uninstall, also delete the isolated pubmed-mcp / mendeley-mcp environment",
+    )
+
     p_search = sub.add_parser("search", help="Search across configured academic providers")
     p_search.add_argument("query", help="Search query string")
     p_search.add_argument("--limit", type=int, default=5, help="Max results per provider (1-50)")
@@ -816,6 +833,8 @@ def main(argv: list[str] | None = None) -> int:
                 gui=args.gui,
                 cli_mode=args.cli_mode,
                 no_browser=args.no_browser,
+                uninstall=args.uninstall,
+                remove_venv=args.remove_venv,
             )
         if args.command == "search":
             return cmd_search(args.query, args.limit, args.providers, args.json, args.tier, args.compact)

@@ -35,6 +35,8 @@ from .setup_core import (
     default_env_path,
     get_wizard_state,
     preview_or_apply_stage4_mcp,
+    preview_or_apply_uninstall_mcp,
+    run_mendeley_login_action,
     save_env_updates,
     save_shared_email,
     test_wizard_key,
@@ -53,6 +55,8 @@ ALLOWED_WIZARD_TOOLS: frozenset[str] = frozenset(
         "setup_wizard_save_env",
         "setup_wizard_preview_mcp",
         "setup_wizard_apply_mcp",
+        "setup_wizard_uninstall_mcp",
+        "setup_wizard_mendeley_login",
         "setup_wizard_create_shortcut",
         "doctor",
         "verify_doi",
@@ -257,6 +261,22 @@ def _dispatch_wizard_tool(
         with server.write_lock:
             res = save_env_updates(cleaned_updates, env_path=server.env_path)
         return HTTPStatus.OK, res
+
+    if name == "setup_wizard_uninstall_mcp":
+        targets = (arguments.get("mcps"), arguments.get("hosts"))
+        if not all(isinstance(t, list) and all(isinstance(x, str) for x in t) for t in targets):
+            return HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Parameters 'mcps' and 'hosts' must be arrays of strings."}
+        with server.write_lock:
+            return HTTPStatus.OK, preview_or_apply_uninstall_mcp(
+                *targets,
+                dry_run=arguments.get("dry_run") is not False,
+                remove_venv=arguments.get("remove_venv") is True,
+            )
+
+    if name == "setup_wizard_mendeley_login":
+        return HTTPStatus.OK, run_mendeley_login_action(
+            arguments.get("action"), arguments.get("client_id", ""), arguments.get("client_secret", "")
+        )
 
     if name in ("setup_wizard_preview_mcp", "setup_wizard_apply_mcp"):
         raw_mcps = arguments.get("mcps")

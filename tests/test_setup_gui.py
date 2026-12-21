@@ -321,6 +321,15 @@ def test_standalone_api_tool_full_4_stage_roundtrip(
         cfg_file = tmp_path / ".gemini" / "config" / "mcp_config.json"
         assert cfg_file.is_file()
         assert "sitaka-mcp" in json.loads(cfg_file.read_text(encoding="utf-8"))["mcpServers"]
+
+        # 6. Uninstall previews unless dry_run is explicitly false
+        target = {"mcps": ["sitaka-mcp"], "hosts": ["antigravity"]}
+        assert call_tool("setup_wizard_uninstall_mcp", {**target, "dry_run": None})[1]["dry_run"] is True
+        assert "sitaka-mcp" in cfg_file.read_text(encoding="utf-8")
+        st_code, removed = call_tool("setup_wizard_uninstall_mcp", {**target, "dry_run": False})
+        assert st_code == 200 and removed["results"][0]["status"] == "removed"
+        assert "sitaka-mcp" not in cfg_file.read_text(encoding="utf-8")
+        assert call_tool("setup_wizard_uninstall_mcp", {"mcps": "all", "hosts": []})[0] == 400
     finally:
         server.request_shutdown()
         thread.join(timeout=3)
@@ -474,13 +483,13 @@ def test_install_skills_for_hosts_dry_run_and_atomic_stage_and_swap(
     assert preview["ok"] is True
     assert preview["dry_run"] is True
     assert len(preview["preview"]) == 2
-    assert preview["top_level_skills"] == 11
+    assert preview["top_level_skills"] == 12
     assert legacy_dir.exists()  # dry-run must not modify disk
 
     applied = setup_core.install_skills_for_hosts(["antigravity", "shared"], dry_run=False)
     assert applied["ok"] is True
     assert len(applied["results"]) == 2
-    assert all(r["status"] == "installed" and r["top_level_skills"] == 11 for r in applied["results"])
+    assert all(r["status"] == "installed" and r["top_level_skills"] == 12 for r in applied["results"])
 
     ag_suite = fake_home / ".gemini" / "config" / "skills" / "sitaka-academic-research-suite"
     assert (ag_suite / "SKILL.md").is_file()
@@ -602,3 +611,14 @@ def test_resolve_assets_root_falls_back_to_wheel_assets_dir(
     res = setup_core.install_skills_for_hosts(["antigravity"], dry_run=True)
     assert res["ok"] is True
     assert res["preview"][0]["host"] == "antigravity"
+
+
+def test_wizard_bundle_renders_mendeley_login_card() -> None:
+    source = (Path(__file__).resolve().parents[1] / "ui" / "setup-wizard" / "main.ts").read_text(encoding="utf-8")
+    assert "${mendeleyHtml}" in source, "login card must be inserted into the Stage 4 markup"
+    bundle = (Path(setup_core.__file__).parent / "ui" / "setup_wizard.html").read_text(encoding="utf-8")
+    assert "mendeley-login-card" in bundle and "mendeley_login_command" in bundle
+    for text in (source, bundle):
+        assert "11 Sitaka command skills" not in text
+        for marker in ("btn-mcp-select-ready", "btn-preview-uninstall", "btn-apply-uninstall", "Needs Login / Auth"):
+            assert marker in text, marker

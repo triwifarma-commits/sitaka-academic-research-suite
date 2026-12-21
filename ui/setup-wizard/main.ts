@@ -28,6 +28,35 @@ interface VarInfo {
   hint: string;
 }
 
+interface McpInfo {
+  id: string;
+  template: string;
+  description: string;
+  status: "ready" | "needs_key" | "needs_login" | "needs_tool";
+  missing: Array<{ kind: "tool" | "key" | "login"; name: string }>;
+  note: string;
+  installed_hosts: string[];
+  venv_installed: boolean;
+}
+
+interface UninstallResult {
+  ok: boolean;
+  dry_run?: boolean;
+  results?: Array<{ host: string; status: string; message: string; commands: string[]; backup_path?: string | null }>;
+  venvs?: Array<{ mcp: string; path: string; status: string; message: string }>;
+  mendeley_logout_command?: string;
+  warnings?: string[];
+  error?: string;
+}
+
+interface MendeleyLogin {
+  ok?: boolean;
+  status?: "idle" | "waiting" | "success" | "failed";
+  message?: string;
+  auth_url?: string;
+  error?: string;
+}
+
 interface WizardState {
   env_path: string;
   env_exists: boolean;
@@ -47,12 +76,15 @@ interface WizardState {
     optional_upgrades: Array<{ var: string; provider_id: string }>;
   };
   mcp_prereqs: Record<string, boolean>;
+  mendeley_login_command?: string;
+  mendeley_auth_tool?: boolean;
   global_cli_available?: boolean;
   detected_hosts?: string[];
   skills_source_available?: boolean;
   skills_installed_hosts?: string[];
   shared_skills_target?: string;
-  mcp_catalog: Array<{ id: string; template: string; description: string }>;
+  mendeley_duplicates?: Record<string, { name: string; both: boolean }>;
+  mcp_catalog: McpInfo[];
   host_catalog: Array<{ id: string; target: string }>;
 }
 
@@ -172,6 +204,10 @@ const FOCUS_ATTRS = [
   "data-jump-tab",
   "data-copy-text",
   "data-nav-tab",
+  "data-details-key",
+  "data-uninstall-mcp",
+  "data-uninstall-host",
+  "data-uninstall-venv",
 ] as const;
 
 type OverviewFilter = "all" | "needs_setup" | "ready";
@@ -188,6 +224,16 @@ let overviewQuery = "";
 let bulkTestProgress: string | null = null;
 let wizardClosed = false;
 const revealedVars = new Set<string>();
+const openDetails = new Set<string>();
+let showMendeleyGuide = false;
+const mendeleyDraft = { id: "", secret: "" };
+let mendeleyLogin: MendeleyLogin = { status: "idle" };
+let mendeleyStarting = false;
+const uninstallMcps = new Set<string>();
+const uninstallSkipHosts = new Set<string>();
+let uninstallRemoveVenv = false;
+let uninstallResult: UninstallResult | null = null;
+let uninstallPreviewKey = "";
 
 function captureFocusSnapshot(): FocusSnapshot | null {
   const el = document.activeElement;
@@ -263,7 +309,11 @@ const STATUS_LABELS: Record<string, string> = {
   VERIFIED: "Verified",
   PARTIAL: "Partial",
   UNVERIFIED: "Unverified",
-  manual_cli: "Manual CLI",
+  manual_cli: "Terminal",
+  would_remove: "Will remove",
+  removed: "Removed",
+  not_found: "Not found",
+  skipped: "Kept",
   error: "Error",
 };
 
@@ -288,13 +338,14 @@ function formatAccessModel(p: ProviderRow): string {
 
 function statusPill(status: string): string {
   const label = STATUS_LABELS[status] || status;
-  if (status === "READY" || status === "valid" || status === "merged" || status === "installed" || status === "VERIFIED") {
-    return `<span class="pill ok">${esc(label)}</span>`;
-  }
-  if (status === "NEEDS_EMAIL" || status === "unverified" || status === "manual_cli" || status === "PARTIAL" || status === "UNVERIFIED") {
-    return `<span class="pill warn">${esc(label)}</span>`;
-  }
-  return `<span class="pill err">${esc(label)}</span>`;
+  const kind = ["READY", "valid", "merged", "installed", "removed", "VERIFIED"].includes(status)
+    ? "ok"
+    : ["NEEDS_EMAIL", "NEEDS_API_KEY", "unverified", "manual_cli", "would_remove", "PARTIAL", "UNVERIFIED"].includes(status)
+      ? "warn"
+      : ["not_found", "skipped"].includes(status)
+        ? ""
+        : "err";
+  return `<span class="pill ${kind}">${esc(label)}</span>`;
 }
 
 function currentSelectionKey(): string {
@@ -398,6 +449,7 @@ const ACADEMIC_MCP_DESCRIPTIONS: Record<string, string> = {
   "hal-mcp": "HAL French open archive (free, no account needed).",
   "scix-mcp": "NASA ADS / SciX astronomy and physics search.",
   "shamela-mcp": "8,000+ classical Arabic and Islamic books.",
+  "mendeley-mcp": "Your personal Mendeley library.",
 };
 
 const HOST_DISPLAY_NAMES: Record<string, string> = {
@@ -447,6 +499,28 @@ function toggleStandaloneTheme(): void {
   render();
 }
 
+/** Native <details> whose open state survives the innerHTML re-render. */
+function disclosure(key: string, summaryHtml: string, bodyHtml: string, cls = "tech-details"): string {
+  return `
+    <details class="${cls}" ${openDetails.has(key) ? "open" : ""}>
+      <summary data-details-key="${esc(key)}">${summaryHtml}</summary>
+      <div class="details-body">${bodyHtml}</div>
+    </details>
+  `;
+}
+
+function sectionHead(title: string, sub: string, actionsHtml = ""): string {
+  return `
+    <div class="section-head">
+      <div>
+        <h3>${title}</h3>
+        ${sub ? `<p class="section-sub">${sub}</p>` : ""}
+      </div>
+      ${actionsHtml ? `<div class="row">${actionsHtml}</div>` : ""}
+    </div>
+  `;
+}
+
 function renderKeyCard(varName: string, title: string, signupFallback: string): string {
   if (!state) return "";
   const info = state.vars[varName] || { configured: false, display: "", env_configured: false, env_display: "", signup_url: "", hint: "" };
@@ -456,7 +530,7 @@ function renderKeyCard(varName: string, title: string, signupFallback: string): 
   const draft = draftValues[varName] ?? "";
   const hasDraft = draft.trim().length > 0;
   const canTest = hasDraft || hasSaved;
-  const testLabel = hasDraft ? "Test Key" : hasSaved ? "Test Saved" : "Test Key";
+  const testLabel = !hasDraft && hasSaved ? "Test Saved" : "Test Key";
   const isRevealed = revealedVars.has(varName);
   const confirmingClear = info.configured && pendingClearVar === varName;
   const hintText = ACADEMIC_KEY_HINTS[varName] || info.hint;
@@ -465,39 +539,36 @@ function renderKeyCard(varName: string, title: string, signupFallback: string): 
     ? `<span class="pill ok">Saved: ${esc(info.display)}</span>`
     : info.env_configured
       ? `<span class="pill ok">Active (env): ${esc(info.env_display || "set")}</span>`
-      : `<span class="pill warn">Not set</span>`;
+      : `<span class="pill">Not set</span>`;
 
   const clearControls = info.configured
     ? confirmingClear
       ? `<button type="button" class="btn danger" data-confirm-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Confirm Clear</button>
          <button type="button" class="btn" data-cancel-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Cancel</button>`
-      : `<button type="button" class="btn subtle" data-request-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Clear</button>`
+      : `<button type="button" class="btn ghost" data-request-clear="${esc(varName)}" ${busy ? "disabled" : ""}>Clear</button>`
     : "";
 
-  return `
-    <div class="key-card" data-key-card="${esc(varName)}">
-      <div class="key-head">
-        <div class="key-title-row">
-          <strong>${esc(title)}</strong>
-          ${statusBadge}
-          ${ping ? statusPill(ping.status) : ""}
-        </div>
-        <div class="row">
-          ${signup && canOpenLinks ? `<button type="button" class="btn ghost" data-open-url="${esc(signup)}">Get Key</button>` : ""}
-        </div>
-      </div>
-      ${hintText ? `<div class="muted mb-1">${esc(hintText)}</div>` : ""}
+  return disclosure(
+    `key:${varName}`,
+    `<span class="key-title">${esc(title)}</span>
+     <span class="key-badges">${ping ? statusPill(ping.status) : ""}${statusBadge}</span>`,
+    `
+      ${hintText ? `<p class="muted">${esc(hintText)}</p>` : ""}
       <div class="row">
-        <input type="${isRevealed ? "text" : "password"}" aria-label="${esc(title)} API key" placeholder="Paste your key here..." value="${esc(draft)}" data-draft-var="${esc(varName)}" />
+        <input type="${isRevealed ? "text" : "password"}" autocomplete="off" aria-label="${esc(title)} API key" placeholder="Paste your key here..." value="${esc(draft)}" data-draft-var="${esc(varName)}" />
         <button type="button" class="btn" data-toggle-vis="${esc(varName)}" aria-pressed="${isRevealed ? "true" : "false"}" ${busy || !hasDraft ? "disabled" : ""}>${isRevealed ? "Hide" : "Show"}</button>
         <button type="button" class="btn" data-test-var="${esc(varName)}" ${busy || !canTest ? "disabled" : ""}>${testLabel}</button>
         <button type="button" class="btn primary" data-save-var="${esc(varName)}" ${busy || !hasDraft ? "disabled" : ""}>Save</button>
-        ${clearControls}
       </div>
-      ${confirmingClear ? `<div class="muted mt-1">Click Confirm Clear to remove this saved key.</div>` : ""}
-      ${ping ? `<div class="muted mt-1">${esc(ping.message)}</div>` : ""}
-    </div>
-  `;
+      <div class="row">
+        ${signup && canOpenLinks ? `<button type="button" class="btn ghost" data-open-url="${esc(signup)}">Get Key</button>` : ""}
+        ${clearControls}
+        <span class="muted">Variable: <code>${esc(varName)}</code></span>
+      </div>
+      ${ping ? `<p class="muted">${esc(ping.message)}</p>` : ""}
+    `,
+    "key-row",
+  );
 }
 
 const STAGE2_VARS = new Set([
@@ -560,7 +631,7 @@ function renderOverviewTableContent(): string {
   if (filtered.length === 0) {
     return `
       <div class="empty-state">
-        <p class="muted">No providers match the current filter${overviewQuery.trim() ? ` ("${esc(overviewQuery.trim())}")` : ""}.</p>
+        <p class="muted">No databases match${overviewQuery.trim() ? ` "${esc(overviewQuery.trim())}"` : " this filter"}.</p>
         <button type="button" class="btn" id="btn-reset-overview-filter">Reset Filters</button>
       </div>
     `;
@@ -568,17 +639,14 @@ function renderOverviewTableContent(): string {
 
   const rowsHtml = filtered
     .map((p) => {
-      const idx = state!.providers.indexOf(p) + 1;
       const action = resolveProviderAction(p);
-      const btnClass = p.status === "READY" ? "btn subtle" : "btn accent-outline";
       const actionHtml = action
-        ? `<button type="button" class="${btnClass}" data-jump-tab="${action.tab}" data-jump-var="${esc(action.targetVar || "")}">${action.label}</button>`
-        : `<span class="action-ready-label">Ready to use</span>`;
+        ? `<button type="button" class="btn ghost" aria-label="${action.label} ${esc(p.name)}" data-jump-tab="${action.tab}" data-jump-var="${esc(action.targetVar || "")}">${action.label}</button>`
+        : "";
       return `
       <tr>
-        <td class="col-num">${idx}</td>
         <td><strong>${esc(p.name)}</strong></td>
-        <td>${esc(formatAccessModel(p))}</td>
+        <td class="muted">${esc(formatAccessModel(p))}</td>
         <td>${statusPill(p.status)}</td>
         <td class="col-action">${actionHtml}</td>
       </tr>
@@ -590,7 +658,7 @@ function renderOverviewTableContent(): string {
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th class="col-num">#</th><th>Database</th><th>Access</th><th>Status</th><th class="col-action">Action</th></tr>
+          <tr><th>Database</th><th>Access</th><th>Status</th><th class="col-action"><span class="sr-only">Action</span></th></tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
       </table>
@@ -604,42 +672,37 @@ function renderOverview(): string {
   const needsCount = state.total_providers - state.ready_count;
   const readyPct = Math.round((state.ready_count / Math.max(1, state.total_providers)) * 100);
   const tierKey = state.modes.SITAKA_TIER_MODE || "balanced";
-  const tierLabel = TIER_LABELS[tierKey] || tierKey;
+  const chip = (id: OverviewFilter, label: string): string =>
+    `<button type="button" class="chip ${overviewFilter === id ? "active" : ""}" data-overview-filter="${id}" aria-pressed="${overviewFilter === id ? "true" : "false"}">${label}</button>`;
+  const hint = !state.shared_email
+    ? "Add your email in Step 1 to activate 18 free databases. Everything else is optional."
+    : needsCount > 0
+      ? "Add API keys in Step 2 to unlock the rest. All keys are optional."
+      : "Every database is set up. Connect your AI app in Step 4.";
 
   return `
-    <div class="card">
-      <div class="row row-between">
-        <div>
-          <h2>Scholarly Databases Overview</h2>
-          <p class="guide-note">Start with Step 1 (Email) to activate 18 free databases right away. Steps 2 and 3 are optional.</p>
-        </div>
-        <div class="muted">
-          Access Level: <strong>${esc(tierLabel)}</strong>
-        </div>
-      </div>
+    <section class="card">
+      <h2>${state.ready_count} of ${state.total_providers} databases ready</h2>
+      <p class="guide-note">${hint}</p>
       <div class="progress-track" role="progressbar" aria-label="Configured scholarly databases" aria-valuenow="${state.ready_count}" aria-valuemin="0" aria-valuemax="${state.total_providers}">
         <div class="progress-fill" style="width: ${readyPct}%"></div>
       </div>
-      <div class="summary-line">
-        Free (No Key): <strong>${b.free_no_key ?? 0}</strong> ·
-        Free Key: <strong>${b.free_personal_key ?? 0}</strong> ·
-        Freemium: <strong>${b.freemium_key ?? 0}</strong> ·
-        Inst. Email: <strong>${b.institutional_email_key ?? 0}</strong> ·
-        Paid Only: <strong>${b.paid_only ?? 0}</strong>
-      </div>
-      <details class="tech-details">
-        <summary>Technical details</summary>
-        <div class="tech-details-body">
-          Settings file: <code>${esc(state.env_path)}</code> · Mode: <code>${esc(tierKey)}</code>
-        </div>
-      </details>
-    </div>
+      ${disclosure(
+        "overview-tech",
+        "Technical details",
+        `<ul class="tech-list">
+          <li>Access level: ${esc(TIER_LABELS[tierKey] || tierKey)}</li>
+          <li>No key: ${b.free_no_key ?? 0} · Free key: ${b.free_personal_key ?? 0} · Freemium: ${b.freemium_key ?? 0} · Institutional email: ${b.institutional_email_key ?? 0} · Paid: ${b.paid_only ?? 0}</li>
+          <li>Settings file: <code>${esc(state.env_path)}</code></li>
+        </ul>`,
+      )}
+    </section>
     <div class="filter-bar">
-      <input id="overview-search" type="search" aria-label="Search scholarly databases" placeholder="Search databases by name or access type..." value="${esc(overviewQuery)}" />
-      <div class="filter-chips" role="group" aria-label="Filter by status">
-        <button type="button" class="btn ${overviewFilter === "all" ? "active-chip" : ""}" data-overview-filter="all" aria-pressed="${overviewFilter === "all" ? "true" : "false"}">All (${state.total_providers})</button>
-        <button type="button" class="btn ${overviewFilter === "needs_setup" ? "active-chip" : needsCount > 0 ? "warn-chip" : ""}" data-overview-filter="needs_setup" aria-pressed="${overviewFilter === "needs_setup" ? "true" : "false"}">Needs Setup (${needsCount})</button>
-        <button type="button" class="btn ${overviewFilter === "ready" ? "active-chip" : ""}" data-overview-filter="ready" aria-pressed="${overviewFilter === "ready" ? "true" : "false"}">Ready (${state.ready_count})</button>
+      <input id="overview-search" type="search" aria-label="Search scholarly databases" placeholder="Search databases..." value="${esc(overviewQuery)}" />
+      <div class="chips" role="group" aria-label="Filter by status">
+        ${chip("all", `All ${state.total_providers}`)}
+        ${chip("needs_setup", `Needs setup ${needsCount}`)}
+        ${chip("ready", `Ready ${state.ready_count}`)}
       </div>
     </div>
     <div id="overview-table-container">
@@ -659,37 +722,30 @@ function renderStage1(): string {
     ? confirmingClear
       ? `<button type="button" class="btn danger" id="btn-confirm-clear-email" ${busy ? "disabled" : ""}>Confirm Clear</button>
          <button type="button" class="btn" id="btn-cancel-clear-email" ${busy ? "disabled" : ""}>Cancel</button>`
-      : `<button type="button" class="btn subtle" id="btn-request-clear-email" ${busy ? "disabled" : ""}>Clear</button>`
+      : `<button type="button" class="btn ghost" id="btn-request-clear-email" ${busy ? "disabled" : ""}>Clear</button>`
     : "";
 
   return `
-    <div class="card">
-      <div class="key-head">
-        <h2>Step 1: Add Your Email (Recommended)</h2>
-        <div>
-          ${savedEmail ? `<span class="pill ok">Saved: ${esc(savedEmail)}</span>` : `<span class="pill warn">Not set</span>`}
-        </div>
+    <section class="card">
+      <div class="card-head">
+        <h2>Add your email</h2>
+        ${savedEmail ? `<span class="pill ok">Saved</span>` : `<span class="pill">Recommended</span>`}
       </div>
-      <p class="guide-note">
-        15 free databases already work without any setup. Adding one active email activates
-        Unpaywall, Crossref, and PubMed so 18 free databases are ready to search.
-      </p>
+      <p class="guide-note">Fifteen databases work without setup. One email also activates Unpaywall, Crossref, and PubMed.</p>
       <div class="field-group mt-2">
-        <label for="input-shared-email" class="field-label">Your Email Address</label>
+        <label for="input-shared-email" class="field-label">Email address</label>
         <div class="row">
-          <input id="input-shared-email" type="email" placeholder="name@university.edu" value="${esc(val)}" data-draft-var="__SHARED_EMAIL__" />
+          <input id="input-shared-email" type="email" autocomplete="email" placeholder="name@university.edu" value="${esc(val)}" data-draft-var="__SHARED_EMAIL__" />
           <button type="button" class="btn primary" id="btn-save-email" ${busy || !canApply ? "disabled" : ""}>Save Email</button>
           ${clearControls}
         </div>
       </div>
-      ${confirmingClear ? `<div class="muted mt-1">Click Confirm Clear to remove your saved email.</div>` : ""}
-      <details class="tech-details">
-        <summary>Technical details</summary>
-        <div class="tech-details-body">
-          Applies your email to: ${state.shared_email_vars.map((v) => `<code>${esc(v)}</code>`).join(", ")}.
-        </div>
-      </details>
-    </div>
+      ${disclosure(
+        "email-tech",
+        "Technical details",
+        `Saved to <code>${esc(state.env_path)}</code> as ${state.shared_email_vars.map((v) => `<code>${esc(v)}</code>`).join(", ")}.`,
+      )}
+    </section>
   `;
 }
 
@@ -759,103 +815,54 @@ function renderStage2(): string {
   const savedTier = state.modes.SITAKA_TIER_MODE || "balanced";
   const tier = draftValues["SITAKA_TIER_MODE"] ?? savedTier;
   const tierChanged = tier !== savedTier;
-  const configuredKeys = getStageConfiguredKeys("stage2");
-  const testAllLabel = bulkTestProgress
-    ? `Testing (${bulkTestProgress})...`
-    : `Test All Saved (${configuredKeys.length})`;
   const provById = Object.fromEntries(state.providers.map((p) => [p.id, p]));
-  const sections: Array<{ title: string; subtitle: string; badgeClass: string; badgeText: string; ids: string[] }> = [
-    {
-      title: "Free Personal Key",
-      subtitle: "Free registration, no payment required. Works in Balanced and Full access levels.",
-      badgeClass: "ok",
-      badgeText: "Free",
-      ids: state.packages.free_key,
-    },
-    {
-      title: "Freemium",
-      subtitle: "Free daily or monthly quota. Switch Access Level to Full to include these.",
-      badgeClass: "info",
-      badgeText: "Freemium",
-      ids: state.packages.freemium,
-    },
-    {
-      title: "Institutional Email Required",
-      subtitle: "Requires or prioritizes a university or research organization email.",
-      badgeClass: "warn",
-      badgeText: "Org Email",
-      ids: state.packages.institutional,
-    },
-    {
-      title: "Paid Only",
-      subtitle: "Requires a licensed institutional subscription (or free Starter trial).",
-      badgeClass: "err",
-      badgeText: "Licensed",
-      ids: state.packages.paid,
-    },
+  const sections: Array<{ title: string; sub: string; ids: string[] }> = [
+    { title: "Free key", sub: "Free registration. Works with Balanced and Full access.", ids: state.packages.free_key },
+    { title: "Freemium", sub: "Free monthly or daily quota. Needs Full access.", ids: state.packages.freemium },
+    { title: "Institutional email", sub: "Asks for, or prefers, a university or research email.", ids: state.packages.institutional },
+    { title: "Licensed", sub: "Needs an institutional subscription or a free Starter trial.", ids: state.packages.paid },
   ];
 
-  const techPairs: Array<{ name: string; vars: string[] }> = [];
   const groupedHtml = sections
     .map((sec) => {
-      const cards = sec.ids
+      const rows = sec.ids
         .map((pid) => {
           const p = provById[pid];
-          if (!p) return "";
-          if (p.env_vars.length) techPairs.push({ name: p.name, vars: p.env_vars });
-          return p.env_vars.map((v) => renderKeyCard(v, p.name, p.signup_url)).join("");
+          return p ? p.env_vars.map((v) => renderKeyCard(v, p.name, p.signup_url)).join("") : "";
         })
         .join("");
-      if (!cards) return "";
-      return `
-        <section class="stage-group">
-          <div class="section-head">
-            <div>
-              <div class="section-head-title">
-                <h3>${esc(sec.title)}</h3>
-                <span class="pill ${sec.badgeClass}">${esc(sec.badgeText)}</span>
-              </div>
-              <div class="section-head-sub">${esc(sec.subtitle)}</div>
-            </div>
-          </div>
-          ${cards}
-        </section>
-      `;
+      return rows ? `<section class="stage-group">${sectionHead(esc(sec.title), esc(sec.sub))}<div class="key-list">${rows}</div></section>` : "";
     })
     .join("");
 
   return `
-    <div class="card">
-      <div class="section-toolbar">
-        <div>
-          <h2>Step 2: Add API Keys (Optional)</h2>
-          <p class="guide-note">Skip this step if 18 free databases are enough. Add keys below to include more databases.</p>
-        </div>
-        <button type="button" class="btn" id="btn-test-all-saved" ${busy || configuredKeys.length === 0 ? "disabled" : ""}>${esc(testAllLabel)}</button>
+    <section class="card">
+      <div class="card-head">
+        <h2>Add API keys</h2>
+        <span class="pill">Optional</span>
       </div>
+      <p class="guide-note">Skip this step if 18 free databases are enough.</p>
       <div class="field-group mt-2">
-        <label for="sel-tier-mode" class="field-label">Database Access Level</label>
+        <label for="sel-tier-mode" class="field-label">Database access level</label>
         <div class="row">
           <select id="sel-tier-mode">
             <option value="free" ${tier === "free" ? "selected" : ""}>Free only (18 databases, no keys needed)</option>
-            <option value="balanced" ${tier === "balanced" ? "selected" : ""}>Balanced: Free + Free Personal Keys (Recommended)</option>
-            <option value="full" ${tier === "full" ? "selected" : ""}>Full: All 25 databases (includes Freemium, Institutional, and Paid)</option>
+            <option value="balanced" ${tier === "balanced" ? "selected" : ""}>Balanced: free and free-key databases (recommended)</option>
+            <option value="full" ${tier === "full" ? "selected" : ""}>Full: all 25 databases</option>
           </select>
           <button type="button" class="btn primary" id="btn-save-tier" ${busy || !tierChanged ? "disabled" : ""}>Save Access Level</button>
+          ${renderTestAllButton("stage2")}
         </div>
       </div>
-    </div>
+    </section>
     ${groupedHtml}
-    <details class="tech-details mt-3">
-      <summary>Technical details (environment variables)</summary>
-      <div class="tech-details-body">
-        <div>Access level variable: <code>SITAKA_TIER_MODE</code></div>
-        <ul class="tech-list">
-          ${techPairs.map((tp) => `<li>${esc(tp.name)}: ${tp.vars.map((v) => `<code>${esc(v)}</code>`).join(", ")}</li>`).join("")}
-        </ul>
-      </div>
-    </details>
   `;
+}
+
+function renderTestAllButton(tab: "stage2" | "stage3"): string {
+  const count = getStageConfiguredKeys(tab).length;
+  const label = bulkTestProgress ? `Testing ${bulkTestProgress}` : `Test Saved Keys (${count})`;
+  return `<button type="button" class="btn" id="btn-test-all-saved" ${busy || count === 0 ? "disabled" : ""}>${esc(label)}</button>`;
 }
 
 const OPENAIRE_MODE_LABELS: Record<string, string> = {
@@ -872,10 +879,6 @@ function renderStage3(): string {
   const wosDbVal = draftValues["WOS_DATABASE_ID"] ?? state.vars["WOS_DATABASE_ID"]?.display ?? "";
   const wosDefaultDb = modeVal("WOS_API_MODE") === "starter" ? "WOS" : "WOK";
   const branchesChanged = hasBranchModeChanges();
-  const configuredKeys = getStageConfiguredKeys("stage3");
-  const testAllLabel = bulkTestProgress
-    ? `Testing (${bulkTestProgress})...`
-    : `Test All Saved (${configuredKeys.length})`;
   const openaireModeLabel = OPENAIRE_MODE_LABELS[m.OPENAIRE_MODE || "free"] || (m.OPENAIRE_MODE || "Free");
   const provById = Object.fromEntries(state.providers.map((p) => [p.id, p]));
   const upgradeCards = state.packages.optional_upgrades
@@ -883,9 +886,12 @@ function renderStage3(): string {
     .join("");
 
   return `
-    <div class="card">
-      <h2>Step 3: Advanced Settings (Optional)</h2>
-      <p class="guide-note">Default settings work well for most researchers. Change these only if you have a paid plan or want higher free speed limits.</p>
+    <section class="card">
+      <div class="card-head">
+        <h2>Advanced settings</h2>
+        <span class="pill">Optional</span>
+      </div>
+      <p class="guide-note">The defaults suit most researchers. Change them only for a paid plan or higher limits.</p>
       <div class="grid-2 mt-2">
         <div class="field-group">
           <label for="mode-CROSSREF_MODE" class="field-label">Crossref Access</label>
@@ -936,52 +942,29 @@ function renderStage3(): string {
           </select>
         </div>
       </div>
-      <div class="mt-2">
+      <div class="row mt-2">
         <button type="button" class="btn primary" id="btn-save-branches" ${busy || !branchesChanged ? "disabled" : ""}>Save Advanced Settings</button>
+        ${renderTestAllButton("stage3")}
       </div>
-      <details class="tech-details">
-        <summary>Technical details (settings variables)</summary>
-        <div class="tech-details-body">
-          Variables: <code>CROSSREF_MODE</code>, <code>SEMANTIC_SCHOLAR_MODE</code>, <code>SPRINGER_API_MODE</code>, <code>CORE_API_ENDPOINT</code>, <code>WOS_API_MODE</code>, <code>WOS_DATABASE_ID</code>, <code>NASA_ADS_BASE_URL</code>.
-        </div>
-      </details>
-    </div>
-    <section class="stage-group">
-      <div class="section-head">
-        <div>
-          <div class="section-head-title">
-            <h3>Optional Free Rate-Limit Upgrades</h3>
-            <span class="pill ok">Free</span>
-          </div>
-          <div class="section-head-sub">Free accounts that raise daily limits and results per page.</div>
-        </div>
-        <button type="button" class="btn" id="btn-test-all-saved" ${busy || configuredKeys.length === 0 ? "disabled" : ""}>${esc(testAllLabel)}</button>
-      </div>
-      ${renderKeyCard("OPENALEX_API_KEY", "OpenAlex", "https://openalex.org/settings/api-key")}
-      ${upgradeCards}
+      ${disclosure("branches-tech", "Technical details", `Variables: ${BRANCH_MODE_KEYS.map((k) => `<code>${k}</code>`).join(", ")}.`)}
     </section>
     <section class="stage-group">
-      <div class="section-head">
-        <div>
-          <div class="section-head-title">
-            <h3>Paid Branches &amp; Institutional Access</h3>
-            <span class="pill warn">Optional</span>
-          </div>
-          <div class="section-head-sub">Only needed if your university or lab provides paid tokens. OpenAIRE status: <strong>${esc(openaireModeLabel)}</strong>.</div>
-        </div>
+      ${sectionHead("Higher free limits", "Free accounts that raise daily limits or results per page.")}
+      <div class="key-list">
+        ${renderKeyCard("OPENALEX_API_KEY", "OpenAlex", "https://openalex.org/settings/api-key")}
+        ${upgradeCards}
       </div>
-      ${renderKeyCard("CROSSREF_PLUS_API_KEY", "Crossref Metadata Plus", "https://manage.crossref.org/keys")}
-      ${renderKeyCard("SCOPUS_INSTTOKEN", "Scopus Institutional Token", "https://dev.elsevier.com/")}
-      ${renderKeyCard("OPENAIRE_REFRESH_TOKEN", "OpenAIRE Refresh Token", "https://develop.openaire.eu/personal-token")}
-      ${renderKeyCard("OPENAIRE_CLIENT_ID", "OpenAIRE Registered Service Client ID", "https://develop.openaire.eu/apis")}
-      ${renderKeyCard("OPENAIRE_CLIENT_SECRET", "OpenAIRE Registered Service Client Secret", "https://develop.openaire.eu/apis")}
     </section>
-    <details class="tech-details mt-3">
-      <summary>Technical details (upgrade &amp; token variables)</summary>
-      <div class="tech-details-body">
-        Variables: <code>OPENALEX_API_KEY</code>, <code>NCBI_API_KEY</code>, <code>ZENODO_ACCESS_TOKEN</code>, <code>DOAJ_API_KEY</code>, <code>OPENCITATIONS_ACCESS_TOKEN</code>, <code>CROSSREF_PLUS_API_KEY</code>, <code>SCOPUS_INSTTOKEN</code>, <code>OPENAIRE_REFRESH_TOKEN</code>, <code>OPENAIRE_CLIENT_ID</code>, <code>OPENAIRE_CLIENT_SECRET</code>.
+    <section class="stage-group">
+      ${sectionHead("Institutional access", `Only if your university or lab gave you a token. OpenAIRE now uses: ${esc(openaireModeLabel)}.`)}
+      <div class="key-list">
+        ${renderKeyCard("CROSSREF_PLUS_API_KEY", "Crossref Metadata Plus", "https://manage.crossref.org/keys")}
+        ${renderKeyCard("SCOPUS_INSTTOKEN", "Scopus Institutional Token", "https://dev.elsevier.com/")}
+        ${renderKeyCard("OPENAIRE_REFRESH_TOKEN", "OpenAIRE Refresh Token", "https://develop.openaire.eu/personal-token")}
+        ${renderKeyCard("OPENAIRE_CLIENT_ID", "OpenAIRE Client ID", "https://develop.openaire.eu/apis")}
+        ${renderKeyCard("OPENAIRE_CLIENT_SECRET", "OpenAIRE Client Secret", "https://develop.openaire.eu/apis")}
       </div>
-    </details>
+    </section>
   `;
 }
 
@@ -989,7 +972,6 @@ function renderWarnings(warnings?: string[]): string {
   if (!warnings || warnings.length === 0) return "";
   return `
     <div class="banner warn mt-2">
-      <strong>Warnings:</strong>
       <ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
     </div>
   `;
@@ -1023,65 +1005,308 @@ async function copyText(text: string): Promise<boolean> {
   return ok;
 }
 
+const hostName = (id: string): string => HOST_DISPLAY_NAMES[id] || id;
+
+const MCP_GROUPS: Array<{ status: McpInfo["status"]; title: string; badge: string }> = [
+  { status: "ready", title: "Ready to Setup", badge: "ok" },
+  { status: "needs_key", title: "Needs API Key", badge: "warn" },
+  { status: "needs_login", title: "Needs Login / Auth", badge: "warn" },
+  { status: "needs_tool", title: "Needs Helper Tool", badge: "warn" },
+];
+
+const HELPER_TOOLS: Record<string, { label: string; url: string }> = {
+  uvx: { label: "uv", url: "https://docs.astral.sh/uv/getting-started/installation/" },
+  git: { label: "Git", url: "https://git-scm.com/downloads" },
+  npx: { label: "Node.js", url: "https://nodejs.org/" },
+};
+
+// Where each app keeps its own sign-in button for remote MCP servers.
+const MCP_SIGN_IN: Record<string, string> = {
+  antigravity: "open <strong>Plugins > Installed</strong>, scroll down to <strong>MCP Servers</strong>, then choose <strong>Authenticate</strong> next to openalex-mcp. Paste the code from the browser and choose <strong>Submit</strong>. No MCP Servers section? Set <strong>Settings > General > Interface Layout</strong> to <strong>Software Engineering</strong>.",
+  claude: "type <code>/mcp</code>, choose openalex-mcp, then <strong>Authenticate</strong>.",
+  codex: "run <code>codex mcp login openalex-mcp</code> in a terminal.",
+  gemini: "type <code>/mcp auth openalex-mcp</code>.",
+  opencode: "run <code>opencode mcp auth openalex-mcp</code> in a terminal.",
+};
+
+function renderOpenAlexGuide(m: McpInfo): string {
+  const hosts = [...new Set([...m.installed_hosts, ...selectedHosts])];
+  const known = hosts.filter((h) => MCP_SIGN_IN[h]);
+  const others = hosts.filter((h) => !MCP_SIGN_IN[h]);
+  return `
+    <ol class="tech-list">
+      <li>${m.installed_hosts.length ? "Restart your AI app" : "Select openalex-mcp, apply setup, then restart your AI app"}.</li>
+      <li>Start the sign-in in each app:
+        <ul class="tech-list">
+          ${known.map((h) => `<li>${esc(hostName(h))}: ${MCP_SIGN_IN[h]}</li>`).join("")}
+          ${others.length || !hosts.length ? `<li>${esc(others.map(hostName).join(", ") || "Your app")}: open its MCP settings and choose the sign-in button next to openalex-mcp.</li>` : ""}
+        </ul>
+      </li>
+      <li>In the browser, sign in to a free OpenAlex account and approve access.${canOpenLinks ? ` <button type="button" class="link" data-open-url="https://openalex.org/settings/api-key">Open OpenAlex account page</button>` : ""}</li>
+      <li>Test it. Ask your AI app: <em>Use openalex-mcp to find 3 papers about microplastics.</em></li>
+    </ol>
+    <p>This server uses a sign-in, not an API key. Your OpenAlex API key from Step 3 works in sitaka-mcp only.</p>
+    <p>Optional: sitaka-mcp already searches OpenAlex without this sign-in. This list stays here because Sitaka cannot see sign-ins kept by your AI app.</p>
+  `;
+}
+
+function renderMissing(m: McpInfo, need: McpInfo["missing"][number]): string {
+  if (need.kind === "tool") {
+    const tool = HELPER_TOOLS[need.name] || { label: need.name, url: "" };
+    return `<div class="need">Needs ${esc(tool.label)}, not found on this computer.${
+      tool.url && canOpenLinks ? ` <button type="button" class="link" data-open-url="${esc(tool.url)}">Get ${esc(tool.label)}</button>` : ""
+    }</div>`;
+  }
+  if (need.kind === "key") {
+    const tab = STAGE2_VARS.has(need.name) ? "stage2" : "stage3";
+    return `<div class="need">Needs <code>${esc(need.name)}</code>. <button type="button" class="link" data-jump-tab="${tab}" data-jump-var="${esc(need.name)}">Add key in Step ${tab === "stage2" ? 2 : 3}</button></div>`;
+  }
+  const guide =
+    m.id === "mendeley-mcp"
+      ? ` <button type="button" class="link" id="btn-show-mendeley">Log in</button>`
+      : m.id === "openalex-mcp"
+        ? disclosure("openalex-guide", "How to sign in", renderOpenAlexGuide(m))
+        : "";
+  return `<div class="need">${esc(need.name)}${guide}</div>`;
+}
+
+function renderMcpOption(m: McpInfo): string {
+  const isChecked = selectedMcps.has(m.id);
+  const installed = m.installed_hosts.map(hostName).join(", ");
+  return `
+    <div class="option ${isChecked ? "checked" : ""}">
+      <label>
+        <input type="checkbox" data-mcp-id="${esc(m.id)}" ${isChecked ? "checked" : ""} />
+        <span>
+          <strong>${esc(m.id)}</strong>
+          <span class="muted">${esc(ACADEMIC_MCP_DESCRIPTIONS[m.id] || m.description)}${m.note ? ` ${esc(m.note)}` : ""}</span>
+        </span>
+      </label>
+      ${m.missing.map((need) => renderMissing(m, need)).join("")}
+      ${installed ? `<div class="installed">Installed in ${esc(installed)}</div>` : ""}
+    </div>
+  `;
+}
+
+const copyRow = (cmd: string, label: string): string =>
+  `<div class="cmd-row"><code>${esc(cmd)}</code><button type="button" class="btn" data-copy-text="${esc(cmd)}" data-copy-label="${label}">Copy</button></div>`;
+
+const MENDELEY_REDIRECT = "http://localhost:8585/callback";
+
+function renderMendeleyLoginForm(): string {
+  if (mendeleyLogin.status === "waiting") {
+    return `
+      <div class="banner warn" role="status">${esc(mendeleyLogin.message || "")} Sign in to Mendeley there and approve. This page updates by itself.</div>
+      <div class="row mt-2">
+        ${mendeleyLogin.auth_url && canOpenLinks ? `<button type="button" class="btn" data-open-url="${esc(mendeleyLogin.auth_url)}">Open Sign-in Page Again</button>` : ""}
+        <button type="button" class="btn ghost" id="btn-mendeley-cancel" ${busy ? "disabled" : ""}>Cancel</button>
+      </div>`;
+  }
+  const label = mendeleyStarting ? "Starting..." : state?.mendeley_auth_tool ? "Log In to Mendeley" : "Install and Log In";
+  return `
+    <ol class="tech-list">
+      <li>Open the Mendeley My Apps page and sign in.${canOpenLinks ? ` <button type="button" class="link" data-open-url="https://dev.mendeley.com/myapps.html">Open My Apps</button>` : " Address: dev.mendeley.com/myapps.html"}</li>
+      <li>Register a new app. Name and description are up to you. Set the redirect URL to exactly this, and choose <strong>Authorization code</strong> as the flow:
+        ${copyRow(MENDELEY_REDIRECT, "Redirect URL")}</li>
+      <li>Generate the secret, submit, then copy the app's ID and secret into this form:</li>
+    </ol>
+    <div class="grid-2 mt-2">
+      <div class="field-group">
+        <label class="field-label" for="mendeley-client-id">Client ID (a number)</label>
+        <input id="mendeley-client-id" type="text" inputmode="numeric" autocomplete="off" placeholder="12345" value="${esc(mendeleyDraft.id)}" ${busy ? "disabled" : ""} />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="mendeley-client-secret">Client Secret (not your Mendeley password)</label>
+        <input id="mendeley-client-secret" type="password" autocomplete="off" value="${esc(mendeleyDraft.secret)}" ${busy ? "disabled" : ""} />
+      </div>
+    </div>
+    ${mendeleyLogin.status === "failed" ? `<div class="banner err" role="alert">${esc(mendeleyLogin.message || mendeleyLogin.error || "Login failed.")}</div>` : ""}
+    <div class="row mt-2">
+      <button type="button" class="btn primary" id="btn-mendeley-login" ${busy || !mendeleyDraft.id.trim() || !mendeleyDraft.secret.trim() ? "disabled" : ""}>${label}</button>
+      <span class="muted">Your browser opens so you can approve access.</span>
+    </div>
+    <p class="guide-note">The secret is passed to the Mendeley login helper, which keeps it in your system credential manager when one is available. Sitaka does not save it. Use a trusted network: the helper listens on port 8585 until you approve.</p>
+    ${disclosure(
+      "mendeley-terminal",
+      "Use a terminal instead",
+      state?.mendeley_auth_tool
+        ? `<p>Run this command. It asks for the Client ID and the Client Secret.</p>${copyRow(state.mendeley_login_command || "", "Mendeley login command")}`
+        : `<p>The command appears here after mendeley-mcp is installed.</p>`,
+    )}`;
+}
+
+// An existing "mendeley" entry already covers mendeley-mcp; adding both loads two servers.
+function alreadyCovered(m: McpInfo): boolean {
+  return m.id === "mendeley-mcp" && Object.keys(state?.mendeley_duplicates || {}).length > 0;
+}
+
+function renderMendeleyPanel(mendeley: McpInfo | undefined): string {
+  if (!state) return "";
+  const pre = state.mcp_prereqs;
+  const duplicates = Object.entries(state.mendeley_duplicates || {});
+  const single = duplicates.filter(([, d]) => !d.both);
+  const both = duplicates.filter(([, d]) => d.both);
+  if (!selectedMcps.has("mendeley-mcp") && !pre.mendeley_mcp && !showMendeleyGuide && duplicates.length === 0) return "";
+  const registered = (mendeley?.installed_hosts || []).map(hostName).join(", ");
+  const server = registered
+    ? `<span class="pill ok">Installed</span> <span class="muted">${esc(registered)}</span>`
+    : duplicates.length
+      ? `<span class="pill ok">Installed under another name</span>`
+      : `<span class="pill">Not added to an AI app</span> <span class="muted">Select mendeley-mcp above and apply setup.</span>`;
+  // A login in progress or a failed one must stay visible even when an older login is saved.
+  const collapsed = pre.mendeley_auth && mendeleyLogin.status !== "waiting" && mendeleyLogin.status !== "failed" && !mendeleyStarting;
+  return `
+    <section class="card" id="mendeley-login-card">
+      <h3 tabindex="-1">Mendeley Login</h3>
+      <dl class="facts">
+        <div><dt>Server</dt><dd>${server}</dd></div>
+        <div><dt>Account</dt><dd>${pre.mendeley_auth ? `<span class="pill ok">Login saved</span>` : `<span class="pill warn">Not logged in</span>`}</dd></div>
+      </dl>
+      ${single
+        .map(([h, d]) => `<p class="guide-note">${esc(hostName(h))} already runs Mendeley as <code>${esc(d.name)}</code>, so setup skips mendeley-mcp there.</p>`)
+        .join("")}
+      ${
+        both.length
+          ? `<div class="banner warn">${both.map(([h, d]) => `${esc(hostName(h))} runs Mendeley twice: <code>${esc(d.name)}</code> and <code>mendeley-mcp</code>.`).join(" ")} Keep one. Your Mendeley login stays.</div>
+             <div class="row mt-2"><button type="button" class="btn" id="btn-remove-duplicate" ${busy ? "disabled" : ""}>Preview Removing mendeley-mcp</button></div>`
+          : ""
+      }
+      ${
+        collapsed
+          ? disclosure("mendeley-guide", "Log in again or switch account", `<p>A new login replaces the saved one.</p>${renderMendeleyLoginForm()}`)
+          : renderMendeleyLoginForm()
+      }
+    </section>
+  `;
+}
+
+function installedMcps(): McpInfo[] {
+  return (state?.mcp_catalog || []).filter((m) => m.installed_hosts.length > 0 || m.venv_installed);
+}
+
+function uninstallHosts(): string[] {
+  const used = new Set(installedMcps().filter((m) => uninstallMcps.has(m.id)).flatMap((m) => m.installed_hosts));
+  return [...used].filter((h) => !uninstallSkipHosts.has(h));
+}
+
+function uninstallKey(): string {
+  return `${[...uninstallMcps].sort().join(",")}|${uninstallHosts().sort().join(",")}|${uninstallRemoveVenv}`;
+}
+
+function renderUninstallReport(res: UninstallResult): string {
+  if (!res.results) return `<div class="banner err" role="alert">${esc(res.error || "Uninstall failed.")}</div>`;
+  return `
+    <div id="uninstall-report" class="report" tabindex="-1">
+      <strong>${res.dry_run ? "Preview. Nothing has changed yet." : "Uninstall results"}</strong>
+      ${res.results
+        .map(
+          (r) => `
+        <div class="report-row">
+          ${statusPill(r.status)}
+          <div>
+            <strong>${esc(hostName(r.host))}</strong> <span class="muted">${esc(r.message)}</span>
+            ${r.commands.map((c) => copyRow(c, "Uninstall command")).join("")}
+            ${r.backup_path ? `<div class="muted">Backup: <code>${esc(r.backup_path)}</code></div>` : ""}
+          </div>
+        </div>`,
+        )
+        .join("")}
+      ${(res.venvs || [])
+        .map(
+          (v) => `
+        <div class="report-row">
+          ${statusPill(v.status)}
+          <div><strong>${esc(v.mcp)} environment</strong> <span class="muted">${esc(v.message)}</span><div class="muted"><code>${esc(v.path)}</code></div></div>
+        </div>`,
+        )
+        .join("")}
+      ${renderWarnings(res.warnings)}
+      ${res.mendeley_logout_command ? copyRow(res.mendeley_logout_command, "Mendeley logout command") : ""}
+    </div>
+  `;
+}
+
+function renderUninstall(): string {
+  const items = installedMcps();
+  if (items.length === 0 && !uninstallResult) return "";
+  const chosen = items.filter((m) => uninstallMcps.has(m.id));
+  const hosts = [...new Set(chosen.flatMap((m) => m.installed_hosts))];
+  const hasVenv = chosen.some((m) => m.venv_installed);
+  const canPreview = chosen.length > 0 && (uninstallHosts().length > 0 || (hasVenv && uninstallRemoveVenv));
+  const preview = uninstallResult?.dry_run && uninstallPreviewKey === uninstallKey() ? uninstallResult : null;
+  const willRemove = Boolean(
+    preview?.ok && [...(preview.results || []), ...(preview.venvs || [])].some((r) => r.status === "would_remove"),
+  );
+  const check = (attr: string, id: string, label: string, on: boolean, sub = ""): string => `
+    <div class="option ${on ? "checked" : ""}"><label>
+      <input type="checkbox" ${attr}="${esc(id)}" ${on ? "checked" : ""} />
+      <span><strong>${esc(label)}</strong>${sub ? `<span class="muted">${esc(sub)}</span>` : ""}</span>
+    </label></div>`;
+
+  return `
+    <section class="card" id="uninstall-card">
+      ${disclosure(
+        "uninstall",
+        `Uninstall MCP servers <span class="muted">${items.length} installed</span>`,
+        `
+        <p class="muted">Removes the selected entries from your AI app and backs up the config file first. Skills, API keys, and saved logins stay.</p>
+        <div class="option-grid">
+          ${items.map((m) => check("data-uninstall-mcp", m.id, m.id, uninstallMcps.has(m.id), m.installed_hosts.map(hostName).join(", ") || "Environment only")).join("")}
+        </div>
+        ${
+          hosts.length > 0
+            ? `<p class="field-label mt-2">Remove from</p>
+               <div class="option-grid compact mt-1">${hosts.map((h) => check("data-uninstall-host", h, hostName(h), !uninstallSkipHosts.has(h))).join("")}</div>`
+            : ""
+        }
+        ${
+          hasVenv
+            ? `<div class="mt-2">${check("data-uninstall-venv", "1", "Also delete the isolated environment", uninstallRemoveVenv, "Frees disk space. Setup downloads it again if you reinstall.")}</div>`
+            : ""
+        }
+        <div class="row mt-2">
+          <button type="button" class="btn" id="btn-preview-uninstall" ${busy || !canPreview ? "disabled" : ""}>Preview Removal</button>
+          <button type="button" class="btn danger" id="btn-apply-uninstall" ${busy || !willRemove ? "disabled" : ""}>Remove</button>
+          <span class="muted">${!canPreview ? "Select at least one server." : !preview ? "Preview first to enable Remove." : ""}</span>
+        </div>
+        ${uninstallResult && (preview || !uninstallResult.dry_run) ? renderUninstallReport(uninstallResult) : ""}
+      `,
+        "plain-details",
+      )}
+    </section>
+  `;
+}
+
 function renderStage4(): string {
   if (!state) return "";
   const pre = state.mcp_prereqs;
-  const missingTools: Array<{ label: string; url?: string }> = [];
-  if (!pre.uv || !pre.uvx) {
-    missingTools.push({
-      label: "uv / uvx (optional, needed for arxiv-mcp-server and paper-search-mcp)",
-      url: "https://docs.astral.sh/uv/getting-started/installation/",
-    });
-  }
-  if (!pre.git) {
-    missingTools.push({
-      label: "git (optional, needed only if you select pubmed-mcp)",
-      url: "https://git-scm.com/downloads",
-    });
-  }
-  if (!pre.npx) {
-    missingTools.push({
-      label: "Node.js / npx (optional, needed only if you select scix-mcp)",
-      url: "https://nodejs.org/",
-    });
-  }
-
-  const mcpChecks = state.mcp_catalog
-    .map((m) => {
-      const isChecked = selectedMcps.has(m.id);
-      const desc = ACADEMIC_MCP_DESCRIPTIONS[m.id] || m.description;
-      return `
-      <label class="check-item ${isChecked ? "checked" : ""}">
-        <input type="checkbox" data-mcp-id="${esc(m.id)}" ${isChecked ? "checked" : ""} />
-        <div>
-          <strong>${esc(m.id)}</strong>
-          <div class="muted">${esc(desc)}</div>
-        </div>
-      </label>
-    `;
-    })
-    .join("");
-
   const installedSkillSet = new Set(state.skills_installed_hosts || []);
   const skillsAvailable = state.skills_source_available !== false;
+
   const hostChecks = state.host_catalog
     .map((h) => {
       const isChecked = selectedHosts.has(h.id);
-      const displayName = HOST_DISPLAY_NAMES[h.id] || h.id;
-      const modeHint = MANUAL_CLI_HOSTS.has(h.id) ? "Setup via terminal command" : "Automatic setup";
-      const syncedBadge = installedSkillSet.has(h.id) ? `<span class="inline-badge">Skills installed</span>` : "";
+      const notes = [
+        MANUAL_CLI_HOSTS.has(h.id) ? "Terminal command" : "",
+        installedSkillSet.has(h.id) ? "Skills installed" : "",
+      ].filter(Boolean);
       return `
-      <label class="check-item ${isChecked ? "checked" : ""}">
+      <div class="option ${isChecked ? "checked" : ""}"><label>
         <input type="checkbox" data-host-id="${esc(h.id)}" ${isChecked ? "checked" : ""} />
-        <div>
-          <strong>${esc(displayName)}</strong>
-          <div class="muted">${esc(modeHint)}</div>
-          ${syncedBadge}
-        </div>
-      </label>
-    `;
+        <span><strong>${esc(hostName(h.id))}</strong>${notes.length ? `<span class="muted">${notes.join(" · ")}</span>` : ""}</span>
+      </label></div>`;
     })
     .join("");
+
+  const mcpGroups = MCP_GROUPS.map((g) => {
+    const items = state!.mcp_catalog.filter((m) => m.status === g.status);
+    return items.length === 0
+      ? ""
+      : `<div class="mcp-group" data-mcp-group="${g.status}">
+          <h4>${g.title} <span class="pill ${g.badge}">${items.length}</span></h4>
+          <div class="option-grid">${items.map(renderMcpOption).join("")}</div>
+        </div>`;
+  }).join("");
 
   const effectiveSkills = skillsAvailable && installSkillsEnabled;
   const hasSelection =
@@ -1089,376 +1314,259 @@ function renderStage4(): string {
     (effectiveSkills && (selectedHosts.size > 0 || includeSharedSkills));
   const previewCurrent = hasSelection && stage4Preview?.ok && previewKey === currentSelectionKey();
 
-  const manualPreviewCmds: Array<{ host: string; command: string }> = [];
-  if (stage4Preview?.ok && stage4Preview.preview) {
-    for (const [host, entry] of Object.entries(stage4Preview.preview)) {
-      if (entry && typeof entry === "object" && (entry as Record<string, unknown>).mode === "manual_cli") {
-        const cmd = (entry as Record<string, unknown>).command;
-        if (typeof cmd === "string" && cmd.trim()) {
-          manualPreviewCmds.push({ host, command: cmd.trim() });
-        }
-      }
-    }
-  }
-
-  const skillsPreviewList = stage4Preview?.skills_preview || [];
-  const previewParts: string[] = [];
-  if ((stage4Preview?.mcps || []).length > 0) {
-    previewParts.push(
-      `connect <strong>${(stage4Preview?.mcps || []).length}</strong> MCP tool(s) to <strong>${(stage4Preview?.hosts || []).map((h) => esc(HOST_DISPLAY_NAMES[h.host] || h.host)).join(", ")}</strong>`,
-    );
-  }
-  if (skillsPreviewList.length > 0) {
-    previewParts.push(
-      `sync <strong>11 Sitaka Skills + GSD</strong> to <strong>${skillsPreviewList.map((s) => esc(HOST_DISPLAY_NAMES[s.host] || s.host)).join(", ")}</strong>`,
-    );
-  }
-
-  const previewHtml = stage4Preview
-    ? stage4Preview.ok
-      ? `
-        <div class="card" id="stage4-preview">
-          <div class="section-toolbar">
-            <div>
-              <h3>Setup Preview (Nothing Changed Yet)</h3>
-              <p class="guide-note">
-                Ready to ${previewParts.join(" and ")}. API keys are hidden in this preview.
-              </p>
-            </div>
-            <div class="row">
-              ${manualPreviewCmds
-                .map(
-                  (c) =>
-                    `<button type="button" class="btn" data-copy-text="${esc(c.command)}" data-copy-label="${esc(HOST_DISPLAY_NAMES[c.host] || c.host)} terminal command">Copy ${esc(HOST_DISPLAY_NAMES[c.host] || c.host)} Command</button>`,
-                )
-                .join("")}
-              ${(stage4Preview.mcps || []).length > 0 ? `<button type="button" class="btn" id="btn-copy-preview">Copy Preview JSON</button>` : ""}
-            </div>
-          </div>
-          ${renderWarnings(stage4Preview.warnings)}
-          <details class="tech-details">
-            <summary>Show technical preview &amp; target paths</summary>
-            <div class="tech-details-body">
-              ${
-                skillsPreviewList.length > 0
-                  ? `<div class="mb-1"><strong>Skills &amp; GSD targets:</strong><ul class="tech-list">${skillsPreviewList
-                      .map(
-                        (s) =>
-                          `<li>${esc(HOST_DISPLAY_NAMES[s.host] || s.host)}: <code>${esc(s.dest)}</code> (+ ${s.top_level_skills} command skills)</li>`,
-                      )
-                      .join("")}</ul></div>`
-                  : ""
-              }
-              ${
-                (stage4Preview.mcps || []).length > 0
-                  ? `<div class="mb-1"><strong>MCP config files:</strong> ${(stage4Preview.hosts || []).map((h) => `<code>${esc(h.host)} -> ${esc(h.target)}</code>`).join(" · ")}</div>
-                     <pre class="code">${esc(JSON.stringify(stage4Preview.preview || {}, null, 2))}</pre>`
-                  : ""
-              }
-            </div>
-          </details>
-        </div>
-      `
-      : `<div class="banner err" id="stage4-preview" role="alert">${esc(stage4Preview.error || "Preview failed")}</div>${renderWarnings(stage4Preview.warnings)}`
-    : "";
-
-  const skillsResults = stage4ApplyResult?.skills_results || [];
-  const applyHtml = stage4ApplyResult
-    ? `
-      <div class="card" id="stage4-receipt">
-        <h3>Setup Results</h3>
-        ${renderWarnings(stage4ApplyResult.warnings)}
-        ${skillsResults
-          .map((r) => {
-            const hostName = HOST_DISPLAY_NAMES[r.host] || r.host;
-            return `
-            <div class="row mt-1">
-              ${statusPill(r.status)}
-              <strong>${esc(hostName)} (Skills)</strong>
-              <span class="muted">${esc(r.message)}</span>
-            </div>
-          `;
-          })
-          .join("")}
-        ${(stage4ApplyResult.results || [])
-          .map((r) => {
-            const cmdMatch = r.status === "manual_cli" ? r.message.match(/'(sitaka-research [^']+)'/) : null;
-            const hostName = HOST_DISPLAY_NAMES[r.host] || r.host;
-            const copyBtn = cmdMatch
-              ? `<button type="button" class="btn" data-copy-text="${esc(cmdMatch[1])}" data-copy-label="${esc(hostName)} terminal command">Copy Command</button>`
-              : "";
-            return `
-            <div class="row mt-1">
-              ${statusPill(r.status)}
-              <strong>${esc(hostName)} (MCP)</strong>
-              <span class="muted">${esc(r.message)}${r.backup_path ? ` (backup saved)` : ""}</span>
-              ${copyBtn}
-            </div>
-          `;
-          })
-          .join("")}
-      </div>
-    `
-    : "";
-
   const skillsSectionHtml = skillsAvailable
     ? `
       <section class="stage-group">
-        <div class="section-head">
-          <div>
-            <div class="section-head-title">
-              <h3>Sitaka Skills &amp; GSD Workflows</h3>
-              <span class="pill ${installedSkillSet.size > 0 ? "ok" : "info"}">${installedSkillSet.size > 0 ? `${installedSkillSet.size} synced` : "11 skills"}</span>
-            </div>
-            <div class="section-head-sub">Sync SKILL.md, 11 slash command skills (Modes A-J), and GSD workflows into your selected AI app(s).</div>
-          </div>
-        </div>
-        <div class="skills-options">
-          <label class="check-item ${installSkillsEnabled ? "checked" : ""}">
+        ${sectionHead("Sitaka skills", "12 slash-command skills and the GSD workflows.")}
+        <div class="option-grid">
+          <div class="option ${installSkillsEnabled ? "checked" : ""}"><label>
             <input type="checkbox" id="cb-install-skills" ${installSkillsEnabled ? "checked" : ""} />
-            <div>
-              <strong>Install 11 Sitaka Skills &amp; GSD workflows to selected AI host(s)</strong>
-              <div class="muted">Uses safe stage-and-swap sync matching install.ps1 / install.sh.</div>
-            </div>
-          </label>
-          <label class="check-item ${installSkillsEnabled && includeSharedSkills ? "checked" : ""}">
+            <span><strong>Install to selected apps</strong><span class="muted">Replaces the installed copy with this version.</span></span>
+          </label></div>
+          <div class="option ${installSkillsEnabled && includeSharedSkills ? "checked" : ""}"><label>
             <input type="checkbox" id="cb-include-shared" ${includeSharedSkills ? "checked" : ""} ${installSkillsEnabled ? "" : "disabled"} />
-            <div>
-              <strong>Also sync to Shared Agents (~/.agents/skills/)</strong>
-              <div class="muted">Makes Sitaka skills discoverable by agents reading the shared cross-tool skills directory.</div>
-            </div>
-          </label>
+            <span><strong>Also install to Shared Agents</strong><span class="muted">For apps that read <code>~/.agents/skills</code>.</span></span>
+          </label></div>
         </div>
       </section>
     `
     : "";
 
+  const actionHint = !hasSelection
+    ? "Select at least one app, then skills or an MCP server."
+    : !previewCurrent
+      ? "Preview first to enable Apply Setup."
+      : "";
+
+  const mendeleyHtml = renderMendeleyPanel(state.mcp_catalog.find((m) => m.id === "mendeley-mcp"));
+
   return `
-    <div class="card">
-      <h2>Step 4: Connect to Your AI App</h2>
-      <p class="guide-note">Choose your AI apps, Sitaka skills, and MCP research tools in one step. Click Preview Setup first, then Apply Setup.</p>
-      ${
-        missingTools.length > 0
-          ? `<div class="banner warn mt-2"><strong>Optional helper tools not found:</strong><ul>${missingTools
-              .map(
-                (t) =>
-                  `<li>${esc(t.label)}${t.url && canOpenLinks ? ` <button type="button" class="btn ghost" data-open-url="${esc(t.url)}">Download</button>` : ""}</li>`,
-              )
-              .join("")}</ul></div>`
-          : ""
-      }
+    <section class="card">
+      <h2>Connect your AI app</h2>
+      <p class="guide-note">Pick your apps and tools, preview the change, then apply it.</p>
       <section class="stage-group">
-        <div class="section-head">
-          <div>
-            <div class="section-head-title">
-              <h3>Select Target AI Agent Host(s)</h3>
-              <span class="pill info">${selectedHosts.size}/${state.host_catalog.length} selected</span>
-            </div>
-            <div class="section-head-sub">Pick the AI app(s) where Sitaka skills and MCP servers should be installed.</div>
-          </div>
-          <div class="row">
-            <button type="button" class="btn ghost" id="btn-host-select-all" ${busy ? "disabled" : ""}>Select All</button>
-            <button type="button" class="btn ghost" id="btn-host-reset" ${busy ? "disabled" : ""}>Reset</button>
-          </div>
-        </div>
-        <div class="check-list">${hostChecks}</div>
+        ${sectionHead(
+          "AI apps",
+          `${selectedHosts.size} of ${state.host_catalog.length} selected`,
+          `<button type="button" class="btn ghost" id="btn-host-select-all" ${busy ? "disabled" : ""}>Select All</button>
+           <button type="button" class="btn ghost" id="btn-host-reset" ${busy ? "disabled" : ""}>Reset</button>`,
+        )}
+        <div class="option-grid compact">${hostChecks}</div>
       </section>
       ${skillsSectionHtml}
       <section class="stage-group">
-        <div class="section-head">
-          <div>
-            <div class="section-head-title">
-              <h3>Select MCP Server(s)</h3>
-              <span class="pill info">${selectedMcps.size}/${state.mcp_catalog.length} selected</span>
-            </div>
-            <div class="section-head-sub">Pick the research MCP tools you want available in your AI assistant.</div>
-          </div>
-          <div class="row">
-            <button type="button" class="btn ghost" id="btn-mcp-select-all" ${busy ? "disabled" : ""}>Select All</button>
-            <button type="button" class="btn ghost" id="btn-mcp-reset" ${busy ? "disabled" : ""}>Reset</button>
-          </div>
-        </div>
-        <div class="check-list">${mcpChecks}</div>
+        ${sectionHead(
+          "MCP servers",
+          `${selectedMcps.size} of ${state.mcp_catalog.length} selected`,
+          `<button type="button" class="btn ghost" id="btn-mcp-select-ready" ${busy ? "disabled" : ""}>Select All Ready</button>
+           <button type="button" class="btn ghost" id="btn-mcp-select-all" ${busy ? "disabled" : ""}>Select All</button>
+           <button type="button" class="btn ghost" id="btn-mcp-reset" ${busy ? "disabled" : ""}>Reset</button>`,
+        )}
+        ${mcpGroups}
       </section>
-      <div class="row mt-3">
+      <div class="action-bar">
         <button type="button" class="btn" id="btn-preview-mcp" ${busy || !hasSelection ? "disabled" : ""}>Preview Setup</button>
         <button type="button" class="btn primary" id="btn-apply-mcp" ${busy || !previewCurrent ? "disabled" : ""}>Apply Setup</button>
-        ${
-          !hasSelection
-            ? `<span class="muted">Select at least 1 AI host and either Skills or an MCP server.</span>`
-            : !previewCurrent
-              ? `<span class="muted">Click Preview Setup first to enable Apply Setup.</span>`
-              : ""
-        }
+        <span class="muted">${actionHint}</span>
       </div>
-      <details class="tech-details">
-        <summary>Technical details (system check &amp; config file paths)</summary>
-        <div class="tech-details-body">
-          <div class="row mb-1">
-            <span class="pill ${pre.uv && pre.uvx ? "ok" : "warn"}">uv/uvx: ${pre.uv && pre.uvx ? "OK" : "Missing"}</span>
-            <span class="pill ${pre.git ? "ok" : "warn"}">git: ${pre.git ? "OK" : "Missing"}</span>
-            <span class="pill ${pre.npx ? "ok" : "warn"}">npx: ${pre.npx ? "OK" : "Missing"}</span>
-          </div>
-          <ul class="tech-list">
-            ${state.host_catalog.map((h) => `<li>${esc(HOST_DISPLAY_NAMES[h.id] || h.id)}: <code>${esc(h.target)}</code></li>`).join("")}
-          </ul>
-        </div>
-      </details>
-    </div>
-    ${previewHtml}
-    ${applyHtml}
+      ${disclosure(
+        "stage4-tech",
+        "Technical details",
+        `<p>Helper tools: uv ${pre.uv && pre.uvx ? "found" : "missing"} · Git ${pre.git ? "found" : "missing"} · Node.js ${pre.npx ? "found" : "missing"}</p>
+         <ul class="tech-list">
+           ${state.host_catalog.map((h) => `<li>${esc(hostName(h.id))}: <code>${esc(h.target)}</code></li>`).join("")}
+         </ul>`,
+      )}
+    </section>
+    ${renderSetupPreview()}
+    ${renderSetupReceipt()}
+    ${mendeleyHtml}
+    ${renderUninstall()}
+  `;
+}
+
+function renderSetupPreview(): string {
+  if (!stage4Preview) return "";
+  if (!stage4Preview.ok) {
+    return `<div class="banner err" id="stage4-preview" role="alert">${esc(stage4Preview.error || "Preview failed")}</div>${renderWarnings(stage4Preview.warnings)}`;
+  }
+  const manualCmds: Array<{ host: string; command: string }> = [];
+  for (const [host, entry] of Object.entries(stage4Preview.preview || {})) {
+    const row = entry as Record<string, unknown> | null;
+    if (row && typeof row === "object" && row.mode === "manual_cli" && typeof row.command === "string" && row.command.trim()) {
+      manualCmds.push({ host, command: row.command.trim() });
+    }
+  }
+  const mcps = stage4Preview.mcps || [];
+  const skills = stage4Preview.skills_preview || [];
+  const lines: string[] = [];
+  if (mcps.length > 0) {
+    // A host that is skipped has an empty server list in its preview.
+    const targets = (stage4Preview.hosts || []).filter((h) =>
+      Object.values((stage4Preview?.preview?.[h.host] || {}) as Record<string, unknown>).some((v) => typeof v === "string" || Object.keys(v || {}).length > 0),
+    );
+    lines.push(`${mcps.length} MCP server(s) to ${targets.map((h) => esc(hostName(h.host))).join(", ")}`);
+  }
+  if (skills.length > 0) lines.push(`12 Sitaka skills to ${skills.map((s) => esc(hostName(s.host))).join(", ")}`);
+
+  return `
+    <section class="card" id="stage4-preview">
+      <h3>Setup preview</h3>
+      <p class="guide-note">${lines.length ? "Nothing has changed yet. Sitaka will add:" : "Nothing to add. Your selection is already set up."}</p>
+      <ul class="plain-list">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>
+      ${renderWarnings(stage4Preview.warnings)}
+      ${manualCmds
+        .map(
+          (c) =>
+            `<div class="cmd-row"><span class="muted">${esc(hostName(c.host))}</span><code>${esc(c.command)}</code><button type="button" class="btn" data-copy-text="${esc(c.command)}" data-copy-label="${esc(hostName(c.host))} terminal command">Copy</button></div>`,
+        )
+        .join("")}
+      ${disclosure(
+        "preview-tech",
+        "Files and JSON",
+        `<ul class="tech-list">
+          ${skills.map((s) => `<li>${esc(hostName(s.host))} skills: <code>${esc(s.dest)}</code></li>`).join("")}
+          ${mcps.length > 0 ? (stage4Preview.hosts || []).map((h) => `<li>${esc(hostName(h.host))} MCP: <code>${esc(h.target)}</code></li>`).join("") : ""}
+        </ul>
+        ${
+          mcps.length > 0
+            ? `<p class="mt-1">API keys are hidden here. <button type="button" class="link" id="btn-copy-preview">Copy JSON</button></p>
+               <pre class="code" tabindex="0" aria-label="Setup preview JSON">${esc(JSON.stringify(stage4Preview.preview || {}, null, 2))}</pre>`
+            : ""
+        }`,
+      )}
+    </section>
+  `;
+}
+
+function renderSetupReceipt(): string {
+  if (!stage4ApplyResult) return "";
+  const row = (status: string, title: string, message: string, extra = ""): string =>
+    `<div class="report-row">${statusPill(status)}<div><strong>${esc(title)}</strong> <span class="muted">${esc(message)}</span>${extra}</div></div>`;
+  return `
+    <section class="card" id="stage4-receipt">
+      <h3>Setup results</h3>
+      ${renderWarnings(stage4ApplyResult.warnings)}
+      ${(stage4ApplyResult.skills_results || []).map((r) => row(r.status, `${hostName(r.host)} skills`, r.message)).join("")}
+      ${(stage4ApplyResult.results || [])
+        .map((r) => {
+          const cmd = r.status === "manual_cli" ? r.message.match(/'(sitaka-research [^']+)'/)?.[1] : undefined;
+          return row(
+            r.status,
+            `${hostName(r.host)} MCP`,
+            `${r.message}${r.backup_path ? " (backup saved)" : ""}`,
+            cmd ? ` <button type="button" class="btn" data-copy-text="${esc(cmd)}" data-copy-label="${esc(hostName(r.host))} terminal command">Copy Command</button>` : "",
+          );
+        })
+        .join("")}
+    </section>
   `;
 }
 
 function renderStage5(): string {
   if (!state) return "";
-  const pre = state.mcp_prereqs;
   const tierKey = state.modes.SITAKA_TIER_MODE || "balanced";
-  const tierLabel = TIER_LABELS[tierKey] || tierKey;
-  const syncedHosts = (state.skills_installed_hosts || []).map((h) => HOST_DISPLAY_NAMES[h] || h);
-  const cliStatus = state.global_cli_available ? "Global CLI ready (sitaka-research)" : "Local .venv CLI ready";
+  const syncedHosts = (state.skills_installed_hosts || []).map(hostName);
+  const connected = state.mcp_catalog.filter((m) => m.installed_hosts.length > 0).length;
 
-  const quickCheckHtml = quickCheckResult
-    ? quickCheckResult.ok
+  const quickCheckHtml = !quickCheckResult
+    ? ""
+    : quickCheckResult.ok
       ? `
-        <div class="verify-box" id="quick-check-result">
-          <div class="row row-between">
-            <div class="row">
-              ${statusPill(quickCheckResult.doiStatus)}
-              <strong>Live DOI Verification (10.1038/nature12373)</strong>
+        <div class="report" id="quick-check-result">
+          <div class="report-row">
+            ${statusPill(quickCheckResult.doiStatus)}
+            <div>
+              <strong>${esc(quickCheckResult.title || "DOI 10.1038/nature12373")}</strong>
+              <div class="muted">${[quickCheckResult.venue, quickCheckResult.year, quickCheckResult.oaPdf ? "Open-access PDF available" : ""].filter(Boolean).map(esc).join(" · ")}</div>
             </div>
-            ${
-              quickCheckResult.readyCount !== undefined
-                ? `<span class="pill ok">Doctor: ${quickCheckResult.readyCount}/${quickCheckResult.totalProviders} Ready (${esc(quickCheckResult.tierMode || tierKey)})</span>`
-                : ""
-            }
-          </div>
-          ${quickCheckResult.title ? `<div class="mt-1"><strong>${esc(quickCheckResult.title)}</strong>${quickCheckResult.year ? ` (${esc(quickCheckResult.year)})` : ""}</div>` : ""}
-          <div class="muted mt-1">
-            ${quickCheckResult.venue ? `Venue: ${esc(quickCheckResult.venue)} · ` : ""}Open Access PDF: <strong>${quickCheckResult.oaPdf ? "Available" : "Checked"}</strong>
           </div>
         </div>
       `
-      : `<div class="banner err mt-2" id="quick-check-result" role="alert">${esc(quickCheckResult.error || "Quick check failed.")}</div>`
-    : "";
+      : `<div class="banner err" id="quick-check-result" role="alert">${esc(quickCheckResult.error || "Quick check failed.")}</div>`;
 
   const shortcutHtml =
     transport.mode === "standalone"
       ? `
-        <div class="row mt-3">
+        <div class="row mt-2">
           <button type="button" class="btn" id="btn-create-shortcut" ${busy ? "disabled" : ""}>Create Desktop Shortcut</button>
-          <span class="muted">Optional: add a quick icon on your Desktop to reopen Sitaka Setup Wizard anytime.</span>
+          <span class="muted">Reopens this wizard.</span>
         </div>
         ${
           shortcutResult
-            ? shortcutResult.ok
-              ? `<div class="banner ok mt-2" id="shortcut-result">${esc(shortcutResult.message || "Desktop shortcut created.")}</div>`
-              : `<div class="banner err mt-2" id="shortcut-result" role="alert">${esc(shortcutResult.error || "Could not create shortcut.")}</div>`
+            ? `<div class="banner ${shortcutResult.ok ? "ok" : "err"}" id="shortcut-result" ${shortcutResult.ok ? "" : 'role="alert"'}>${esc(shortcutResult.ok ? shortcutResult.message || "Desktop shortcut created." : shortcutResult.error || "Could not create shortcut.")}</div>`
             : ""
         }
       `
       : "";
 
-  return `
-    <div class="card">
-      <div class="row row-between">
-        <div>
-          <h2>Step 5: Finish &amp; Verify</h2>
-          <p class="guide-note">Review your active setup, run a quick live registry check, and start researching.</p>
-        </div>
-        <span class="pill ok header-pill">${state.ready_count}/${state.total_providers} Ready</span>
-      </div>
-      <div class="summary-grid">
-        <div class="summary-tile">
-          <div class="summary-tile-label">Scholarly Databases &amp; Access Level</div>
-          <div class="summary-tile-value">${state.ready_count} of ${state.total_providers} Ready</div>
-          <div class="muted">${esc(tierLabel)} · Email: ${state.shared_email ? esc(state.shared_email) : "Not set"}</div>
-        </div>
-        <div class="summary-tile">
-          <div class="summary-tile-label">Active Settings File (.env)</div>
-          <div class="summary-tile-value"><code>${esc(state.env_path)}</code></div>
-          <div class="muted">${state.env_exists ? "Saved on disk" : "Will be created on first save"}</div>
-        </div>
-        <div class="summary-tile">
-          <div class="summary-tile-label">Sitaka Skills &amp; GSD Installed</div>
-          <div class="summary-tile-value">${syncedHosts.length > 0 ? esc(syncedHosts.join(", ")) : "Not synced yet"}</div>
-          <div class="muted">${syncedHosts.length > 0 ? "11 Sitaka command skills + GSD workflows ready" : "Go to Step 4 to install skills into your AI app"}</div>
-        </div>
-        <div class="summary-tile">
-          <div class="summary-tile-label">CLI &amp; Helper Tools</div>
-          <div class="summary-tile-value">${esc(cliStatus)}</div>
-          <div class="row mt-1">
-            <span class="pill ${pre.uv && pre.uvx ? "ok" : "warn"}">uv/uvx: ${pre.uv && pre.uvx ? "OK" : "Missing"}</span>
-            <span class="pill ${pre.git ? "ok" : "warn"}">git: ${pre.git ? "OK" : "Missing"}</span>
-            <span class="pill ${pre.npx ? "ok" : "warn"}">npx: ${pre.npx ? "OK" : "Missing"}</span>
-          </div>
-        </div>
-      </div>
-    </div>
+  const command = (label: string, text: string): string => `
+    <div class="cmd-row">
+      <span class="muted">${label}</span>
+      <code>${esc(text)}</code>
+      <button type="button" class="btn" data-copy-text="${esc(text)}" data-copy-label="${label} command">Copy</button>
+    </div>`;
 
-    <div class="card">
-      <div class="section-toolbar">
-        <div>
-          <h3>Live Connection Check</h3>
-          <p class="guide-note">Run a non-destructive diagnostics check and verify a real scholarly DOI (10.1038/nature12373) across Crossref and OpenAlex.</p>
-        </div>
+  return `
+    <section class="card">
+      <h2>Finish and verify</h2>
+      <dl class="facts">
+        <div><dt>Databases</dt><dd>${state.ready_count} of ${state.total_providers} ready <span class="muted">${esc(TIER_LABELS[tierKey] || tierKey)}</span></dd></div>
+        <div><dt>Email</dt><dd>${state.shared_email ? esc(state.shared_email) : "Not set"}</dd></div>
+        <div><dt>Skills</dt><dd>${syncedHosts.length > 0 ? `12 Sitaka skills in ${esc(syncedHosts.join(", "))}` : "Not installed. Use Step 4."}</dd></div>
+        <div><dt>MCP servers</dt><dd>${connected > 0 ? `${connected} installed` : "None installed. Use Step 4."}</dd></div>
+      </dl>
+      ${disclosure(
+        "finish-tech",
+        "Technical details",
+        `<ul class="tech-list">
+          <li>Settings file: <code>${esc(state.env_path)}</code>${state.env_exists ? "" : " (created on first save)"}</li>
+          <li>Command line: ${state.global_cli_available ? "sitaka-research is on your PATH" : "use the project .venv"}</li>
+        </ul>`,
+      )}
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h3>Connection check</h3>
         <button type="button" class="btn primary" id="btn-run-quick-check" ${busy ? "disabled" : ""}>Run Quick Check</button>
       </div>
+      <p class="guide-note">Looks up one real DOI in Crossref and OpenAlex. Changes nothing.</p>
       ${quickCheckHtml}
-    </div>
+    </section>
 
-    <div class="card">
-      <h3>Next Steps</h3>
-      <p class="guide-note">If you installed Sitaka Skills or MCP servers in Step 4, restart your AI app (Antigravity, Claude Code, Cursor, etc.) so new tools and slash commands load.</p>
-      <div class="cmd-list">
-        <div class="cmd-row">
-          <div class="cmd-row-main">
-            <span class="muted">In your AI assistant chat:</span>
-            <code>/sitaka-research retrieval augmented generation in academic writing</code>
-          </div>
-          <button type="button" class="btn subtle" data-copy-text="/sitaka-research retrieval augmented generation in academic writing" data-copy-label="AI prompt">Copy</button>
-        </div>
-        <div class="cmd-row">
-          <div class="cmd-row-main">
-            <span class="muted">From any terminal:</span>
-            <code>sitaka-research search "retrieval augmented generation" --limit 5</code>
-          </div>
-          <button type="button" class="btn subtle" data-copy-text='sitaka-research search "retrieval augmented generation" --limit 5' data-copy-label="CLI search command">Copy</button>
-        </div>
-        <div class="cmd-row">
-          <div class="cmd-row-main">
-            <span class="muted">Reopen this Setup Wizard anytime:</span>
-            <code>sitaka-research setup --gui</code>
-          </div>
-          <button type="button" class="btn subtle" data-copy-text="sitaka-research setup --gui" data-copy-label="Setup wizard command">Copy</button>
-        </div>
-      </div>
+    <section class="card">
+      <h3>Start researching</h3>
+      <p class="guide-note">Restart your AI app first so it loads the new skills and MCP servers.</p>
+      ${command("AI chat", "/sitaka-research retrieval augmented generation in academic writing")}
+      ${command("Terminal", 'sitaka-research search "retrieval augmented generation" --limit 5')}
+      ${command("This wizard", "sitaka-research setup --gui")}
       ${shortcutHtml}
-    </div>
+    </section>
   `;
 }
 
 function renderStepFooter(): string {
   const navMap: Record<TabId, { prev?: { id: TabId; label: string }; next?: { id: TabId; label: string } }> = {
-    overview: { next: { id: "stage1", label: "Start Setup: Step 1 (Email)" } },
+    overview: { next: { id: "stage1", label: "Start Setup" } },
     stage1: {
-      prev: { id: "overview", label: "Back to Overview" },
-      next: { id: "stage2", label: "Next: API Keys (Optional)" },
+      prev: { id: "overview", label: "Back" },
+      next: { id: "stage2", label: "Next: API Keys" },
     },
     stage2: {
-      prev: { id: "stage1", label: "Previous: Email" },
-      next: { id: "stage3", label: "Next: Advanced (Optional)" },
+      prev: { id: "stage1", label: "Back" },
+      next: { id: "stage3", label: "Next: Advanced" },
     },
     stage3: {
-      prev: { id: "stage2", label: "Previous: API Keys" },
-      next: { id: "stage4", label: "Next: Connect AI App" },
+      prev: { id: "stage2", label: "Back" },
+      next: { id: "stage4", label: "Next: Connect AI" },
     },
     stage4: {
-      prev: { id: "stage3", label: "Previous: Advanced" },
-      next: { id: "stage5", label: "Next: Finish & Verify" },
+      prev: { id: "stage3", label: "Back" },
+      next: { id: "stage5", label: "Next: Finish" },
     },
     stage5: {
-      prev: { id: "stage4", label: "Previous: Connect AI" },
+      prev: { id: "stage4", label: "Back" },
       next: { id: "overview", label: "Back to Overview" },
     },
   };
@@ -1545,14 +1653,12 @@ function render(): void {
   root.innerHTML = `
     <div class="header">
       <div class="title-block">
-        <h1>Sitaka Setup Wizard</h1>
-        <p class="subtitle">Connect 25 scholarly databases and AI research tools in 4 simple steps.</p>
+        <h1>Sitaka Setup</h1>
       </div>
       <div class="header-actions">
-        <span class="pill ok header-pill">${state.ready_count}/${state.total_providers} Ready</span>
-        ${transport.mode === "standalone" ? `<button type="button" class="btn subtle" id="btn-toggle-theme" ${busy ? "disabled" : ""}>${themeBtnLabel}</button>` : ""}
-        <button type="button" class="btn" id="btn-refresh" ${busy ? "disabled" : ""}>Refresh</button>
-        ${transport.mode === "standalone" ? `<button type="button" class="btn close-btn" id="btn-close-wizard" ${busy ? "disabled" : ""}>Close</button>` : ""}
+        ${transport.mode === "standalone" ? `<button type="button" class="btn ghost" id="btn-toggle-theme" ${busy ? "disabled" : ""}>${themeBtnLabel}</button>` : ""}
+        <button type="button" class="btn ghost" id="btn-refresh" ${busy ? "disabled" : ""}>Refresh</button>
+        ${transport.mode === "standalone" ? `<button type="button" class="btn ghost" id="btn-close-wizard" ${busy ? "disabled" : ""}>Close</button>` : ""}
       </div>
     </div>
     <div class="tabs" role="tablist" aria-label="Setup Wizard Stages">
@@ -1592,6 +1698,7 @@ function bindOverviewTableActions(): void {
       activeTab = tab;
       banner = null;
       pendingClearVar = null;
+      if (targetVar) openDetails.add(`key:${targetVar}`);
       render();
       if (targetVar) {
         const targetEl = root.querySelector<HTMLElement>(`[data-draft-var="${CSS.escape(targetVar)}"]`);
@@ -1653,7 +1760,161 @@ async function runBulkTestSaved(vars: string[]): Promise<void> {
   }
 }
 
+async function reloadState(): Promise<void> {
+  const payload = await callAppTool("setup_wizard_get_state", {});
+  if (payload.providers) state = payload as unknown as WizardState;
+}
+
+async function applyMendeleyLogin(res: MendeleyLogin): Promise<void> {
+  mendeleyLogin = res.status ? res : { status: "failed", message: res.error || "Login failed." };
+  if (mendeleyLogin.status === "success") {
+    mendeleyLogin = { status: "idle" };
+    mendeleyDraft.id = "";
+    mendeleyDraft.secret = "";
+    openDetails.delete("mendeley-guide");
+    await reloadState();
+    banner = { kind: "ok", text: "Mendeley login saved. Restart your AI app to use it." };
+  }
+  render();
+}
+
+async function startMendeleyLogin(): Promise<void> {
+  mendeleyStarting = true;
+  banner = null;
+  const res = (await callAppTool("setup_wizard_mendeley_login", {
+    action: "start",
+    client_id: mendeleyDraft.id.trim(),
+    client_secret: mendeleyDraft.secret.trim(),
+  })) as MendeleyLogin;
+  mendeleyStarting = false;
+  // The login may have just installed the helper, so its button label and terminal command change.
+  if (!state?.mendeley_auth_tool) await reloadState();
+  await applyMendeleyLogin(res);
+  root.querySelector("#mendeley-login-card")?.scrollIntoView({ block: "nearest" });
+  while (mendeleyLogin.status === "waiting" && !wizardClosed) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (mendeleyLogin.status !== "waiting" || wizardClosed) return;
+    let next: MendeleyLogin;
+    try {
+      next = (await transport.callTool("setup_wizard_mendeley_login", { action: "status" })) as MendeleyLogin;
+    } catch {
+      next = { status: "failed", message: "Lost contact with the setup wizard. Reopen it and try again." };
+    }
+    if (mendeleyLogin.status !== "waiting") return;
+    if (next.status !== "waiting" || next.auth_url !== mendeleyLogin.auth_url) await applyMendeleyLogin(next);
+  }
+}
+
+function bindMendeleyLogin(): void {
+  const button = root.querySelector<HTMLButtonElement>("#btn-mendeley-login");
+  const bindInput = (id: string, key: "id" | "secret"): void => {
+    const input = root.querySelector<HTMLInputElement>(id);
+    input?.addEventListener("input", () => {
+      mendeleyDraft[key] = input.value;
+      if (button) button.disabled = busy || !mendeleyDraft.id.trim() || !mendeleyDraft.secret.trim();
+    });
+    input?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") button?.click();
+    });
+  };
+  bindInput("#mendeley-client-id", "id");
+  bindInput("#mendeley-client-secret", "secret");
+  button?.addEventListener("click", () => void startMendeleyLogin());
+  root.querySelector("#btn-mendeley-cancel")?.addEventListener("click", async () => {
+    mendeleyLogin = { status: "idle" };
+    await applyMendeleyLogin((await callAppTool("setup_wizard_mendeley_login", { action: "cancel" })) as MendeleyLogin);
+  });
+}
+
+async function runUninstall(dryRun: boolean): Promise<void> {
+  const key = uninstallKey();
+  const res = (await callAppTool("setup_wizard_uninstall_mcp", {
+    mcps: [...uninstallMcps],
+    hosts: uninstallHosts(),
+    dry_run: dryRun,
+    remove_venv: uninstallRemoveVenv,
+  })) as unknown as UninstallResult;
+  if (!dryRun) {
+    uninstallMcps.clear();
+    uninstallSkipHosts.clear();
+    uninstallRemoveVenv = false;
+    await reloadState();
+  }
+  uninstallResult = res;
+  uninstallPreviewKey = dryRun ? key : "";
+  banner = !res.ok
+    ? { kind: "err", text: String(res.error || "Uninstall failed.") }
+    : dryRun
+      ? null
+      : { kind: "ok", text: "Uninstall finished. Restart your AI app." };
+  render();
+  const report = root.querySelector<HTMLElement>("#uninstall-report");
+  report?.focus({ preventScroll: true });
+  report?.scrollIntoView({ block: "nearest" });
+}
+
+function bindUninstall(): void {
+  const bindSet = (attr: string, apply: (id: string, on: boolean) => void): void => {
+    root.querySelectorAll<HTMLInputElement>(`[${attr}]`).forEach((cb) => {
+      cb.addEventListener("change", () => {
+        apply(cb.getAttribute(attr) || "", cb.checked);
+        uninstallResult = null;
+        render();
+      });
+    });
+  };
+  bindSet("data-uninstall-mcp", (id, on) => {
+    if (on) uninstallMcps.add(id);
+    else uninstallMcps.delete(id);
+    // Its checkbox disappears with the last server that has one, so never keep the choice hidden.
+    if (!installedMcps().some((m) => uninstallMcps.has(m.id) && m.venv_installed)) uninstallRemoveVenv = false;
+  });
+  bindSet("data-uninstall-host", (id, on) => {
+    if (on) uninstallSkipHosts.delete(id);
+    else uninstallSkipHosts.add(id);
+  });
+  bindSet("data-uninstall-venv", (_id, on) => {
+    uninstallRemoveVenv = on;
+  });
+  root.querySelector("#btn-remove-duplicate")?.addEventListener("click", () => {
+    const twice = state?.mendeley_duplicates || {};
+    uninstallMcps.clear();
+    uninstallMcps.add("mendeley-mcp");
+    uninstallSkipHosts.clear();
+    installedMcps()
+      .filter((m) => m.id === "mendeley-mcp")
+      .flatMap((m) => m.installed_hosts)
+      .filter((h) => !twice[h]?.both)
+      .forEach((h) => uninstallSkipHosts.add(h));
+    uninstallRemoveVenv = false;
+    openDetails.add("uninstall");
+    void runUninstall(true);
+  });
+  root.querySelector("#btn-preview-uninstall")?.addEventListener("click", () => void runUninstall(true));
+  root.querySelector("#btn-apply-uninstall")?.addEventListener("click", () => void runUninstall(false));
+}
+
 function bindEvents(): void {
+  root.querySelectorAll<HTMLElement>("[data-details-key]").forEach((summary) => {
+    const details = summary.parentElement as HTMLDetailsElement;
+    details.addEventListener("toggle", () => {
+      const key = summary.dataset.detailsKey || "";
+      if (details.open) openDetails.add(key);
+      else openDetails.delete(key);
+    });
+  });
+  bindUninstall();
+  bindMendeleyLogin();
+
+  root.querySelector("#btn-show-mendeley")?.addEventListener("click", () => {
+    showMendeleyGuide = true;
+    openDetails.add("mendeley-guide");
+    render();
+    const heading = root.querySelector<HTMLElement>("#mendeley-login-card h3");
+    heading?.scrollIntoView({ block: "start" });
+    heading?.focus({ preventScroll: true });
+  });
+
   root.querySelector("#btn-retry-init")?.addEventListener("click", () => {
     banner = null;
     void refreshState();
@@ -2100,7 +2361,15 @@ function bindEvents(): void {
 
   root.querySelector("#btn-mcp-select-all")?.addEventListener("click", () => {
     if (!state) return;
-    state.mcp_catalog.forEach((m) => selectedMcps.add(m.id));
+    state.mcp_catalog.filter((m) => !alreadyCovered(m)).forEach((m) => selectedMcps.add(m.id));
+    stage4ApplyResult = null;
+    render();
+  });
+
+  root.querySelector("#btn-mcp-select-ready")?.addEventListener("click", () => {
+    if (!state) return;
+    selectedMcps.clear();
+    state.mcp_catalog.filter((m) => m.status === "ready" && !alreadyCovered(m)).forEach((m) => selectedMcps.add(m.id));
     stage4ApplyResult = null;
     render();
   });
@@ -2176,7 +2445,7 @@ function bindEvents(): void {
     stage4ApplyResult = null;
     if (stage4Preview.ok) {
       previewKey = currentSelectionKey();
-      banner = { kind: "ok", text: "Preview generated. Review changes below before applying." };
+      banner = { kind: "ok", text: "Preview ready below. Nothing has changed yet." };
     } else {
       banner = { kind: "err", text: String(stage4Preview.error || "Preview failed.") };
     }
@@ -2194,14 +2463,10 @@ function bindEvents(): void {
     });
     stage4ApplyResult = res as unknown as Stage4ApplyResult;
     if (stage4ApplyResult.ok) {
-      if (state && Array.isArray(stage4ApplyResult.skills_results)) {
-        const nextSynced = new Set(state.skills_installed_hosts || []);
-        stage4ApplyResult.skills_results.forEach((sr) => {
-          if (sr.status === "installed") nextSynced.add(sr.host);
-        });
-        state.skills_installed_hosts = [...nextSynced];
-      }
-      banner = { kind: "ok", text: "Setup applied. Continue to Step 5 (Finish & Verify) or restart your AI app." };
+      stage4Preview = null;
+      previewKey = "";
+      await reloadState();
+      banner = { kind: "ok", text: "Setup applied. Restart your AI app to load it." };
     } else {
       banner = { kind: "err", text: String(stage4ApplyResult.error || "Some host configurations failed.") };
     }

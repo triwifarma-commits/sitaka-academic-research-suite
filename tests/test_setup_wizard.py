@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import ssl
 import subprocess
+import sys
+import time
 import urllib.error
 import urllib.parse
 from pathlib import Path
@@ -862,7 +865,10 @@ def test_shamela_mcp_selection_and_payload(tmp_path: Path) -> None:
     assert setup_wizard._parse_mcp_selection(["9"]) == ["shamela-mcp"]
     all_ids = setup_wizard._parse_mcp_selection(["all"])
     assert "shamela-mcp" in all_ids
-    assert len(all_ids) == 9
+    assert len(all_ids) == 10
+    assert setup_wizard._parse_mcp_selection(["11"]) == all_ids
+    for token in ("10", "mendeley", "mendeley-mcp"):
+        assert setup_wizard._parse_mcp_selection([token]) == ["mendeley-mcp"]
 
     payloads = setup_wizard._build_mcp_payloads(["shamela-mcp"], {}, None, tmp_path)
     assert payloads == {"shamela-mcp": {"serverUrl": "https://mcp.shamela.ws"}}
@@ -1272,3 +1278,415 @@ def test_sec005_private_permissions_and_sec009_shortcut_quoting(tmp_path: Path, 
 
 
 
+
+
+def test_install_mendeley_mcp_uses_isolated_venv_and_reports_pip_failure(tmp_path: Path, monkeypatch) -> None:
+    server_bin, auth_bin = setup_core.mendeley_mcp_paths(tmp_path)
+    calls: list[list[str]] = []
+    exit_codes = {"pip": 0}
+
+    def fake_run(cmd, *args, **kwargs):
+        calls.append([str(c) for c in cmd])
+        if "venv" in cmd:
+            server_bin.parent.mkdir(parents=True, exist_ok=True)
+            for path in (server_bin, auth_bin):
+                path.write_text("", encoding="utf-8")
+        code = exit_codes["pip"] if "pip" in cmd else 0
+        return setup_core.subprocess.CompletedProcess(cmd, code, stdout="", stderr="boom https://x.org/?token=sekret")
+
+    monkeypatch.setattr(setup_core.subprocess, "run", fake_run)
+    assert setup_core.install_mendeley_mcp(tmp_path, quiet=True) == (server_bin, auth_bin)
+    assert calls[-1][1:] == ["-m", "pip", "install", "mendeley-mcp==0.9.0"]
+    assert not any("login" in call for call in calls)
+
+    exit_codes["pip"] = 1
+    with pytest.raises(RuntimeError, match="mendeley-mcp==0.9.0 failed") as exc_info:
+        setup_core.install_mendeley_mcp(tmp_path, quiet=True)
+    assert "sekret" not in str(exc_info.value)
+
+
+def test_stage4_skips_mendeley_where_it_already_runs_and_never_logs_in(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    cfg = tmp_path / ".gemini" / "config" / "mcp_config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(json.dumps({"mcpServers": {"mendeley": {"command": "mendeley-mcp"}}}), encoding="utf-8")
+    server_bin, auth_bin = setup_core.mendeley_mcp_paths()
+
+    def no_subprocess(*args, **kwargs):
+        raise AssertionError("Stage 4 must not start mendeley-auth")
+
+    monkeypatch.setattr(setup_core.subprocess, "run", no_subprocess)
+    monkeypatch.setattr(setup_core, "install_mendeley_mcp", lambda *a, **k: (server_bin, auth_bin))
+    before = cfg.read_text(encoding="utf-8")
+    env = tmp_path / ".env"
+    entry = {"command": str(server_bin), "args": []}
+    hosts = ["antigravity", "cursor"]
+    preview = setup_core.preview_or_apply_stage4_mcp(["mendeley"], hosts, dry_run=True, env_path=env)
+    assert preview["preview"]["antigravity"]["mcpServers"] == {}
+    assert preview["preview"]["cursor"]["mcpServers"] == {"mendeley-mcp": entry}
+    assert len(preview["warnings"]) == 1 and "'mendeley'" in preview["warnings"][0]
+
+    applied = setup_core.preview_or_apply_stage4_mcp(["10"], hosts, dry_run=False, env_path=env)
+    assert applied["ok"] is True and [r["status"] for r in applied["results"]] == ["skipped", "merged"]
+    assert cfg.read_text(encoding="utf-8") == before
+    cursor_cfg = setup_core._json_host_path("cursor")
+    assert json.loads(cursor_cfg.read_text(encoding="utf-8"))["mcpServers"] == {"mendeley-mcp": entry}
+
+    # Every selected app already has it: nothing is installed, and other servers still go in.
+    monkeypatch.setattr(setup_core, "install_mendeley_mcp", no_subprocess)
+    only = setup_core.preview_or_apply_stage4_mcp(["mendeley"], ["antigravity"], dry_run=False, env_path=env)
+    assert only["ok"] is True and only["mcps"] == [] and cfg.read_text(encoding="utf-8") == before
+    setup_core.preview_or_apply_stage4_mcp(["mendeley", "hal-mcp"], ["antigravity"], dry_run=False, env_path=env)
+    assert set(json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]) == {"mendeley", "hal-mcp"}
+
+
+def test_mendeley_duplicates_ignore_disabled_entries(tmp_path: Path, monkeypatch) -> None:
+    _fake_home(tmp_path, monkeypatch)
+    cfg = setup_core._json_host_path("cursor")
+    cfg.parent.mkdir(parents=True)
+
+    def found(**servers) -> dict:
+        cfg.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+        return setup_core.find_mendeley_duplicates(["cursor", "claude"])
+
+    on, off = {"command": "x/mendeley-mcp"}, {"command": "x/mendeley-mcp", "disabled": True}
+    assert found(**{"mendeley-mcp": on}) == {}
+    assert found(mendeley=on) == {"cursor": {"name": "mendeley", "both": False}}
+    assert found(**{"my-refs": on, "mendeley-mcp": on}) == {"cursor": {"name": "my-refs", "both": True}}
+    assert found(**{"mendeley": on, "mendeley-mcp": off}) == {"cursor": {"name": "mendeley", "both": False}}
+    assert found(**{"mendeley": off, "mendeley-mcp": on}) == {}
+
+
+def test_mendeley_duplicates_codex_and_hermes(tmp_path: Path, monkeypatch) -> None:
+    _fake_home(tmp_path, monkeypatch)
+    codex_cfg = tmp_path / ".codex" / "config.toml"
+    codex_cfg.parent.mkdir(parents=True)
+    codex_cfg.write_text(
+        '[mcp_servers.mendeley]\ncommand = "mendeley-mcp"\n',
+        encoding="utf-8",
+    )
+    assert setup_core.find_mendeley_duplicates(["codex"]) == {"codex": {"name": "mendeley", "both": False}}
+
+    codex_cfg.write_text(
+        '[mcp_servers."my-refs"]\ncommand = "C:/bin/mendeley-mcp.exe"\n\n[mcp_servers.mendeley-mcp]\ncommand = "x"\n',
+        encoding="utf-8",
+    )
+    assert setup_core.find_mendeley_duplicates(["codex"]) == {"codex": {"name": "my-refs", "both": True}}
+
+    codex_cfg.write_text(
+        '[mcp_servers.mendeley]\ncommand = "mendeley-mcp"\nenabled = false\n\n[mcp_servers.mendeley-mcp]\ncommand = "x"\n',
+        encoding="utf-8",
+    )
+    assert setup_core.find_mendeley_duplicates(["codex"]) == {}
+
+    hermes_cfg = tmp_path / ".hermes" / "config.yaml"
+    hermes_cfg.parent.mkdir(parents=True)
+    hermes_cfg.write_text(
+        "mcp_servers:\n"
+        "  mendeley:\n"
+        "    command: mendeley-mcp\n",
+        encoding="utf-8",
+    )
+    assert setup_core.find_mendeley_duplicates(["hermes"]) == {"hermes": {"name": "mendeley", "both": False}}
+
+    hermes_cfg.write_text(
+        "mcp_servers:\n"
+        "  my-refs:\n"
+        '    command: "/opt/bin/mendeley-mcp"\n'
+        "  mendeley-mcp:\n"
+        "    command: other\n",
+        encoding="utf-8",
+    )
+    assert setup_core.find_mendeley_duplicates(["hermes"]) == {"hermes": {"name": "my-refs", "both": True}}
+
+    hermes_cfg.write_text(
+        "mcp_servers:\n"
+        "  mendeley:\n"
+        "    command: mendeley-mcp\n"
+        "    enabled: false\n"
+        "  mendeley-mcp:\n"
+        "    command: other\n",
+        encoding="utf-8",
+    )
+    assert setup_core.find_mendeley_duplicates(["hermes"]) == {}
+
+    hermes_cfg.write_text(
+        "mcp_servers:\n"
+        "  mendeley:\n"
+        "    command: mendeley-mcp\n"
+        "    disabled: true\n",
+        encoding="utf-8",
+    )
+    assert setup_core.find_mendeley_duplicates(["hermes"]) == {}
+
+
+def test_cli_stage4_skips_mendeley_where_it_already_runs(tmp_path: Path, monkeypatch, capsys) -> None:
+    _fake_home(tmp_path, monkeypatch)
+    cfg = setup_core._json_host_path("cursor")
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('{"mcpServers": {"mendeley": {"command": "mendeley-mcp"}}}', encoding="utf-8")
+    monkeypatch.setattr(setup_wizard, "install_mendeley_mcp", lambda *a, **k: pytest.fail("must not install"))
+    setup_wizard.run_stage_4_mcp([], ["cursor"], selected_mcp_ids=["mendeley", "hal-mcp"])
+    assert "[SKIP] cursor: skipped mendeley-mcp" in capsys.readouterr().out
+    assert set(json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]) == {"mendeley", "hal-mcp"}
+
+
+def test_mendeley_auth_status_never_exposes_values(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert setup_core.check_mendeley_auth_status() is False
+    creds = tmp_path / ".config" / "mendeley-mcp" / "credentials.json"
+    creds.parent.mkdir(parents=True)
+    creds.write_text("not json", encoding="utf-8")
+    assert setup_core.check_mendeley_auth_status() is False
+    creds.write_text(json.dumps({"client_id": "98765", "client_secret": "top_sekret"}), encoding="utf-8")
+    state = setup_core.get_wizard_state(tmp_path / ".env")
+    assert state["mcp_prereqs"]["mendeley_auth"] is True
+    assert "98765" not in json.dumps(state) and "top_sekret" not in json.dumps(state)
+
+
+def test_offer_mendeley_login_passes_secret_through_env_only(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    answers = iter(["y", "12345"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr(setup_wizard.getpass, "getpass", lambda _: "top_sekret")
+    seen: dict = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(cmd=cmd, env=kwargs["env"])
+        return setup_wizard.subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(setup_wizard.subprocess, "run", fake_run)
+    setup_wizard._offer_mendeley_login(tmp_path / "mendeley-auth")
+    assert seen["cmd"] == [str(tmp_path / "mendeley-auth"), "login"]
+    assert (seen["env"]["MENDELEY_CLIENT_ID"], seen["env"]["MENDELEY_CLIENT_SECRET"]) == ("12345", "top_sekret")
+    assert "top_sekret" not in capsys.readouterr().out
+
+    seen.clear()
+    monkeypatch.setattr("builtins.input", lambda _: "")
+    setup_wizard._offer_mendeley_login(tmp_path / "mendeley-auth")
+    assert not seen
+
+
+def _fake_home(tmp_path: Path, monkeypatch, tools: tuple[str, ...] = ()) -> Path:
+    monkeypatch.setattr(setup_core.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(setup_core.shutil, "which", lambda name, *a, **k: name if name in tools else None)
+    return tmp_path
+
+
+def _catalog(home: Path) -> dict[str, dict]:
+    return {m["id"]: m for m in setup_core.get_wizard_state(home / ".env")["mcp_catalog"]}
+
+
+def _save_mendeley_login(home: Path) -> Path:
+    creds = home / ".config" / "mendeley-mcp" / "credentials.json"
+    creds.parent.mkdir(parents=True)
+    creds.write_text('{"client_id": "secret-client-id"}', encoding="utf-8")
+    return creds
+
+
+def test_mcp_readiness_without_tools_keys_or_logins(tmp_path: Path, monkeypatch) -> None:
+    home = _fake_home(tmp_path, monkeypatch)
+    status = {mid: m["status"] for mid, m in _catalog(home).items()}
+    assert status == {
+        "sitaka-mcp": "ready",
+        "hal-mcp": "ready",
+        "shamela-mcp": "ready",
+        "serpapi-mcp": "needs_key",
+        "openalex-mcp": "needs_login",
+        "mendeley-mcp": "needs_login",
+        "pubmed-mcp": "needs_tool",
+        "arxiv-mcp-server": "needs_tool",
+        "paper-search-mcp": "needs_tool",
+        "scix-mcp": "needs_tool",
+    }
+
+
+def test_mcp_readiness_and_installed_hosts_after_setup(tmp_path: Path, monkeypatch) -> None:
+    home = _fake_home(tmp_path, monkeypatch, tools=("git", "uvx", "npx"))
+    assert _catalog(home)["scix-mcp"]["missing"] == [{"kind": "key", "name": "NASA_ADS_API_KEY"}]
+    ads_val = "ads-secret-fixture"
+    serp_val = "serp-secret-fixture"
+    (home / ".env").write_text(f"NASA_ADS_API_KEY={ads_val}\nSERPAPI_API_KEY={serp_val}\n", encoding="utf-8")
+    _save_mendeley_login(home)
+    server_bin = setup_core.mendeley_mcp_paths()[0]
+    server_bin.parent.mkdir(parents=True)
+    server_bin.write_bytes(b"")
+    for host, text in {
+        "antigravity": '{"mcpServers": {"hal-mcp": {}}}',
+        "opencode": '{"mcp": {"hal-mcp": {}}}',
+        "cursor": "{broken",
+    }.items():
+        cfg = setup_core._json_host_path(host)
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(text, encoding="utf-8")
+    (home / ".codex").mkdir()
+    (home / ".codex" / "config.toml").write_text("[mcp_servers.hal-mcp]\nurl = 'x'\n", encoding="utf-8")
+    (home / ".hermes").mkdir()
+    (home / ".hermes" / "config.yaml").write_text(
+        "mcp_servers:\n  hal-mcp:\n    url: x\nother:\n  pubmed-mcp: 1\n", encoding="utf-8"
+    )
+
+    catalog = _catalog(home)
+    assert {mid for mid, m in catalog.items() if m["status"] != "ready"} == {"openalex-mcp"}
+    assert catalog["pubmed-mcp"]["note"].startswith("NCBI key is optional")
+    assert sorted(catalog["hal-mcp"]["installed_hosts"]) == ["antigravity", "codex", "hermes", "opencode"]
+    assert catalog["pubmed-mcp"]["installed_hosts"] == []
+    assert catalog["mendeley-mcp"]["venv_installed"] is True
+    dumped = json.dumps(catalog)
+    assert "ads-secret" not in dumped and "serp-secret" not in dumped and "secret-client-id" not in dumped
+
+
+def test_uninstall_mcp_previews_then_removes_only_selected_entries_with_backup(tmp_path: Path, monkeypatch) -> None:
+    home = _fake_home(tmp_path, monkeypatch)
+    cfg = setup_core._json_host_path("antigravity")
+    cfg.parent.mkdir(parents=True)
+    original = '{"theme": "dark", "mcpServers": {"mendeley-mcp": {"command": "x"}, "mine": {"command": "y"}}}'
+    cfg.write_text(original, encoding="utf-8")
+    (home / ".codex").mkdir()
+    (home / ".codex" / "config.toml").write_text("[mcp_servers.mendeley-mcp]\n", encoding="utf-8")
+    creds = _save_mendeley_login(home)
+    install_dir = setup_core._mcp_install_dir("mendeley-mcp")
+    (install_dir / ".venv").mkdir(parents=True)
+
+    preview = setup_core.preview_or_apply_uninstall_mcp(["mendeley-mcp"], ["antigravity", "codex", "cursor"], dry_run=True)
+    assert [r["status"] for r in preview["results"]] == ["would_remove", "manual_cli", "not_found"]
+    assert preview["results"][1]["commands"] == ["codex mcp remove mendeley-mcp"]
+    assert cfg.read_text(encoding="utf-8") == original
+    assert list(cfg.parent.iterdir()) == [cfg]
+
+    applied = setup_core.preview_or_apply_uninstall_mcp(["mendeley-mcp"], ["antigravity"], dry_run=False)
+    assert applied["ok"] and applied["results"][0]["removed"] == ["mendeley-mcp"]
+    assert json.loads(cfg.read_text(encoding="utf-8")) == {"theme": "dark", "mcpServers": {"mine": {"command": "y"}}}
+    backups = list(cfg.parent.glob("*.bak.*"))
+    assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") == original
+    assert install_dir.is_dir() and creds.is_file()
+    assert any("login is kept" in w for w in applied["warnings"])
+
+    # Nothing left to remove: no rewrite, no extra backup.
+    again = setup_core.preview_or_apply_uninstall_mcp(["mendeley-mcp"], ["antigravity"], dry_run=False)
+    assert again["results"][0]["status"] == "not_found"
+    assert len(list(cfg.parent.glob("*.bak.*"))) == 1
+
+
+def test_uninstall_remove_venv_never_deletes_mendeley_login(tmp_path: Path, monkeypatch) -> None:
+    home = _fake_home(tmp_path, monkeypatch)
+    creds = _save_mendeley_login(home)
+    install_dir = setup_core._mcp_install_dir("mendeley-mcp")
+    (install_dir / ".venv").mkdir(parents=True)
+    locked = install_dir / ".venv" / "readonly.txt"
+    locked.write_text("x", encoding="utf-8")
+    locked.chmod(0o444)
+    pubmed_dir = setup_core._mcp_install_dir("pubmed-mcp")
+    pubmed_dir.mkdir()
+    (home / ".codex").mkdir()
+    codex_cfg = home / ".codex" / "config.toml"
+    codex_cfg.write_text("[mcp_servers.mendeley-mcp]\n", encoding="utf-8")
+
+    def uninstall(dry_run: bool) -> dict:
+        return setup_core.preview_or_apply_uninstall_mcp(
+            ["mendeley-mcp"], ["antigravity"], dry_run=dry_run, remove_venv=True
+        )["venvs"][0]
+
+    assert uninstall(False)["status"] == "skipped", "another host still runs this environment"
+    assert install_dir.is_dir()
+    codex_cfg.write_text("", encoding="utf-8")
+    assert uninstall(True)["status"] == "would_remove" and install_dir.is_dir()
+    assert uninstall(False)["status"] == "removed"
+    assert sorted(p.name for p in install_dir.parent.iterdir()) == ["pubmed-mcp"]
+    assert creds.read_text(encoding="utf-8") == '{"client_id": "secret-client-id"}'
+
+
+def test_uninstall_reports_corrupt_config_without_touching_it(tmp_path: Path, monkeypatch) -> None:
+    _fake_home(tmp_path, monkeypatch)
+    cfg = setup_core._json_host_path("cursor")
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("{broken", encoding="utf-8")
+    for dry_run in (True, False):
+        res = setup_core.preview_or_apply_uninstall_mcp(["hal-mcp"], ["cursor"], dry_run=dry_run)
+        assert res["ok"] is False and res["results"][0]["status"] == "error"
+    assert cfg.read_text(encoding="utf-8") == "{broken"
+    assert setup_core.preview_or_apply_uninstall_mcp([], ["cursor"], dry_run=True)["ok"] is False
+
+
+def test_uninstall_cli_flags_and_dry_run(tmp_path: Path, monkeypatch, capsys) -> None:
+    _fake_home(tmp_path, monkeypatch)
+    cfg = setup_core._json_host_path("cursor")
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('{"mcpServers": {"hal-mcp": {}}}', encoding="utf-8")
+    env_file = tmp_path / ".env"
+    base = ["--env", str(env_file), "--uninstall", "--mcp", "hal-mcp", "--platforms", "cursor"]
+    monkeypatch.setattr(setup_wizard.sys, "stdin", io.StringIO(""))
+    assert setup_wizard.main([*base, "--dry-run"]) == 0
+    assert "Would remove hal-mcp" in capsys.readouterr().out
+    assert "hal-mcp" in cfg.read_text(encoding="utf-8")
+    assert setup_wizard.main(["--uninstall", "--mcp", "hal-mcp"]) == 1
+    assert setup_wizard.main(["--remove-venv"]) == 1
+    assert setup_wizard.main(["--uninstall", "--stage", "2", "--mcp", "hal-mcp", "--platforms", "cursor"]) == 1
+    with monkeypatch.context() as terminal:
+        terminal.setattr(setup_wizard.sys.stdin, "isatty", lambda: True, raising=False)
+        assert setup_wizard.main(base) == 1, "no answer must cancel, not crash or remove"
+        assert "hal-mcp" in cfg.read_text(encoding="utf-8")
+    assert setup_wizard.main(base) == 0
+    assert json.loads(cfg.read_text(encoding="utf-8")) == {"mcpServers": {}}
+    assert not env_file.exists()
+
+
+def _fake_mendeley_auth(tmp_path: Path, monkeypatch, script: str) -> None:
+    """Run `python login` in tmp_path in place of `mendeley-auth login`."""
+    _fake_home(tmp_path, monkeypatch)
+    (tmp_path / "login").write_text(script, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(setup_core, "find_mendeley_auth", lambda: Path(sys.executable))
+    monkeypatch.setattr(setup_core, "MENDELEY_LOGIN_PORT", 0)
+
+
+def _wait_for_login(done) -> dict:
+    deadline = time.monotonic() + 20
+    while not done(res := setup_core.mendeley_login_status()):
+        assert time.monotonic() < deadline, res
+        time.sleep(0.05)
+    return res
+
+
+def test_mendeley_login_passes_the_secret_only_through_the_child_environment(tmp_path: Path, monkeypatch) -> None:
+    _fake_mendeley_auth(
+        tmp_path,
+        monkeypatch,
+        "import os, sys\n"
+        "assert os.environ['MENDELEY_CLIENT_ID'] == '12345' and os.environ['MENDELEY_CLIENT_SECRET'] == 's3cret-value'\n"
+        "assert 's3cret-value' not in ' '.join(sys.argv)\n",
+    )
+    try:
+        started = setup_core.run_mendeley_login_action("start", " 12345 ", "s3cret-value\n")
+        assert started["ok"] is True
+        done = _wait_for_login(lambda r: r["status"] != "waiting")
+        assert done == {"ok": True, "status": "success", "message": "Mendeley login saved."}
+        assert "MENDELEY_CLIENT_SECRET" not in os.environ
+        assert not any("s3cret-value" in p.read_text("utf-8", "ignore") for p in tmp_path.rglob("*") if p.is_file() and p.name != "login")
+    finally:
+        assert setup_core.cancel_mendeley_login()["status"] == "idle"
+
+
+def test_mendeley_login_waits_cancels_and_hides_helper_output(tmp_path: Path, monkeypatch) -> None:
+    url = "https://api.mendeley.com/oauth/authorize?client_id=12345&state=x"
+    _fake_mendeley_auth(tmp_path, monkeypatch, f"import time\nprint('visit:\\n{url}\\n', flush=True)\ntime.sleep(60)\n")
+    setup_core.start_mendeley_login("12345", "s3cret")
+    assert _wait_for_login(lambda r: r.get("auth_url"))["auth_url"] == url
+    proc = setup_core._mendeley_login["proc"]
+    assert setup_core.start_mendeley_login("12345", "s3cret")["status"] == "waiting"
+    assert setup_core._mendeley_login["proc"] is proc, "a second click must not start a second login"
+    assert setup_core.run_mendeley_login_action("cancel") == {"ok": True, "status": "idle", "message": ""}
+    assert proc.poll() is not None
+
+    (tmp_path / "login").write_text("print('Token exchange failed: s3cret'); raise SystemExit(1)", encoding="utf-8")
+    setup_core.start_mendeley_login("12345", "s3cret")
+    failed = _wait_for_login(lambda r: r["status"] != "waiting")
+    assert failed["ok"] is False and "rejected the Client ID" in failed["message"] and "s3cret" not in str(failed)
+    setup_core.cancel_mendeley_login()
+
+
+def test_mendeley_login_rejects_bad_input_before_starting_anything(tmp_path: Path, monkeypatch) -> None:
+    _fake_mendeley_auth(tmp_path, monkeypatch, "raise SystemExit('must not run')")
+    for args in (("start", "me@example.org", "x"), ("start", "12345", ""), ("start", "12345", "a b"), ("start", 1, "x"), ("nope",)):
+        assert setup_core.run_mendeley_login_action(*args)["status"] == "failed"
+    assert setup_core.mendeley_login_status()["status"] == "idle"

@@ -31,7 +31,9 @@ from .setup_core import (
     live_test_key,
     live_test_openaire_client_credentials,
     preview_or_apply_stage4_mcp,
+    preview_or_apply_uninstall_mcp,
     resolve_assets_root,
+    run_mendeley_login_action,
     save_env_updates,
     save_shared_email,
     test_wizard_key,
@@ -206,6 +208,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "description": "Include formatted APA 7th, Chicago 17th, and BibTeX citations (default true).",
                     "default": True,
                 },
+                "verbose": {
+                    "type": "boolean",
+                    "description": "Return full per-provider summary diagnostics instead of compact sources_checked (default false).",
+                    "default": False,
+                },
             },
             "required": ["doi"],
         },
@@ -254,6 +261,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "description": "Include formatted APA 7th, Chicago 17th, and BibTeX citations (default true).",
                     "default": True,
                 },
+                "verbose": {
+                    "type": "boolean",
+                    "description": "Return full per-provider summary diagnostics instead of compact sources_checked (default false).",
+                    "default": False,
+                },
             },
             "required": ["identifier"],
         },
@@ -272,10 +284,10 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "format_citations",
-        "title": "Format Citations (APA 7th / Chicago 17th / BibTeX)",
+        "title": "Format Citations (APA 7th / Chicago 17th / BibTeX / RIS)",
         "description": (
             "Deterministically format a verified paper metadata object into APA 7th (reference + in-text), "
-            "Chicago 17th (full note + short note), and/or BibTeX without fabricating missing fields."
+            "Chicago 17th (full note + short note), BibTeX, and/or RIS without fabricating missing fields."
         ),
         "annotations": _READ_ONLY_LOCAL,
         "inputSchema": {
@@ -303,7 +315,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "styles": {
                     "type": "array",
                     "items": {"type": "string", "enum": list(VALID_CITATION_STYLES)},
-                    "description": "Optional subset of citation styles (default all: ['apa7', 'chicago17', 'bibtex']).",
+                    "description": "Optional subset of citation styles (default all: ['apa7', 'chicago17', 'bibtex', 'ris']).",
                 },
             },
             "required": ["paper"],
@@ -314,6 +326,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "apa7": {"type": "object"},
                 "chicago17": {"type": "object"},
                 "bibtex": {"type": "string"},
+                "ris": {"type": "string"},
                 "missing_fields": {"type": "array", "items": {"type": "string"}},
             },
             "required": ["missing_fields"],
@@ -671,6 +684,55 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "outputSchema": {
             "type": "object",
             "properties": {"ok": {"type": "boolean"}, "dry_run": {"type": "boolean"}, "results": {"type": "array"}},
+            "required": ["ok"],
+        },
+    },
+    {
+        "name": "setup_wizard_uninstall_mcp",
+        "title": "Setup Wizard: Uninstall MCP Servers",
+        "description": (
+            "App-only: preview (dry_run, default) or remove selected MCP entries from selected hosts with timestamped "
+            "backups. Never deletes saved Mendeley credentials."
+        ),
+        "annotations": {**_WRITE_LOCAL, "destructiveHint": True},
+        "_meta": _APP_ONLY_META,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mcps": {"type": "array", "items": {"type": "string"}},
+                "hosts": {"type": "array", "items": {"type": "string"}},
+                "dry_run": {"type": "boolean", "default": True},
+                "remove_venv": {"type": "boolean", "default": False},
+            },
+            "required": ["mcps", "hosts"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"ok": {"type": "boolean"}, "dry_run": {"type": "boolean"}, "results": {"type": "array"}},
+            "required": ["ok"],
+        },
+    },
+    {
+        "name": "setup_wizard_mendeley_login",
+        "title": "Setup Wizard: Mendeley Login",
+        "description": (
+            "App-only: start, check, or cancel the Mendeley browser login with the user's own app Client ID and Secret. "
+            "Installs mendeley-mcp in its isolated environment if missing. Never returns or logs the secret."
+        ),
+        "annotations": {**_WRITE_LOCAL, "openWorldHint": True},
+        "_meta": _APP_ONLY_META,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["start", "status", "cancel"]},
+                "client_id": {"type": "string"},
+                "client_secret": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {"ok": {"type": "boolean"}, "status": {"type": "string"}, "message": {"type": "string"}},
             "required": ["ok"],
         },
     },
@@ -1093,6 +1155,9 @@ async def _call_tool_async(
         include_citations, err = _parse_bool_param(arguments.get("include_citations"), "include_citations", default=True)
         if err:
             return _tool_result({"error": err}, is_error=True)
+        verbose, err = _parse_bool_param(arguments.get("verbose"), "verbose", default=False)
+        if err:
+            return _tool_result({"error": err}, is_error=True)
 
         if progress is not None:
             await progress(0.0, 1.0, f"Verifying DOI '{doi}' across authoritative registries...")
@@ -1102,6 +1167,7 @@ async def _call_tool_async(
             expected_author=expected_author,
             expected_year=expected_year,
             include_citations=include_citations,
+            verbose=verbose,
         )
         if progress is not None:
             await progress(1.0, 1.0, f"DOI verification complete: {card.get('status')}.")
@@ -1322,6 +1388,27 @@ async def _call_tool_async(
             _refresh_env_if_changed()
             return _tool_result(res)
         return _tool_result({"error": res.get("error", "Failed to save environment updates.")}, is_error=True)
+
+    if name == "setup_wizard_uninstall_mcp":
+        targets = (arguments.get("mcps"), arguments.get("hosts"))
+        if not all(isinstance(t, list) and all(isinstance(x, str) for x in t) for t in targets):
+            return _tool_result({"error": "Parameters 'mcps' and 'hosts' must be arrays of strings."}, is_error=True)
+        res = await asyncio.to_thread(
+            preview_or_apply_uninstall_mcp,
+            *targets,
+            dry_run=arguments.get("dry_run") is not False,
+            remove_venv=arguments.get("remove_venv") is True,
+        )
+        return _tool_result(res, is_error=not res.get("ok"))
+
+    if name == "setup_wizard_mendeley_login":
+        res = await asyncio.to_thread(
+            run_mendeley_login_action,
+            arguments.get("action"),
+            arguments.get("client_id", ""),
+            arguments.get("client_secret", ""),
+        )
+        return _tool_result(res, is_error=not res.get("ok"))
 
     if name in ("setup_wizard_preview_mcp", "setup_wizard_apply_mcp"):
         raw_mcps = arguments.get("mcps")

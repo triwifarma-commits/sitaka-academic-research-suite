@@ -65,11 +65,17 @@ def test_mcp_initialize_tools_list_resources_and_logging() -> None:
         "setup_wizard_save_env",
         "setup_wizard_preview_mcp",
         "setup_wizard_apply_mcp",
+        "setup_wizard_uninstall_mcp",
+        "setup_wizard_mendeley_login",
     ]
     for tool in tools:
         assert "annotations" in tool
         assert "outputSchema" in tool
-        if not tool["name"].startswith("setup_wizard_save_") and tool["name"] != "setup_wizard_apply_mcp":
+        if not tool["name"].startswith("setup_wizard_save_") and tool["name"] not in (
+            "setup_wizard_apply_mcp",
+            "setup_wizard_uninstall_mcp",
+            "setup_wizard_mendeley_login",
+        ):
             assert tool["annotations"]["readOnlyHint"] is True
 
     res_list = mcp_server.handle_jsonrpc_message({"jsonrpc": "2.0", "id": 4, "method": "resources/list"})
@@ -787,6 +793,8 @@ def test_mcp_setup_wizard_app_resource_metadata_and_tools(tmp_path, monkeypatch)
         "setup_wizard_save_env",
         "setup_wizard_preview_mcp",
         "setup_wizard_apply_mcp",
+        "setup_wizard_uninstall_mcp",
+        "setup_wizard_mendeley_login",
     ):
         assert tools_by_name[app_tool]["_meta"]["ui"]["visibility"] == ["app"]
 

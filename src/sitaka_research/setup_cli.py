@@ -12,6 +12,7 @@ Features:
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import shutil
@@ -58,6 +59,7 @@ from .setup_core import (
     default_env_path,
     format_env_value,
     get_line_env_value,
+    install_mendeley_mcp,
     install_pubmed_mcp,
     list_provider_statuses,
     live_test_key,
@@ -873,11 +875,36 @@ def _configure_copilot_mcp(servers: dict[str, dict], serpapi_key: str) -> None:
 
 
 def _parse_mcp_selection(raw_tokens: list[str]) -> list[str]:
-    """Resolve MCP server names, numbers (1-10), or 'all' into canonical MCP IDs."""
+    """Resolve MCP server names, numbers (1-11), or 'all' into canonical MCP IDs."""
     return setup_core._parse_mcp_selection(
         raw_tokens,
         on_unknown=lambda tok: print(f"   [WARNING] Unknown MCP server '{tok}' (ignored)."),
     )
+
+
+def _offer_mendeley_login(auth_bin: Path) -> None:
+    """Optionally run the browser OAuth login; credentials go through the child env, never argv or .env."""
+    saved = setup_core.check_mendeley_auth_status()
+    if _read_input(f"   {'Mendeley login already saved. Log in again' if saved else 'Authenticate Mendeley now'}? (y/N): ").lower() not in ("y", "yes"):
+        if not saved:
+            print(f"   Run this later: {setup_core.mendeley_login_command(auth_bin)}")
+        return
+    print("   1. Register an app at https://dev.mendeley.com/myapps.html (flow: Authorization code).")
+    print("   2. Redirect URL: http://localhost:8585/callback")
+    print("   3. Client ID is the numeric app ID, not your email. Client Secret is not your password.")
+    print("   Use a trusted network: the upstream login helper listens on all interfaces until the browser returns.")
+    client_id = _read_input("   Client ID: ")
+    client_secret = getpass.getpass("   Client Secret (hidden): ").strip()
+    if not client_id or not client_secret:
+        print("   Mendeley login skipped (empty Client ID or Client Secret).")
+        return
+    env = {**os.environ, "MENDELEY_CLIENT_ID": client_id, "MENDELEY_CLIENT_SECRET": client_secret}
+    try:
+        code = subprocess.run([str(auth_bin), "login"], check=False, env=env).returncode
+    except OSError as exc:
+        print(f"   [WARNING] Could not start mendeley-auth: {redact_secrets(str(exc))}")
+        return
+    print("   [OK] Mendeley login saved." if code == 0 else f"   [WARNING] mendeley-auth login failed (exit {code}).")
 
 
 def run_stage_4_mcp(
@@ -904,9 +931,10 @@ def run_stage_4_mcp(
         print("  [7] scix-mcp          (Official adsabs/scix-mcp via npx, requires Node.js & NASA_ADS_API_KEY)")
         print("  [8] sitaka-mcp        (Built-in zero-dependency stdio server for all 25 providers + SUPP.AI + Shamela)")
         print("  [9] shamela-mcp       (Official Maktabah Shamela Remote Streamable HTTP, 8,000+ books, free without auth)")
-        print(" [10] All")
+        print(" [10] mendeley-mcp      (Isolated venv, your Mendeley library, requires OAuth login)")
+        print(" [11] All")
         print("  [0] Skip (default)")
-        mcp_pick = _read_input("MCP choices [0-10, comma-separated] (default: 0): ") or "0"
+        mcp_pick = _read_input("MCP choices [0-11, comma-separated] (default: 0): ") or "0"
         selected_mcps = _parse_mcp_selection([mcp_pick])
 
     if not selected_mcps:
@@ -996,6 +1024,24 @@ def run_stage_4_mcp(
                 print(f"   [WARNING] Failed to install pubmed-mcp: {redact_secrets(str(exc))}")
                 selected_mcps = [m for m in selected_mcps if m != "pubmed-mcp"]
 
+    mendeley_paths: Optional[tuple[Path, Path]] = None
+    mendeley_dups = setup_core.find_mendeley_duplicates(hosts) if "mendeley-mcp" in selected_mcps else {}
+    for host, dup in mendeley_dups.items():
+        print(f"   [SKIP] {setup_core.mendeley_skip_message(host, dup['name'])}")
+    if mendeley_dups and len(mendeley_dups) == len(hosts):
+        selected_mcps = [m for m in selected_mcps if m != "mendeley-mcp"]
+    if "mendeley-mcp" in selected_mcps:
+        if dry_run:
+            mendeley_paths = setup_core.mendeley_mcp_paths()
+            print(f"   [DRY-RUN] Would install {setup_core.MENDELEY_MCP_SPEC} at {mendeley_paths[0].parent.parent}")
+        else:
+            try:
+                mendeley_paths = install_mendeley_mcp()
+                print(f"   [OK] mendeley-mcp ready at {mendeley_paths[0]}")
+            except Exception as exc:  # noqa: BLE001
+                print(f"   [WARNING] Failed to install mendeley-mcp: {redact_secrets(str(exc))}")
+                selected_mcps = [m for m in selected_mcps if m != "mendeley-mcp"]
+
     if any(m in selected_mcps for m in ("arxiv-mcp-server", "paper-search-mcp")) and not has_uv:
         print("   [WARNING] 'uv/uvx' is not installed — arxiv-mcp-server & paper-search-mcp require uvx at runtime.")
     if "scix-mcp" in selected_mcps and shutil.which("npx") is None:
@@ -1012,7 +1058,13 @@ def run_stage_4_mcp(
     if "serpapi-mcp" in selected_mcps and not is_valid_env_value(env_map.get("SERPAPI_API_KEY")):
         print("   [INFO] SERPAPI_API_KEY is not set; serpapi-mcp will use placeholder ${SERPAPI_API_KEY}.")
 
-    servers = _build_mcp_payloads(selected_mcps, env_map, pubmed_paths, arxiv_storage)
+    servers = _build_mcp_payloads(
+        selected_mcps,
+        env_map,
+        pubmed_paths,
+        arxiv_storage,
+        mendeley_command=mendeley_paths[0] if mendeley_paths else None,
+    )
     if not servers:
         print("   No MCP servers ready to configure.")
         return
@@ -1033,7 +1085,11 @@ def run_stage_4_mcp(
 
     serpapi_key = env_map.get("SERPAPI_API_KEY", "") if is_valid_env_value(env_map.get("SERPAPI_API_KEY")) else ""
 
+    all_servers = servers
     for host in hosts:
+        servers = {k: v for k, v in all_servers.items() if k != "mendeley-mcp" or host not in mendeley_dups}
+        if not servers:
+            continue
         try:
             if host == "antigravity":
                 _merge_json_host_mcp("antigravity", "Antigravity", servers, serpapi_key)
@@ -1055,6 +1111,56 @@ def run_stage_4_mcp(
                 _configure_copilot_mcp(servers, serpapi_key)
         except (json.JSONDecodeError, ValueError, OSError) as exc:
             print(f"   [ERROR] Failed to configure MCP for '{host}': {redact_secrets(str(exc))}")
+
+    if mendeley_paths is not None:
+        if sys.stdin.isatty():
+            _offer_mendeley_login(mendeley_paths[1])
+        elif not setup_core.check_mendeley_auth_status():
+            print(f"   [INFO] Mendeley login still needed. Run: {setup_core.mendeley_login_command(mendeley_paths[1])}")
+
+
+def run_uninstall_mcp(
+    mcps: list[str],
+    hosts: list[str],
+    *,
+    dry_run: bool = False,
+    remove_venv: bool = False,
+) -> int:
+    """Preview, confirm (on a terminal), then remove MCP entries. Leaves .env and saved credentials alone."""
+
+    def report(dry: bool) -> dict:
+        res = setup_core.preview_or_apply_uninstall_mcp(mcps, hosts, dry_run=dry, remove_venv=remove_venv)
+        tag = "[DRY-RUN] " if dry else ""
+        for row in res.get("results", []):
+            print(f"   {tag}{row['host']} ({row['path']}): {row['message']}")
+            for cmd in row["commands"]:
+                print(f"      {cmd}")
+            if row.get("backup_path"):
+                print(f"      Backup: {row['backup_path']}")
+        for venv in res.get("venvs", []):
+            print(f"   {tag}{venv['mcp']} environment ({venv['path']}): {venv['message'] or venv['status']}")
+        for warning in res.get("warnings", []):
+            print(f"   [WARNING] {warning}")
+        if res.get("mendeley_logout_command"):
+            print(f"      {res['mendeley_logout_command']}")
+        if not res["ok"]:
+            print(f"   [ERROR] {res['error']}", file=sys.stderr)
+        return res
+
+    print("\n=== UNINSTALL MCP SERVERS" + (" (DRY-RUN)" if dry_run else "") + " ===")
+    if dry_run or sys.stdin.isatty():
+        preview = report(True)
+        if dry_run or not preview["ok"]:
+            return 0 if preview["ok"] else 1
+        try:
+            answer = _read_input("   Remove now? (y/N): ").lower()
+        except EOFError:  # Windows reports NUL as a terminal
+            print("\n   [EOF] No answer given. Nothing changed.")
+            return 1
+        if answer not in ("y", "yes"):
+            print("   Cancelled. Nothing changed.")
+            return 0
+    return 0 if report(False)["ok"] else 1
 
 
 def run_interactive(
@@ -1146,9 +1252,31 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="With --gui, print the local wizard URL without auto-opening a browser window",
     )
+    parser.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="Remove the --mcp servers from the --platforms hosts (backs up each config; keeps venvs and logins)",
+    )
+    parser.add_argument(
+        "--remove-venv",
+        action="store_true",
+        help="With --uninstall, also delete the isolated pubmed-mcp / mendeley-mcp environment",
+    )
     parser.add_argument("--env", type=Path, default=None, help="Target .env file path")
     args = parser.parse_args(argv)
     target_env = args.env if args.env is not None else default_env_path()
+
+    if args.remove_venv and not args.uninstall:
+        print("Error: --remove-venv can only be used together with --uninstall.", file=sys.stderr)
+        return 1
+    if args.uninstall:
+        if args.gui or args.check or args.sync_env or args.reconfigure or args.stage not in (None, 4):
+            print("Error: --uninstall works only with --stage 4, --mcp, --platforms, --remove-venv, and --dry-run.", file=sys.stderr)
+            return 1
+        if not args.mcp or not args.platforms:
+            print("Error: --uninstall needs --mcp and --platforms.", file=sys.stderr)
+            return 1
+        return run_uninstall_mcp(args.mcp, args.platforms, dry_run=args.dry_run, remove_venv=args.remove_venv)
 
     if args.no_browser and not args.gui:
         print("Error: --no-browser can only be used together with --gui / --window.", file=sys.stderr)
