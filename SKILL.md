@@ -3,17 +3,17 @@ name: sitaka-academic-research-suite
 description: >-
   Unified Sitaka academic research, drafting, and publishing suite (25 scholarly
   providers, SUPP.AI biomedical interactions, Maktabah Shamela classical texts,
-  10 MCP servers, 10 end-to-end modes from literature search, full-text
-  extraction, and citation auditing to journal submission and DOCX export) plus
+  10 MCP servers, 11 end-to-end modes from literature search, full-text
+  extraction, and citation auditing to journal submission, DOCX export, and Mendeley/CSL citations) plus
   GSD workflow methodology for AI agents under strict zero-hallucination
   integrity.
 ---
 
 # Sitaka — Unified Academic Research, Authoring & GSD Suite
 
-Master manifest for AI agents operating **Sitaka**: **25 scholarly providers**, **SUPP.AI**, **Maktabah Shamela**, **10 MCP servers**, **10 non-overlapping academic modes (A–J)** across research, drafting, prose polish, peer-review publishing, lossless DOCX export, bibliography/claim auditing, and full-text/dataset extraction, plus the bundled **Sitaka GSD** suite (`gsd/workflows/`, `gsd/skills/`, `gsd/agents/`).
+Master manifest for AI agents operating **Sitaka**: **25 scholarly providers**, **SUPP.AI**, **Maktabah Shamela**, **10 MCP servers**, **11 non-overlapping academic modes (A–K)** across research, drafting, prose polish, peer-review publishing, lossless DOCX export, bibliography/claim auditing, full-text/dataset extraction, and Mendeley/CSL citation rendering, plus the bundled **Sitaka GSD** suite (`gsd/workflows/`, `gsd/skills/`, `gsd/agents/`).
 
-## 1. Ten Core Academic Modes & Slash Commands
+## 1. Eleven Core Academic Modes & Slash Commands
 
 Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKILL.md)) or jump directly to any specialized mode:
 
@@ -29,8 +29,7 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 | **H. Compilation & Lossless DOCX Export** | `/sitaka-word` ([SOP](skills/sitaka-word/SKILL.md)) | Merge multi-chapter MD, native `word/footnotes.xml`, 10 academic/book/RTL presets, `--blind` scrub | Unified `.md` (0 orphan refs/notes) + verified 1-col A4 `.docx` via `sitaka_word.py` |
 | **I. Bibliography Audit & Claim Fact-Check** | `/sitaka-audit` ([SOP](skills/sitaka-audit/SKILL.md)) | PDF/MD/DOCX (`docx_to_markdown.py`, EN/ID headings), Parallel DOI Sweep (`verify_doi`), Shamela `M02`, claim check on PDFs from `/sitaka-extract`, 1-DOI fast-path -> `/sitaka-doi` | 2-layer output (concise chat + `audit_report.md` & validated JSON; optional viewer) |
 | **J. Full-Text & Dataset Extraction** | `/sitaka-extract` ([SOP](skills/sitaka-extract/SKILL.md)) | Download PDFs/supplements (`--input_json_path`), decompose PDFs, detect previews/scans, search cross-line quotes (`academic_helper.py`) | Default `artikel_bersih.md`, `matriks_kutipan.md` on request, optional provenance-verified JSON/CSV/XLSX dataset |
-
-**Companion skill:** `/sitaka-mendeley` ([SOP](skills/sitaka-mendeley/SKILL.md)) manages the user's Mendeley library, changes citation styles, and renders `[@key]` markers with CSL (*Ibid./Op. cit.*, `.bib`/`.ris`/CSL-JSON, Cite-O-Matic fields). It hands `[^N]` Markdown to `/sitaka-word`.
+| **K. Mendeley & CSL Citations** | `/sitaka-mendeley` ([SOP](skills/sitaka-mendeley/SKILL.md)) | Manage Mendeley library (`mendeley-mcp`), change citation styles, render `[@key]` markers with CSL (*Ibid./Op. cit.*, `.bib`/`.ris`/CSL-JSON, Cite-O-Matic) | `_Footnoted.md` (`[^N]`) for `/sitaka-word`, or `.docx` with live Mendeley Desktop fields |
 
 ## 2. Unified Engine: 25 Providers, SUPP.AI, Shamela & 10 MCP Servers
 

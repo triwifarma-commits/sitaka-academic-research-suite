@@ -3,15 +3,15 @@ name: sitaka
 description: >-
   Central Sitaka router and slash command (/sitaka) unifying all 25 scholarly
   providers, SUPP.AI biomedical interactions, Maktabah Shamela classical texts,
-  10 MCP servers, 10 end-to-end academic modes (/sitaka-research, /sitaka-cite,
+  10 MCP servers, 11 end-to-end academic modes (/sitaka-research, /sitaka-cite,
   /sitaka-doi, /sitaka-gap, /sitaka-write, /sitaka-polish, /sitaka-publish,
-  /sitaka-word, /sitaka-audit, /sitaka-extract), the /sitaka-mendeley companion,
+  /sitaka-word, /sitaka-audit, /sitaka-extract, /sitaka-mendeley),
   and GSD execution workflows under strict zero-hallucination integrity.
 ---
 
-# /sitaka — Unified Sitaka Router (25 Providers + 10 MCPs + 10 Modes)
+# /sitaka — Unified Sitaka Router (25 Providers + 10 MCPs + 11 Modes)
 
-Central entry point for the **Sitaka** ecosystem. Classify the user's intent, dispatch to the single non-overlapping mode (A–J) or GSD workflow, and execute via Sitaka's unified 25-provider + 10-MCP backend.
+Central entry point for the **Sitaka** ecosystem. Classify the user's intent, dispatch to the single non-overlapping mode (A–K) or GSD workflow, and execute via Sitaka's unified 25-provider + 10-MCP backend.
 
 ## 1. Mode Dispatch Table (Zero Overlap)
 
@@ -27,7 +27,7 @@ Central entry point for the **Sitaka** ecosystem. Classify the user's intent, di
 | Compile multi-chapter Markdown and typeset `.docx` (10 presets, RTL Arabic, Open Tables, captions) | `/sitaka-word` | Mode H: Unified `.md` (0 orphan refs) + verified lossless `.docx` from `[^N]` notes |
 | Audit a bibliography/manuscript for fabricated refs or fact-check claims against PDFs | `/sitaka-audit` | Mode I: Reference integrity table + full-text claim entailment report |
 | Download full-text PDFs/supplements, decompose PDFs, search quotes, or curate datasets | `/sitaka-extract` | Mode J: Default `artikel_bersih.md`, `matriks_kutipan.md` on request, optional JSON/CSV/XLSX; `academic_helper.py` (`check`/`clean`/`find`) |
-| Manage a Mendeley library, change citation style, or render `[@key]` markers with CSL (*Ibid./Op. cit.*, Cite-O-Matic) | `/sitaka-mendeley` | Companion: `_Footnoted.md` (`[^N]`) for `/sitaka-word`, or `.docx` with live Mendeley Desktop fields |
+| Manage a Mendeley library, change citation style, or render `[@key]` markers with CSL (*Ibid./Op. cit.*, Cite-O-Matic) | `/sitaka-mendeley` | Mode K: `_Footnoted.md` (`[^N]`) for `/sitaka-word`, or `.docx` with live Mendeley Desktop fields |
 | Plan, execute, verify, or debug a structured project/phase | Bundled GSD workflows | Atomic wave plan, empirical proof, clean state handoff |
 
 ### Workflow Dependency & Prerequisite Gate (`/sitaka-research`)
@@ -47,7 +47,7 @@ flowchart LR
     A["/sitaka-audit (I)"] -.->|"Ganti ref invalid"| R
     P["/sitaka-publish (G)"] -.->|"Permintaan reviewer"| R
     W --> AU["/sitaka-audit (I) + /sitaka-polish (F)<br/>auto post-write"] --> P --> EX["/sitaka-word (H)"]
-    W -.->|"[@key] / gaya sitasi lain"| M["/sitaka-mendeley"]
+    W -.->|"[@key] / gaya sitasi lain"| M["/sitaka-mendeley (K)"]
     P -.->|"Konversi gaya sitasi"| M
     M -->|"_Footnoted.md ([^N])"| EX
     A -.->|"Butuh PDF"| X

@@ -151,6 +151,19 @@ PROMPT_DEFINITIONS: list[dict[str, Any]] = [
             {"name": "output_format", "description": "Dataset output format ('json', 'csv', or 'xlsx').", "required": False},
         ],
     },
+    {
+        "name": "sitaka_mendeley",
+        "title": "Mode K — Mendeley Library & CSL Citations",
+        "description": (
+            "Manage a personal Mendeley library via mendeley-mcp and render CSL citations from "
+            "[@key] markers (.bib, .ris, or CSL-JSON) with footnotes, in-text citations, and optional Cite-O-Matic fields."
+        ),
+        "arguments": [
+            {"name": "source_path", "description": "Path to Markdown draft with [@key] markers or Mendeley folder/query.", "required": True},
+            {"name": "style", "description": "CSL style filename (e.g. 'apa-7th.csl', 'chicago-note-en.csl', 'ieee.csl').", "required": False},
+            {"name": "word_field", "description": "Word field mode ('none' or 'csl' for Mendeley Desktop Cite-O-Matic).", "required": False},
+        ],
+    },
 ]
 
 _PROMPTS_BY_NAME: dict[str, dict[str, Any]] = {p["name"]: p for p in PROMPT_DEFINITIONS}
@@ -190,6 +203,19 @@ _PROMPT_COMPLETIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "sitaka_extract": {
         "stage": ("download", "decompose", "curate", "end_to_end"),
         "output_format": ("json", "csv", "xlsx"),
+    },
+    "sitaka_mendeley": {
+        "style": (
+            "apa-7th.csl",
+            "campus-id-classic.csl",
+            "chicago-note-en.csl",
+            "chicago-note-id.csl",
+            "ieee.csl",
+            "iso-690-numeric-safe.csl",
+            "mla-9th.csl",
+            "turabian-note-en.csl",
+        ),
+        "word_field": ("none", "csl"),
     },
 }
 
@@ -364,6 +390,21 @@ def _render_prompt_body(name: str, args: dict[str, Any]) -> str:
             "1. Acquire full-text PDFs/XML/supplements (`skills/sitaka-extract/scripts/get_papers.py`) when starting from identifiers.\n"
             "2. Decompose PDFs and supplements into structured text, tables, figures, and `paper_manifest.json` (`process_paper.py`).\n"
             "3. Curate structured records with verbatim quotes and run `verify_provenance.py`, exporting to the requested output format.\n\n"
+            f"{_SITAKA_INVARIANTS}"
+        )
+
+    if name == "sitaka_mendeley":
+        source_path = _clean_arg(args, "source_path")
+        style = _clean_arg(args, "style", "apa-7th.csl")
+        word_field = _clean_arg(args, "word_field", "none")
+        return (
+            f"Execute Sitaka Mode K (Mendeley Library & CSL Citations) "
+            f"[style={style}, word_field={word_field}].\n\n"
+            f"Source / target:\n{source_path}\n\n"
+            "Workflow:\n"
+            "1. Resolve entries from `mendeley-mcp`, local `.bib`/`.ris`/CSL-JSON, or `sitaka-mcp` (`verify_doi`/`format_citations`).\n"
+            "2. Run `csl_cite.py --strict` to render `[@key]` markers with zero unresolved keys and 1:1 bibliography parity.\n"
+            "3. Hand `_Footnoted.md` (`[^N]`) to `/sitaka-word` for final layout, or emit Cite-O-Matic fields when `word_field='csl'`.\n\n"
             f"{_SITAKA_INVARIANTS}"
         )
 

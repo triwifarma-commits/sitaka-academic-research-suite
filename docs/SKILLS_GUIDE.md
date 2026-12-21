@@ -1,6 +1,6 @@
 # Sitaka Skills Usage Guide
 
-Practical user guide for running **Sitaka Academic Research Suite** across its central router (`/sitaka`) and **10 non-overlapping academic modes (A–J)**.
+Practical user guide for running **Sitaka Academic Research Suite** across its central router (`/sitaka`) and **11 non-overlapping academic modes (A–K)**.
 
 For installation, API keys, and architecture details, see [README.md](../README.md), [API_KEYS_GUIDE.md](API_KEYS_GUIDE.md), [PROVIDERS.md](PROVIDERS.md), and [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -8,7 +8,7 @@ For installation, API keys, and architecture details, see [README.md](../README.
 
 ## 1. Quick Start: Central Router (`/sitaka`) vs. Direct Mode
 
-- **Unsure which mode fits?** Start with **`/sitaka <your request>`**. The router inspects your input and dispatches it to the single matching mode (A–J).
+- **Unsure which mode fits?** Start with **`/sitaka <your request>`**. The router inspects your input and dispatches it to the single matching mode (A–K).
 - **Already know the task?** Call the mode directly (for example, `/sitaka-research ...`, `/sitaka-doi ...`, or `/sitaka-polish ...`).
 
 ---
@@ -24,7 +24,7 @@ For installation, API keys, and architecture details, see [README.md](../README.
 - **Tier 2 — Conditional Fallback (calls `/sitaka-research` only for missing/invalid sources):**
   - `/sitaka-cite` (Mode B), `/sitaka-gap` **Sub-Mode D2**, `/sitaka-audit` (Mode I, to replace `NOT_FOUND` or `RETRACTED` entries), `/sitaka-publish` (Mode G, for reviewer literature requests).
 - **Tier 3 — Independent (runs directly without `/sitaka-research`):**
-  - `/sitaka-doi` (Mode C), `/sitaka-polish` (Mode F), `/sitaka-word` (Mode H).
+  - `/sitaka-doi` (Mode C), `/sitaka-polish` (Mode F), `/sitaka-word` (Mode H), `/sitaka-mendeley` (Mode K).
 
 ```mermaid
 flowchart LR
@@ -42,7 +42,7 @@ flowchart LR
 
 ---
 
-## 3. Mode-by-Mode Guide (A–J)
+## 3. Mode-by-Mode Guide (A–K)
 
 | Mode | Command | Best For | Required Input | Default Output (`CWD`-relative) |
 |---|---|---|---|---|
@@ -56,7 +56,7 @@ flowchart LR
 | **H** | `/sitaka-word` | Multi-chapter merge, native `word/footnotes.xml`, 10 presets (incl. RTL Arabic), `--blind` scrub | Markdown manuscript / chapters | `./sitaka_output/export/YYYY-MM-DD_<slug>.docx` + `.md` *(post-export gate)* |
 | **I** | `/sitaka-audit` | Bulk bibliography & PDF/DOCX claim fact-checking (EN/ID headings, Parallel DOI Sweep, Shamela `M02`, 1-DOI fast-path → `/sitaka-doi`) | Reference list, manuscript PDF/MD/DOCX, or 1 DOI | 2-layer output: chat summary + `./sitaka_output/audit/YYYY-MM-DD_<slug>.md` + `.json` |
 | **J** | `/sitaka-extract` | Full-text PDF/XML download (`--input_json_path`), preview/scan check, clean MD & quote lookup (`academic_helper.py`) | DOIs/IDs/PDFs, `daftar-pustaka.md`, or clear topic | Default `artikel_bersih.md`, `matriks_kutipan.md` on request, optional JSON/CSV/XLSX under `./sitaka_output/extract/<slug>/` |
-| **+** | `/sitaka-mendeley` | Companion: Mendeley library (`mendeley-mcp`) & CSL rendering of `[@key]` markers | Markdown/`.docx` draft + `.bib`/`.ris`/CSL-JSON | `_Footnoted.md` for `/sitaka-word`, or `.docx` with Cite-O-Matic fields |
+| **K** | `/sitaka-mendeley` | Mendeley library (`mendeley-mcp`) & CSL rendering of `[@key]` markers | Markdown/`.docx` draft + `.bib`/`.ris`/CSL-JSON | `_Footnoted.md` for `/sitaka-word`, or `.docx` with Cite-O-Matic fields |
 
 ### Example Prompts (Copy-Paste Ready)
 

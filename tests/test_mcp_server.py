@@ -625,7 +625,7 @@ def test_mcp_live_env_reload_preserves_host_env(tmp_path, monkeypatch) -> None:
         mcp_server._reset_env_reload_state()
 
 
-def test_mcp_prompts_list_and_get_all_ten_modes() -> None:
+def test_mcp_prompts_list_and_get_all_eleven_modes() -> None:
     list_resp = mcp_server.handle_jsonrpc_message({"jsonrpc": "2.0", "id": 30, "method": "prompts/list"})
     assert list_resp is not None
     prompts = list_resp["result"]["prompts"]
@@ -641,6 +641,7 @@ def test_mcp_prompts_list_and_get_all_ten_modes() -> None:
         "sitaka_export",
         "sitaka_audit",
         "sitaka_extract",
+        "sitaka_mendeley",
     ]
 
     sample_args = {
@@ -654,6 +655,7 @@ def test_mcp_prompts_list_and_get_all_ten_modes() -> None:
         "sitaka_export": {"source_path": "drafts/ch1.md", "paper_size": "a4"},
         "sitaka_audit": {"source_path": "manuscript.pdf", "audit_scope": "full_manuscript"},
         "sitaka_extract": {"target": "10.1038/nature12373", "stage": "end_to_end", "output_format": "json"},
+        "sitaka_mendeley": {"source_path": "drafts/ch1_CiteKey.md", "style": "apa-7th.csl", "word_field": "csl"},
     }
     for idx, (prompt_name, args) in enumerate(sample_args.items(), start=31):
         resp = mcp_server.handle_jsonrpc_message(

@@ -18,7 +18,7 @@
 <p>
   <a href="#quick-start">Quick Start</a> ·
   <a href="docs/SKILLS_GUIDE.md">Skills Guide</a> ·
-  <a href="#10-core-academic-modes">10 Modes (A–J)</a> ·
+  <a href="#11-core-academic-modes">11 Modes (A–K)</a> ·
   <a href="#25-academic-providers">25 Providers</a> ·
   <a href="#cli-usage">CLI Usage</a> ·
   <a href="#how-to-cite">How to Cite</a>
@@ -30,7 +30,7 @@
 
 ## Why Sitaka?
 
-**Sitaka** unifies **25 scholarly databases**, **biomedical & classical heritage companions**, **10 MCP servers**, and **10 end-to-end academic modes** behind a single CLI, MCP server, and desktop Setup Wizard.
+**Sitaka** unifies **25 scholarly databases**, **biomedical & classical heritage companions**, **10 MCP servers**, and **11 end-to-end academic modes** behind a single CLI, MCP server, and desktop Setup Wizard.
 
 - **Zero-Hallucination Integrity:** Every DOI, author, year, venue, abstract, and page tier is verified against live scholarly APIs. Retracted papers, blocked providers, and missing literature gaps (`[NEEDS_LITERATURE: ...]`) are surfaced transparently instead of guessed.
 - **Academic-Ready Citation UX (`/sitaka-cite`):** Two-layer output keeps chat clean with ready-to-paste APA 7th prose, a pure bibliography (Prestige Firewall), and one-step handoffs to `/sitaka-word` (`.docx`), `.bib`/`.ris`, and `/sitaka-polish` — while archiving 6 variations, verbatim evidence tables, Routing Plans, and reconciliation funnels in Markdown.
@@ -44,7 +44,7 @@
 
 ---
 
-## 10 Core Academic Modes
+## 11 Core Academic Modes
 
 Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKILL.md)) or jump directly into any specialized mode:
 
@@ -60,8 +60,7 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 | **H. Compilation & DOCX Export** | [`/sitaka-word`](skills/sitaka-word/SKILL.md) | Multi-chapter merge, native `word/footnotes.xml`, 10 academic/book/RTL presets, `--blind` scrub | Unified `.md` (0 orphan refs/notes) + verified 1-column A4 `.docx` |
 | **I. Bibliography Audit** | [`/sitaka-audit`](skills/sitaka-audit/SKILL.md) | Audits PDF/MD/DOCX (EN/ID headings), Parallel DOI Sweep (`verify_doi`), Shamela (`M02`), claim fact-check, 1-DOI fast-path → `/sitaka-doi` | 2-layer output (concise chat + `audit_report.md` & validated JSON; optional viewer) |
 | **J. Full-Text & Data Extraction** | [`/sitaka-extract`](skills/sitaka-extract/SKILL.md) | Downloads PDFs/supplements, detects `full_text`/`preview_suspected`/`scanned_or_ocr_needed`, searches cross-line quotes (`academic_helper.py`) | Default `artikel_bersih.md`, `matriks_kutipan.md` on request, optional JSON/CSV/XLSX dataset |
-
-**Companion skill — [`/sitaka-mendeley`](skills/sitaka-mendeley/SKILL.md):** manages your Mendeley library through `mendeley-mcp` and turns `[@key]` markers into footnotes (*Ibid./Op. cit.*), in-text citations, and a bibliography from `.bib`, `.ris`, or CSL-JSON. It can also write live Mendeley Desktop (Cite-O-Matic) fields.
+| **K. Mendeley & CSL Citations** | [`/sitaka-mendeley`](skills/sitaka-mendeley/SKILL.md) | Manages Mendeley library via `mendeley-mcp`; renders `[@key]` markers with 8 bundled CSL styles (*Ibid./Op. cit.*) & optional Cite-O-Matic fields | `_Footnoted.md` (`[^N]`) for `/sitaka-word`, or `.docx` with live Mendeley Desktop fields |
 
 ### Companion Modules & Bundled GSD Suite
 - **SUPP.AI** — Live or offline (`SUPP_AI_DATA_DIR`) biomedical supplement–drug interaction lookup with evidence level and `RETRACTED` flags.
@@ -277,7 +276,7 @@ sitaka-academic-research-suite/
 │   ├── setup_core.py         # Shared 4-stage setup, skills stage-and-swap & MCP config core
 │   ├── setup_cli.py          # Interactive terminal 4-stage setup wizard CLI
 │   ├── setup_gui.py          # Zero-dependency standalone window server (local HTTP + App Mode)
-│   ├── mcp_prompts.py        # Prompts & completions for Sitaka Modes A-J
+│   ├── mcp_prompts.py        # Prompts & completions for Sitaka Modes A-K
 │   ├── mcp_server.py
 │   ├── cli.py
 │   ├── ui/
@@ -297,7 +296,7 @@ sitaka-academic-research-suite/
 │       └── keyed_providers.py# Backwards-compatible re-export shim
 ├── ui/setup-wizard/          # Setup Wizard MCP App frontend sources (esbuild)
 ├── mcp/                      # Verified MCP templates, README, & Antigravity plugin
-├── skills/                   # 12 Sitaka command skills (router, Modes A-J, Mendeley)
+├── skills/                   # 12 Sitaka command skills (router, Modes A-K)
 ├── gsd/                      # Bundled Sitaka GSD suite (27 workflows, 12 skills, 5 agents)
 ├── docs/                     # Architecture, API keys guide, provider index & specs
 └── tests/                    # Unit, security, packaging & MCP parity tests (pytest)

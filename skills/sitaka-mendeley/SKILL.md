@@ -1,16 +1,16 @@
 ---
 name: sitaka-mendeley
 description: >-
-  Companion skill (/sitaka-mendeley) for managing a personal Mendeley library through
+  Mode K — Mendeley Library & CSL Citations (/sitaka-mendeley) for managing a personal Mendeley library through
   mendeley-mcp and rendering CSL citations from [@key] markers. Reads .bib, .ris, or
   CSL-JSON (Mendeley/Zotero exports), produces footnotes with Ibid./Op. cit./Loc. cit.
   or in-text citations plus a bibliography, and can write live Mendeley Desktop
   (Cite-O-Matic) fields with --word-field csl.
 ---
 
-# /sitaka-mendeley — Mendeley Library & CSL Citation Rendering
+# /sitaka-mendeley — Mode K: Mendeley Library & CSL Citation Rendering
 
-Companion to Modes A–J. It turns `[@key]` markers into verified footnotes, in-text citations, and a bibliography, using sources that already exist in the user's library.
+Mode K turns `[@key]` markers into verified footnotes, in-text citations, and a bibliography, using sources that already exist in the user's library.
 
 **Boundary:** this skill alone owns the Mendeley library, CSL styles, `_Footnoted.md` (`[^N]`), and `--word-field csl` (Cite-O-Matic). `/sitaka-word` alone owns everything after `[^N]`: chapter compilation, layout presets, RTL, tables, captions, and the lossless gate. The `.docx` written here is a plain working copy, not a final layout.
 

@@ -37,7 +37,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 - `sitaka://config/status` — Live environment diagnostics JSON (`doctor` payload).
 - `ui://sitaka/setup-wizard.html` — Self-contained MCP App HTML bundle (`text/html;profile=mcp-app`) for the 4-stage Setup Wizard (override path via `SITAKA_SETUP_APP_HTML` for live UI iteration).
 
-### Prompts (10 — Sitaka Modes A–J)
+### Prompts (11 — Sitaka Modes A–K)
 - `sitaka_research` — Mode A: Master Literature Research (`topic`, optional `tier`, `year_from`, `language`, `providers`).
 - `sitaka_cite` — Mode B: Draft Citation Assistant (`draft`, optional `citation_style`, `language`).
 - `sitaka_doi` — Mode C: DOI Verification & Integrity Card (`doi`, optional `expected_title`, `expected_author`, `expected_year`).
@@ -48,6 +48,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 - `sitaka_export` — Mode H: Manuscript Compilation & Lossless DOCX Export (`source_path`, optional `citation_style`, `paper_size`).
 - `sitaka_audit` — Mode I: Bibliography Audit & Claim Fact-Checking (`source_path` PDF/MD/DOCX or 1-DOI fast-path to `/sitaka-doi`, Parallel DOI Sweep, `M02` Shamela attribution check, 2-layer output, optional `audit_scope`).
 - `sitaka_extract` — Mode J: Full-Text Acquisition, PDF Decomposition & Dataset Curation (`target`, optional `stage`, `output_format`).
+- `sitaka_mendeley` — Mode K: Mendeley Library & CSL Citations (`source_path`, optional `style`, `word_field`).
 - **Optional — Hide MCP Prompts (`SITAKA_DISABLE_MCP_PROMPTS=1`):** On platforms that already install Sitaka Agent Skills (`/sitaka-*`), set `"env": { "SITAKA_DISABLE_MCP_PROMPTS": "1" }` on the `sitaka-mcp` server entry to avoid duplicate `mcp:sitaka-mcp:*` slash commands. All tools and resources remain active while the `prompts` capability is omitted (`prompts/list` returns `[]`).
 
 ### Completions (`completion/complete`)

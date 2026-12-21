@@ -216,8 +216,11 @@ def test_unwritable_cache_does_not_repeat_requests(monkeypatch, tmp_path: Path) 
 
 
 def test_doctor_prints_upgrade_command_on_one_line(monkeypatch, capsys) -> None:
+    from rich.console import Console
+
     command = update_check._build_upgrade_command("1.3.0")
     monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setattr(cli, "console", Console(width=80))
     monkeypatch.setattr(
         cli,
         "check_for_update",
