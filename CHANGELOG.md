@@ -4,6 +4,35 @@ All notable changes to **Sitaka Academic Research Suite** are documented in this
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`/sitaka-mendeley` Companion Skill (12th skill):** CSL rendering of `[@key]` markers from `.bib`, `.ris`, or CSL-JSON with 8 bundled styles, *Ibid./Op. cit.* notes, optional Mendeley Desktop (Cite-O-Matic) fields via `--word-field csl`, and a strict verification gate.
+- **`mendeley-mcp` Template (10th MCP):** Setup installs `mendeley-mcp==0.9.0` into an isolated venv, skips apps that already run Mendeley under another name, and keeps the OAuth login as a separate user step.
+- **MCP Readiness in Setup:** Step 4 groups every MCP server as Ready, Needs API Key, Needs Login, or Needs Helper Tool, says what is missing, shows where it is already installed, and adds `Select All Ready`.
+- **MCP Uninstall:** `sitaka-research setup --uninstall --mcp <ids> --platforms <hosts>` and the wizard's Uninstall section preview and then remove only the selected entries, with a timestamped config backup. `--remove-venv` also deletes the isolated `pubmed-mcp` / `mendeley-mcp` environment. Saved Mendeley logins are never deleted.
+- **Mendeley login in the wizard:** Step 4 takes the Client ID and Client Secret, opens the browser approval, and reports the result. The secret goes only to the `mendeley-auth` helper and is never written to `.env` or logs. `openalex-mcp` gets per-app sign-in steps.
+- **RIS Output:** `format_ris()` and the `ris` style in the `format_citations` MCP tool.
+
+### Fixed
+- **`/sitaka-word` verification gate:** Preset covers, TOC pages, back matter, heading numbers, caption and callout labels, and HTML comments no longer count as manuscript content, so valid drafts pass all 10 presets. An author block no longer widens the word tolerance.
+- **`/sitaka-word` RTL layout:** Arabic TOC/LOT/LOF pages and table/figure captions now carry RTL direction.
+
+- **`/sitaka-word` bibliography:** Book presets no longer append an empty bibliography page when the draft has its own, and Arabic bibliography headings (`المصادر والمراجع`, `المراجع`, `المصادر`, with `قائمة` or `ثبت`) get the hanging indent.
+
+### Changed
+- **Zero-overlap skills:** Skills hand work to each other instead of running each other's scripts. `/sitaka-audit` gets PDFs and completeness labels from `/sitaka-extract`, `/sitaka-publish` sends prose scoring to `/sitaka-polish` and DOI checks to `/sitaka-doi` or `/sitaka-audit`, and every non-APA citation style goes to `/sitaka-mendeley`.
+- **Setup Wizard redesign:** All six tabs use one calmer layout, with API key forms, file paths, JSON, and long instructions behind disclosures.
+- **Setup Stage 4 numbering:** `--mcp 10` now selects `mendeley-mcp`; use `11` or `all` for every server.
+- **Mode G (`/sitaka-publish`) 3-Gate Refactor & Pre-Flight Diagnostics:**
+  - Refactored `skills/sitaka-publish/SKILL.md` into a 3-gate workflow: Gate 1 (`Target & Guideline Lock`), Gate 2 (`Compliance, Pre-Flight Hygiene & Mock Review`), and Gate 3 (`Venue-Specific Submission Pack` + optional rebuttal).
+  - Added stdlib-only `skills/sitaka-publish/scripts/manuscript_stats.py` for dual word/character counts, `[^N]` footnote parity, prose em/en dashes, reference recency & heuristic venue flags, and blinding-leak detection.
+  - Extended `references/peer_review_rubric.md` (Section 0 Pre-Flight Hygiene Checklist) and `references/submission_and_rebuttal_templates.md` (Section A2 Upload Profile & Official Forms).
+- **Mode J (`/sitaka-extract`) Hardening & Lean Outputs:**
+  - Added stdlib-only `skills/sitaka-extract/scripts/academic_helper.py` with `check` (`full_text` / `preview_suspected` / `scanned_or_ocr_needed`), `clean` (PDF invisible-artifact sanitization, paragraph reflow, YAML frontmatter → `artikel_bersih.md`), and `find` (cross-line verbatim quote lookup skipping YAML).
+  - Updated `skills/sitaka-extract/SKILL.md` with `<SKILL_DIR>` portable paths, `--input_json_path` guidance, `daftar-pustaka.md` shortcut, and lean on-demand deliverables (`artikel_bersih.md` default, `matriks_kutipan.md` on request, JSON/CSV/XLSX optional).
+  - Synced Mode J handoffs across `sitaka`, `sitaka-research`, `sitaka-write`, `sitaka-audit`, `README.md`, `SKILL.md`, `docs/ARCHITECTURE.md`, and `docs/SKILLS_GUIDE.md`.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

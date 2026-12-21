@@ -34,7 +34,7 @@ All 25 providers (plus the **SUPP.AI** biomedical module, **Maktabah al-Shamela*
 
 ---
 
-## Summary of 9 MCP Templates (`mcp/`)
+## Summary of 10 MCP Templates (`mcp/`)
 
 | Template | Server | Transport | Coverage | Env / Prerequisites |
 |---|---|---|---|---|
@@ -47,6 +47,7 @@ All 25 providers (plus the **SUPP.AI** biomedical module, **Maktabah al-Shamela*
 | [hal-mcp.json](../mcp/hal-mcp.json) | `hal-mcp` | Remote Streamable HTTP | HAL Open Science | Free without auth |
 | [scix-mcp.json](../mcp/scix-mcp.json) | `scix-mcp` | `npx -y scix-mcp@1.1.0` stdio | NASA ADS / SciX | `SCIX_API_TOKEN` (`NASA_ADS_API_KEY`); Node.js (`npx`) |
 | [shamela-mcp.json](../mcp/shamela-mcp.json) | `shamela-mcp` | Remote Streamable HTTP | Maktabah al-Shamela (`https://mcp.shamela.ws`, 8,000+ classical Arabic & Islamic texts) | Free without auth |
+| [mendeley-mcp.json](../mcp/mendeley-mcp.json) | `mendeley-mcp` | Local stdio (isolated venv, `mendeley-mcp==0.9.0`) | Personal Mendeley library | Mendeley OAuth login; Python 3.10+ |
 
 ---
 

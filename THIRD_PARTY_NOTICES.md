@@ -41,6 +41,14 @@ The Python scripts, JSON schemas, and reference workflows bundled under `skills/
    - License: Apache License 2.0 (`http://www.apache.org/licenses/LICENSE-2.0`)
    - Bundled attribution notices: `skills/sitaka-audit/NOTICE.txt` and `skills/sitaka-extract/NOTICE.txt`
 
+### 4. CSL Citation Engine & Compact Styles (`skills/sitaka-mendeley/`)
+
+The citation engine, Mendeley user ID extractor, and 8 compact `.csl` styles bundled under `skills/sitaka-mendeley/` are adapted from the following MIT-licensed upstream project:
+
+6. **mendeley-cite-skill**
+   - Copyright (c) 2026 mendeley-cite-skill contributors
+   - License: MIT
+
 ---
 
 ## MIT License Text (Applicable to the Upstream Works Above)
@@ -71,3 +79,4 @@ This repository does **not** redistribute third-party scholarly datasets or exte
 
 - **SUPP.AI (Allen Institute for AI):** Supplement–drug interaction API (`https://supp.ai/api`) and optional user-supplied offline dataset snapshots (`SUPP_AI_DATA_DIR`) are provided by the Allen Institute for AI under the **CC BY-NC 4.0** license (`https://supp.ai/`).
 - **Maktabah al-Shamela:** Classical Arabic & Islamic text search and page retrieval (`sitaka-research shamela`, `mcp/shamela-mcp.json`) connect to the official read-only remote MCP endpoint (`https://mcp.shamela.ws`) with canonical links to `https://shamela.ws`.
+- **mendeley-mcp (`pallaprolus/mendeley-mcp`, MIT):** The Setup Wizard can install the pinned PyPI release into an isolated environment on the user's machine (`mcp/mendeley-mcp.json`, https://github.com/pallaprolus/mendeley-mcp). It connects to the Mendeley API (Elsevier) under the user's own account and developer app.

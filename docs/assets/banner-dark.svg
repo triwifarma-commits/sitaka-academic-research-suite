@@ -60,7 +60,7 @@
         <rect x="489" y="215" width="166" height="38" rx="19" fill="#FFFFFF" fill-opacity=".12" stroke="#B8DCFF" stroke-opacity=".35" />
         <text x="572" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">10 Research Modes</text>
         <rect x="668" y="215" width="150" height="38" rx="19" fill="#10B981" />
-        <text x="743" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">9 MCP Servers</text>
+        <text x="743" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">10 MCP Servers</text>
         <rect x="831" y="215" width="196" height="38" rx="19" fill="#FFFFFF" fill-opacity=".12" stroke="#B8DCFF" stroke-opacity=".35" />
         <text x="929" y="234" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">Evidence-First Workflow</text>
       </g>

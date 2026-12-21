@@ -19,6 +19,12 @@
 ## Official MCP (`openalex-mcp`)
 - Sitaka template is at `mcp/openalex-mcp.json` (`https://mcp.openalex.org/mcp`, OAuth 2.1 browser flow to your free or paid OpenAlex account).
 - Can be installed automatically via Stage 4 of the wizard (`sitaka-research setup` -> select `[5] openalex-mcp`).
+- **Sign in once, inside your AI app** (restart it first), then approve access with a free OpenAlex account in the browser:
+  - Antigravity desktop app: **Plugins > Installed**, scroll down to **MCP Servers**, then **Authenticate** next to `openalex-mcp`. Paste the code from the browser and choose **Submit**. If the section is missing, set **Settings > General > Interface Layout** to **Software Engineering**.
+  - Claude Code: `/mcp` > `openalex-mcp` > **Authenticate**.
+  - Codex: `codex mcp login openalex-mcp`. Gemini CLI: `/mcp auth openalex-mcp`. OpenCode: `opencode mcp auth openalex-mcp`.
+- The server accepts only this sign-in, not an API key, and runs on the signed-in account's own daily budget. Rotating your OpenAlex API key signs the server out. See the [official connector page](https://help.openalex.org/access/connector/).
+- Optional: `sitaka-mcp` already searches OpenAlex without this sign-in.
 
 ## Example Request
 ```bash

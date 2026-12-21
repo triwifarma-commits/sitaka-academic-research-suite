@@ -40,7 +40,7 @@ def test_provider_docs_parity_with_specs() -> None:
 
 def test_all_mcp_templates_documented_in_providers_and_api_keys_guide() -> None:
     mcp_templates = sorted(p.name for p in (REPO_ROOT / "mcp").glob("*.json"))
-    assert len(mcp_templates) == 9, f"Expected 9 MCP templates, found {len(mcp_templates)}: {mcp_templates}"
+    assert len(mcp_templates) == 10, f"Expected 10 MCP templates, found {len(mcp_templates)}: {mcp_templates}"
 
     providers_doc = _read_text(DOCS_DIR / "PROVIDERS.md")
     api_keys_doc = _read_text(DOCS_DIR / "API_KEYS_GUIDE.md")
@@ -93,6 +93,8 @@ def test_third_party_notices_and_architecture_sync() -> None:
         "SUPP.AI",
         "CC BY-NC 4.0",
         "Maktabah al-Shamela",
+        "pallaprolus/mendeley-mcp",
+        "skills/sitaka-mendeley/",
     ):
         assert required in notices, f"THIRD_PARTY_NOTICES.md missing {required!r}"
 
@@ -104,6 +106,8 @@ def test_third_party_notices_and_architecture_sync() -> None:
         "ui://sitaka/setup-wizard.html",
         "mcp/antigravity-plugin/",
         "10 model-visible tools",
-        "6 app-only Setup Wizard tools",
+        "8 app-only Setup Wizard tools",
+        "12 Sitaka command skills",
+        "mendeley-mcp",
     ):
         assert required in arch, f"docs/ARCHITECTURE.md missing {required!r}"
