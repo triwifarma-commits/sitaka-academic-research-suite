@@ -55,7 +55,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 
 ## Configuration Notes
 
-1. **Automated Setup (Recommended):** Run `sitaka-research setup` (or `python scripts/setup_wizard.py`) and select **Stage 4 (MCP Auto-Setup)**. Add `--dry-run` (e.g., `sitaka-research setup --stage 4 --mcp all --platforms antigravity --dry-run`) to preview redacted host configs without modifying any files or invoking external CLIs. The wizard:
+1. **Automated Setup (Recommended):** Run `sitaka-research setup` and select **Stage 4 (MCP Auto-Setup)**. Add `--dry-run` (e.g., `sitaka-research setup --stage 4 --mcp all --platforms antigravity --dry-run`) to preview redacted host configs without modifying any files or invoking external CLIs. The wizard:
    - Loads and renders server entries directly from `mcp/*.json` templates (omitting empty `env` objects when optional keys are unset).
    - Resolves `sitaka-mcp` directly to the repository `.venv` Python (`-m sitaka_research.cli mcp`, falling back to `sys.executable`) so it works without global `PATH` registration.
    - Clones `https://github.com/aeghnnsw/pubmed-mcp.git` to `~/.sitaka/mcp-servers/pubmed-mcp` inside an isolated venv (`mcp<2`).

@@ -26,22 +26,22 @@ Unified standalone engine replacing `/sitaka-export`. Merges lossless manuscript
 
 ## Quick Start (`uv run`)
 
-All commands run via `uv run` (PEP 723 auto-loads `python-docx` and `lxml`).
+All commands run via `uv run` (PEP 723 auto-loads `python-docx` and `lxml`; `<SKILL_DIR>` is this skill's directory).
 
 ```bash
 # Default A4 1-column international journal (with author metadata)
-uv run scripts/sitaka_word.py quick manuscript.md --author "Author Name"
+uv run <SKILL_DIR>/scripts/sitaka_word.py quick manuscript.md --author "Author Name"
 
 # Double-blind copy (omits author block & scrubs DOCX author metadata)
-uv run scripts/sitaka_word.py quick manuscript.md journal-intl --blind
+uv run <SKILL_DIR>/scripts/sitaka_word.py quick manuscript.md journal-intl --blind
 
 # Compile multiple chapter .md files first (dedup A-Z bibliography + zero-orphan check)
-uv run scripts/sitaka_word.py compile ch1.md ch2.md -o manuscript_compiled.md
+uv run <SKILL_DIR>/scripts/sitaka_word.py compile ch1.md ch2.md -o manuscript_compiled.md
 
 # Other presets (book, thesis, Arabic RTL) or polish an existing .docx
-uv run scripts/sitaka_word.py quick draft.md thesis-id
-uv run scripts/sitaka_word.py quick kitab.md book-arabic-rtl --book-title "عنوان الكتاب"
-uv run scripts/sitaka_word.py quick existing.docx paper-id
+uv run <SKILL_DIR>/scripts/sitaka_word.py quick draft.md thesis-id
+uv run <SKILL_DIR>/scripts/sitaka_word.py quick kitab.md book-arabic-rtl --book-title "عنوان الكتاب"
+uv run <SKILL_DIR>/scripts/sitaka_word.py quick existing.docx paper-id
 ```
 
 ## Subcommands
