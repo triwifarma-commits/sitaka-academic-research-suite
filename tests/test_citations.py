@@ -9,6 +9,7 @@ from sitaka_research.citations import (
     format_apa7,
     format_bibtex,
     format_chicago17,
+    format_ris,
     missing_bibliographic_fields,
     parse_author_name,
 )
@@ -115,3 +116,64 @@ def test_format_all_citations_subset_and_validation() -> None:
 
     with pytest.raises(ValueError, match="Unsupported citation style"):
         format_all_citations(rec, styles=["mla9"])
+
+
+def test_title_casing_apa_and_chicago() -> None:
+    rec = PaperRecord(
+        title="Understanding Brain Rot: a processual and philosophical analysis through Avicenna’s hierarchy of intellect",
+        provider="openalex",
+        authors=["Tri Wi Farma"],
+        year=2026,
+        venue="Journal of Philosophical Investigations",
+        doi="10.22034/jpiut.2025.67650.4130",
+    )
+    apa = format_apa7(rec)
+    assert "Understanding Brain Rot: A processual and philosophical analysis" in apa["reference"]
+
+    ch = format_chicago17(rec)
+    assert (
+        "Understanding Brain Rot: A Processual and Philosophical Analysis through Avicenna’s Hierarchy of Intellect"
+        in ch["full_note"]
+    )
+
+    bib = format_bibtex(rec)
+    assert (
+        "title = {{Understanding Brain Rot: a processual and philosophical analysis through Avicenna’s hierarchy of intellect}}"
+        in bib
+    )
+
+
+def test_format_ris_complete_and_missing_fields() -> None:
+    rec = PaperRecord(
+        title="Retrieval & Grounding",
+        provider="crossref",
+        authors=["Ada Lovelace", "World Health Organization"],
+        year=2025,
+        venue="Journal of Verification",
+        volume="14",
+        issue="2",
+        pages="10-25",
+        doi="10.1000/verify.2025",
+        publisher="Academic Press",
+        publication_type="journal-article",
+    )
+    assert format_ris(rec).split("\n") == [
+        "TY  - JOUR",
+        "AU  - Lovelace, Ada",
+        "AU  - World Health Organization",
+        "TI  - Retrieval & Grounding",
+        "T2  - Journal of Verification",
+        "PY  - 2025",
+        "VL  - 14",
+        "IS  - 2",
+        "SP  - 10",
+        "EP  - 25",
+        "PB  - Academic Press",
+        "DO  - 10.1000/verify.2025",
+        "UR  - https://doi.org/10.1000/verify.2025",
+        "ER  - ",
+    ]
+    # Absent metadata is omitted, and a newline cannot inject an extra tag.
+    minimal = PaperRecord(title="Only\nAU  - Fake, Author", provider="openalex")
+    assert format_ris(minimal) == "TY  - GEN\nTI  - Only AU - Fake, Author\nER  - "
+    assert format_all_citations(minimal, styles=["ris"])["ris"] == format_ris(minimal)

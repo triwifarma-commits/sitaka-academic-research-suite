@@ -589,6 +589,49 @@ def evaluate_metadata_mismatch(
     }
 
 
+async def _probe_pdf_url(
+    url: Optional[str],
+    client: httpx.AsyncClient,
+    *,
+    timeout: float = 3.0,
+) -> Optional[dict[str, Any]]:
+    """Lightweight HEAD probe (GET Range fallback on 403/405) to check OA PDF reachability."""
+    if not url:
+        return None
+    try:
+        resp = await client.head(url, timeout=timeout, follow_redirects=True)
+        if resp.status_code in (403, 405):
+            resp = await client.get(
+                url,
+                headers={"Range": "bytes=0-0"},
+                timeout=timeout,
+                follow_redirects=True,
+            )
+        ctype = resp.headers.get("content-type", "").split(";", 1)[0].strip().lower() or None
+        return {
+            "reachable": 200 <= resp.status_code < 400,
+            "http_status": resp.status_code,
+            "content_type": ctype,
+        }
+    except Exception:  # noqa: BLE001
+        return {"reachable": False, "http_status": None, "content_type": None}
+
+
+def _compact_sources(summaries: list[ProviderSearchResult]) -> dict[str, list[str]]:
+    """Compress verbose provider_summary entries into ok / not_found / errors lists."""
+    ok: list[str] = []
+    not_found: list[str] = []
+    errors: list[str] = []
+    for s in summaries:
+        if s.status == "ok" and s.http_status == 404:
+            not_found.append(s.provider_id)
+        elif s.status == "ok":
+            ok.append(s.provider_id)
+        elif s.status != "skipped_missing_key":
+            errors.append(f"{s.provider_id}:{s.error_type or s.status}")
+    return {"ok": ok, "not_found": not_found, "errors": errors}
+
+
 async def verify_doi(
     doi: str,
     *,
@@ -596,29 +639,36 @@ async def verify_doi(
     expected_author: Optional[str] = None,
     expected_year: Optional[int] = None,
     include_citations: bool = True,
+    verbose: bool = False,
     client: Optional[httpx.AsyncClient] = None,
 ) -> dict[str, Any]:
     """Verify a DOI against Crossref, OpenAlex, DataCite, Unpaywall, and OpenCitations."""
     canonical = normalize_doi(doi)
     if not canonical:
-        return {
+        payload: dict[str, Any] = {
             "status": "UNVERIFIED",
             "canonical_doi": None,
             "doi_url": None,
             "paper": None,
             "integrity": {
                 "is_retracted": None,
+                "retraction_source": "unavailable",
                 "notices": [],
                 "open_access": False,
                 "oa_pdf_url": None,
+                "oa_pdf_probe": None,
                 "corroborating_sources": [],
                 "missing_bibliographic_fields": [],
             },
             "mismatch_report": {"checked": False, "has_mismatch": False, "discrepancies": []},
             "citations": None,
-            "provider_summary": [],
             "error": f"Invalid DOI format: {doi!r}",
         }
+        if verbose:
+            payload["provider_summary"] = []
+        else:
+            payload["sources_checked"] = {"ok": [], "not_found": [], "errors": []}
+        return payload
 
     async def _run(http: httpx.AsyncClient) -> dict[str, Any]:
         (cr_rec, cr_notices, cr_res), (oa_rec, oa_res), (dc_rec, dc_res), (up_rec, up_res), (oc_cnt, oc_res) = (
@@ -633,28 +683,43 @@ async def verify_doi(
         summaries = [cr_res, oa_res, dc_res, up_res, oc_res]
         merged = _merge_ordered([cr_rec, oa_rec, dc_rec, up_rec])
         if merged is None:
-            return {
+            payload: dict[str, Any] = {
                 "status": "UNVERIFIED",
                 "canonical_doi": canonical,
                 "doi_url": f"https://doi.org/{canonical}",
                 "paper": None,
                 "integrity": {
                     "is_retracted": None,
+                    "retraction_source": "unavailable",
                     "notices": [],
                     "open_access": False,
                     "oa_pdf_url": None,
+                    "oa_pdf_probe": None,
                     "corroborating_sources": [],
                     "missing_bibliographic_fields": [],
                 },
                 "mismatch_report": {"checked": False, "has_mismatch": False, "discrepancies": []},
                 "citations": None,
-                "provider_summary": [s.to_summary_dict() for s in summaries],
             }
+            if verbose:
+                payload["provider_summary"] = [s.to_summary_dict() for s in summaries]
+            else:
+                payload["sources_checked"] = _compact_sources(summaries)
+            return payload
 
         if oc_cnt is not None:
             if merged.citations is None or oc_cnt > merged.citations:
                 merged.citations = oc_cnt
             merged.add_source("opencitations")
+
+        if cr_rec is not None and oa_rec is not None:
+            retraction_source = "crossref+openalex"
+        elif cr_rec is not None:
+            retraction_source = "crossref"
+        elif oa_rec is not None:
+            retraction_source = "openalex_only"
+        else:
+            retraction_source = "unavailable"
 
         notices = list(cr_notices)
         if merged.is_retracted is True and not any(n.get("type") == "retraction" for n in notices):
@@ -678,24 +743,35 @@ async def verify_doi(
         else:
             status = "PARTIAL"
 
+        oa_pdf_probe = await _probe_pdf_url(merged.pdf_url, http)
         citations = format_all_citations(merged) if include_citations else None
-        return {
+        paper_dict = merged.to_dict()
+        if not verbose:
+            paper_dict.pop("sources", None)
+
+        payload = {
             "status": status,
             "canonical_doi": canonical,
             "doi_url": f"https://doi.org/{canonical}",
-            "paper": merged.to_dict(),
+            "paper": paper_dict,
             "integrity": {
                 "is_retracted": merged.is_retracted,
+                "retraction_source": retraction_source,
                 "notices": notices,
                 "open_access": bool(merged.open_access),
                 "oa_pdf_url": merged.pdf_url,
+                "oa_pdf_probe": oa_pdf_probe,
                 "corroborating_sources": list(merged.sources),
                 "missing_bibliographic_fields": missing,
             },
             "mismatch_report": mismatch_report,
             "citations": citations,
-            "provider_summary": [s.to_summary_dict() for s in summaries],
         }
+        if verbose:
+            payload["provider_summary"] = [s.to_summary_dict() for s in summaries]
+        else:
+            payload["sources_checked"] = _compact_sources(summaries)
+        return payload
 
     if client is not None:
         return await _run(client)
@@ -727,7 +803,7 @@ async def resolve_identifier(
         }
 
     if detected_type == "doi":
-        card = await verify_doi(canonical, include_citations=include_citations, client=client)
+        card = await verify_doi(canonical, include_citations=include_citations, verbose=True, client=client)
         return {
             "found": card["paper"] is not None,
             "id_type": "doi",

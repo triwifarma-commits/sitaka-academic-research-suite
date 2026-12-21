@@ -2,7 +2,7 @@
 
 from importlib.metadata import PackageNotFoundError, version
 
-from .citations import format_all_citations, format_apa7, format_bibtex, format_chicago17
+from .citations import format_all_citations, format_apa7, format_bibtex, format_chicago17, format_ris
 from .resolver import detect_identifier, resolve_identifier, verify_doi
 
 try:
@@ -17,6 +17,7 @@ __all__ = [
     "format_apa7",
     "format_bibtex",
     "format_chicago17",
+    "format_ris",
     "resolve_identifier",
     "verify_doi",
 ]

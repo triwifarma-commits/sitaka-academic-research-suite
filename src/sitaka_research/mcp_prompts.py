@@ -43,7 +43,7 @@ PROMPT_DEFINITIONS: list[dict[str, Any]] = [
         ),
         "arguments": [
             {"name": "draft", "description": "Draft paragraph or claim needing grounded citations.", "required": True},
-            {"name": "citation_style", "description": "Citation style ('apa7', 'chicago17', or 'bibtex').", "required": False},
+            {"name": "citation_style", "description": "Citation style ('apa7', 'chicago17', 'bibtex', or 'ris').", "required": False},
             {"name": "language", "description": "Output language ('en', 'id', or 'bilingual').", "required": False},
         ],
     },

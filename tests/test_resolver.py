@@ -266,3 +266,79 @@ def test_error_summary_redacts_api_key_and_email_query_params() -> None:
     assert "api_key=***" in summary.message
     assert "email=***" in summary.message
     assert "db=pubmed" in summary.message
+
+
+@pytest.mark.asyncio
+async def test_probe_pdf_url_head_fallback_and_error() -> None:
+    from sitaka_research.resolver import _probe_pdf_url
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/ok.pdf":
+            return httpx.Response(200, headers={"content-type": "application/pdf; charset=utf-8"})
+        if request.url.path == "/fallback.pdf":
+            if request.method == "HEAD":
+                return httpx.Response(405)
+            return httpx.Response(206, headers={"content-type": "application/pdf"})
+        raise httpx.ConnectError("connection refused", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        ok = await _probe_pdf_url("https://example.org/ok.pdf", client)
+        assert ok == {"reachable": True, "http_status": 200, "content_type": "application/pdf"}
+
+        fb = await _probe_pdf_url("https://example.org/fallback.pdf", client)
+        assert fb == {"reachable": True, "http_status": 206, "content_type": "application/pdf"}
+
+        err = await _probe_pdf_url("https://example.org/down.pdf", client)
+        assert err == {"reachable": False, "http_status": None, "content_type": None}
+
+        assert await _probe_pdf_url(None, client) is None
+
+
+@pytest.mark.asyncio
+async def test_verify_doi_lean_vs_verbose_and_retraction_source() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "api.crossref.org" in url:
+            return httpx.Response(404)
+        if "api.openalex.org" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "id": "https://openalex.org/W1",
+                    "display_name": "Brain Rot: a philosophical analysis",
+                    "publication_year": 2026,
+                    "authorships": [{"author": {"display_name": "Tri Wi Farma"}}],
+                    "open_access": {"is_oa": True, "oa_url": "https://example.org/paper.pdf"},
+                    "best_oa_location": {"pdf_url": "https://example.org/paper.pdf"},
+                    "is_retracted": False,
+                },
+            )
+        if "api.datacite.org" in url:
+            return httpx.Response(404)
+        if "api.unpaywall.org" in url:
+            return httpx.Response(404)
+        if "opencitations.net" in url:
+            return httpx.Response(200, json=[{"count": "0"}])
+        if url == "https://example.org/paper.pdf":
+            return httpx.Response(200, headers={"content-type": "application/pdf"})
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        lean = await verify_doi("10.22034/jpiut.2025.67650.4130", client=client)
+        assert lean["status"] == "VERIFIED"
+        assert "provider_summary" not in lean
+        assert "sources_checked" in lean
+        assert "openalex" in lean["sources_checked"]["ok"]
+        assert "crossref" in lean["sources_checked"]["not_found"]
+        assert "sources" not in lean["paper"]
+        assert lean["integrity"]["retraction_source"] == "openalex_only"
+        assert lean["integrity"]["oa_pdf_probe"] == {
+            "reachable": True,
+            "http_status": 200,
+            "content_type": "application/pdf",
+        }
+
+        verb = await verify_doi("10.22034/jpiut.2025.67650.4130", verbose=True, client=client)
+        assert "provider_summary" in verb
+        assert "sources_checked" not in verb
+        assert "sources" in verb["paper"]

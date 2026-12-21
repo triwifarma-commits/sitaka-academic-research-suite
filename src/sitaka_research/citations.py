@@ -1,4 +1,4 @@
-"""Deterministic, zero-hallucination citation formatters (APA 7th, Chicago 17th, BibTeX)."""
+"""Deterministic, zero-hallucination citation formatters (APA 7th, Chicago 17th, BibTeX, RIS)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 
 from .models import PaperRecord
 
-VALID_CITATION_STYLES = ("apa7", "chicago17", "bibtex")
+VALID_CITATION_STYLES = ("apa7", "chicago17", "bibtex", "ris")
 
 _SUFFIXES = frozenset({"jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "v", "phd", "md"})
 _PARTICLES = frozenset(
@@ -53,6 +53,32 @@ _TITLE_STOPWORDS = frozenset(
 )
 _BIBTEX_ESCAPE_RE = re.compile(r"([&%$#_])")
 _ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_CHICAGO_MINOR = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "and",
+        "but",
+        "or",
+        "for",
+        "nor",
+        "of",
+        "in",
+        "on",
+        "at",
+        "to",
+        "by",
+        "as",
+        "with",
+        "from",
+        "through",
+        "into",
+        "onto",
+        "over",
+        "under",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -167,6 +193,37 @@ def _strip_terminal_punct(text: str) -> str:
     return text.rstrip().rstrip(".")
 
 
+def _capitalize_after_colon(title: str) -> str:
+    """Capitalize the first ASCII lowercase letter immediately following a colon (APA 7th)."""
+    return re.sub(r"(:\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), title)
+
+
+def _chicago_headline_case(title: str) -> str:
+    """Apply conservative Chicago 17th headline capitalization, preserving existing caps."""
+    parts = re.split(r"(:\s+|\s+)", title)
+    word_indices = [i for i, p in enumerate(parts) if p.strip() and not p.startswith(":")]
+    if not word_indices:
+        return title
+    first_idx, last_idx = word_indices[0], word_indices[-1]
+    after_colon = False
+    out: list[str] = []
+    for i, tok in enumerate(parts):
+        if ":" in tok:
+            after_colon = True
+            out.append(tok)
+            continue
+        if not tok.strip():
+            out.append(tok)
+            continue
+        must_cap = (i == first_idx) or (i == last_idx) or after_colon
+        if tok[0].islower() and tok[0].isascii() and (must_cap or tok.lower() not in _CHICAGO_MINOR):
+            out.append(tok[0].upper() + tok[1:])
+        else:
+            out.append(tok)
+        after_colon = False
+    return "".join(out)
+
+
 def _canonical_doi_url(record: PaperRecord) -> str | None:
     doi = record.normalized_doi()
     if doi:
@@ -216,7 +273,7 @@ def format_apa7(record: PaperRecord) -> dict[str, str]:
     """Generate zero-hallucination APA 7th reference and in-text citation strings."""
     parsed = [parse_author_name(a) for a in record.authors if str(a).strip()]
     year_str = str(record.year) if record.year is not None else "n.d."
-    title = _strip_terminal_punct(record.title) or "Untitled"
+    title = _capitalize_after_colon(_strip_terminal_punct(record.title) or "Untitled")
 
     if not parsed:
         author_ref = ""
@@ -275,7 +332,7 @@ def format_apa7(record: PaperRecord) -> dict[str, str]:
 def format_chicago17(record: PaperRecord) -> dict[str, str]:
     """Generate zero-hallucination Chicago 17th Notes-Bibliography full and short notes."""
     parsed = [parse_author_name(a) for a in record.authors if str(a).strip()]
-    title = _strip_terminal_punct(record.title) or "Untitled"
+    title = _chicago_headline_case(_strip_terminal_punct(record.title) or "Untitled")
     short_t = _short_title(title)
 
     if not parsed:
@@ -384,6 +441,43 @@ def format_bibtex(record: PaperRecord) -> str:
     return f"@{entry_type}{{{citekey},\n{body}\n}}"
 
 
+_RIS_TYPES = {
+    "article": "JOUR",
+    "inproceedings": "CPAPER",
+    "incollection": "CHAP",
+    "book": "BOOK",
+    "phdthesis": "THES",
+}
+
+
+def format_ris(record: PaperRecord) -> str:
+    """Generate a deterministic RIS record; fields absent upstream are omitted, never invented."""
+    ptype = (record.publication_type or "").lower()
+    ris_type = _RIS_TYPES.get(_bibtex_entry_type(record))
+    if ris_type is None:
+        ris_type = "DATA" if "dataset" in ptype else "RPRT" if "report" in ptype else "GEN"
+
+    fields: list[tuple[str, object]] = [("TY", ris_type)]
+    for author in record.authors:
+        if str(author).strip():
+            fields.append(("AU", parse_author_name(author).bibtex_name().strip("{}")))
+    start_page, _, end_page = (record.pages or "").replace("\u2013", "-").replace("--", "-").partition("-")
+    fields += [
+        ("TI", record.title),
+        ("T2", record.venue),
+        ("PY", record.year),
+        ("VL", record.volume),
+        ("IS", record.issue),
+        ("SP", start_page),
+        ("EP", end_page),
+        ("PB", record.publisher),
+        ("DO", record.normalized_doi()),
+        ("UR", record.url or _canonical_doi_url(record)),
+    ]
+    lines = [f"{tag}  - {' '.join(str(value).split())}" for tag, value in fields if value is not None and str(value).strip()]
+    return "\n".join([*lines, "ER  - "])
+
+
 def missing_bibliographic_fields(record: PaperRecord) -> list[str]:
     """List core bibliographic fields absent from upstream metadata (never fabricated)."""
     missing: list[str] = []
@@ -411,7 +505,7 @@ def missing_bibliographic_fields(record: PaperRecord) -> list[str]:
 def format_all_citations(
     record: PaperRecord, styles: Sequence[str] | None = None
 ) -> dict[str, Any]:
-    """Format requested citation styles (default: apa7, chicago17, bibtex) with missing-field audit."""
+    """Format requested citation styles (default: apa7, chicago17, bibtex, ris) with missing-field audit."""
     chosen = list(VALID_CITATION_STYLES) if styles is None else [s.strip().lower() for s in styles if str(s).strip()]
     invalid = [s for s in chosen if s not in VALID_CITATION_STYLES]
     if invalid:
@@ -425,5 +519,7 @@ def format_all_citations(
         out["chicago17"] = format_chicago17(record)
     if "bibtex" in chosen:
         out["bibtex"] = format_bibtex(record)
+    if "ris" in chosen:
+        out["ris"] = format_ris(record)
     out["missing_fields"] = missing_bibliographic_fields(record)
     return out
