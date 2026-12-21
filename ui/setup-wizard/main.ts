@@ -1087,7 +1087,7 @@ const HELPER_TOOLS: Record<string, { label: string; url: string }> = {
 
 // Where each app keeps its own sign-in button for remote MCP servers.
 const MCP_SIGN_IN: Record<string, string> = {
-  antigravity: "open <strong>Plugins > Installed</strong>, scroll down to <strong>MCP Servers</strong>, then choose <strong>Authenticate</strong> next to openalex-mcp. Paste the code from the browser and choose <strong>Submit</strong>. No MCP Servers section? Set <strong>Settings > General > Interface Layout</strong> to <strong>Software Engineering</strong>.",
+  antigravity: "run <code>sitaka-research openalex-bridge login</code> in a terminal (Sitaka configures a local POST-only bridge for Antigravity to work around an upstream OpenAlex SSE bug), then restart <code>openalex-mcp</code> from <strong>Plugins</strong>.",
   claude: "type <code>/mcp</code>, choose openalex-mcp, then <strong>Authenticate</strong>.",
   codex: "run <code>codex mcp login openalex-mcp</code> in a terminal.",
   gemini: "type <code>/mcp auth openalex-mcp</code>.",

@@ -1075,12 +1075,16 @@ def run_stage_4_mcp(
             for k, v in env_map.items()
             if not k.endswith("_EMAIL") and is_valid_env_value(v)
         ]
-        preview = _redact_preview_value(servers, secret_values)
+        serpapi_key = env_map.get("SERPAPI_API_KEY", "") if is_valid_env_value(env_map.get("SERPAPI_API_KEY")) else ""
         print("\n   [DRY-RUN] No files were modified and no external CLIs were executed.")
         for host in hosts:
             target = HOST_CONFIG_TARGETS.get(host, host)
             print(f"   [DRY-RUN] Host '{host}' -> {target}")
-        print(json.dumps({"mcpServers": preview}, indent=2, ensure_ascii=False))
+            if setup_core._json_host_path(host) is not None:
+                host_servers, root_key = setup_core._host_specific_servers(host, servers, serpapi_key)
+                print(json.dumps({root_key: _redact_preview_value(host_servers, secret_values)}, indent=2, ensure_ascii=False))
+            else:
+                print(json.dumps({"mcpServers": _redact_preview_value(servers, secret_values)}, indent=2, ensure_ascii=False))
         return
 
     serpapi_key = env_map.get("SERPAPI_API_KEY", "") if is_valid_env_value(env_map.get("SERPAPI_API_KEY")) else ""
@@ -1117,6 +1121,12 @@ def run_stage_4_mcp(
             _offer_mendeley_login(mendeley_paths[1])
         elif not setup_core.check_mendeley_auth_status():
             print(f"   [INFO] Mendeley login still needed. Run: {setup_core.mendeley_login_command(mendeley_paths[1])}")
+
+    if "openalex-mcp" in all_servers and "antigravity" in hosts and not setup_core.check_openalex_bridge_auth_status():
+        print(
+            "   [INFO] OpenAlex bridge sign-in needed for Antigravity. "
+            "Run: sitaka-research openalex-bridge login"
+        )
 
 
 def run_uninstall_mcp(

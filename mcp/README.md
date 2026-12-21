@@ -85,7 +85,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 4. **Live Verification Summary:**
    - `hal-mcp` (`https://api.archives-ouvertes.fr/mcp`) responds `HTTP 200` (`text/event-stream`) on `initialize` without auth.
    - `serpapi-mcp` (`https://mcp.serpapi.com/mcp`) responds `HTTP 200` (`application/json`) on `initialize` with `Bearer` auth.
-   - `openalex-mcp` (`https://mcp.openalex.org/mcp`) responds `HTTP 401` when unauthenticated (requires OAuth 2.1 login).
+   - `openalex-mcp` (`https://mcp.openalex.org/mcp`) responds `HTTP 401` when unauthenticated (requires OAuth 2.1 login). For **Antigravity**, Stage 4 automatically routes `openalex-mcp` through `sitaka-research openalex-bridge` (POST-only stdio proxy) to work around [ourresearch/openalex-mcp-server#3](https://github.com/ourresearch/openalex-mcp-server/issues/3); run `sitaka-research openalex-bridge login` once, then restart `openalex-mcp` in Antigravity. Other hosts keep direct remote HTTP.
    - `scix-mcp` is published on npm (`1.1.0`) and verified live via `npx -y scix-mcp@1.1.0` (`initialize` + `tools/list`, 22 tools).
    - `arxiv-mcp-server` (`0.8.2`) is verified live via `uvx arxiv-mcp-server==0.8.2 --storage-path <dir>` (`initialize` + `tools/list`, 19 tools).
    - `paper-search-mcp` (`0.1.4`) is verified live via `uvx --with mcp<2 paper-search-mcp==0.1.4` (`initialize` + `tools/list`, 60 tools).
