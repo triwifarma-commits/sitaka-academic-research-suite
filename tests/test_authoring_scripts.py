@@ -1,19 +1,22 @@
-"""Tests for Sitaka authoring & publishing scripts (sitaka_metrics.py & sitaka_docx_export.py)."""
+"""Tests for Sitaka authoring & publishing scripts (sitaka_metrics.py & sitaka_word.py)."""
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import py_compile
+import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 METRICS_SCRIPT = REPO_ROOT / "skills" / "sitaka-polish" / "scripts" / "sitaka_metrics.py"
-DOCX_SCRIPT = REPO_ROOT / "skills" / "sitaka-export" / "scripts" / "sitaka_docx_export.py"
+DOCX_SCRIPT = REPO_ROOT / "skills" / "sitaka-word" / "scripts" / "sitaka_word.py"
 
 
 def _run_metrics(args: list[str], stdin_text: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -55,9 +58,12 @@ def test_sitaka_metrics_help_and_presets(tmp_path: Path) -> None:
     assert "Rerata panjang kalimat" in res_semi.stdout
 
 
-def test_sitaka_docx_export_help() -> None:
+def test_sitaka_word_help() -> None:
+    runner = _docx_runner_cmd()
+    if runner is None:
+        pytest.skip("Neither python-docx/lxml nor uv is available in this test environment")
     res = subprocess.run(
-        [sys.executable, str(DOCX_SCRIPT), "--help"],
+        [*runner, str(DOCX_SCRIPT), "md-to-docx", "--help"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -67,28 +73,29 @@ def test_sitaka_docx_export_help() -> None:
     assert "--author" in res.stdout
     assert "--affiliation" in res.stdout
     assert "--email" in res.stdout
+    assert "--blind" in res.stdout
     assert "--no-verify" in res.stdout
 
 
 def _docx_runner_cmd() -> list[str] | None:
-    if importlib.util.find_spec("docx") is not None:
+    if importlib.util.find_spec("docx") is not None and importlib.util.find_spec("lxml") is not None:
         return [sys.executable]
     uv = shutil.which("uv")
     if uv:
-        return [uv, "run", "--with", "python-docx", "python"]
+        return [uv, "run", "--with", "python-docx", "--with", "lxml", "python"]
     return None
 
 
-def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
+def test_sitaka_word_named_and_blinded(tmp_path: Path) -> None:
     runner = _docx_runner_cmd()
     if runner is None:
-        pytest.skip("Neither python-docx nor uv is available in this test environment")
+        pytest.skip("Neither python-docx/lxml nor uv is available in this test environment")
 
     sample_md = tmp_path / "manuscript.md"
     sample_md.write_text(
         "# Comparative Study of Citation Integrity\n\n"
         "## Abstract\n\n"
-        "This study evaluates *citation verification* with **strict zero-hallucination** gates.\n\n"
+        "This study evaluates *citation verification* with **strict zero-hallucination** gates.[^1]\n\n"
         "**Keywords:** scholarly metadata, verification, ***citation integrity***\n\n"
         "## 1. Introduction\n\n"
         "Academic workflows require verifiable references across open indices.\n\n"
@@ -99,6 +106,7 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
         "|---|---|---|\n"
         "| Gate 1 | *Domain **isolation*** | Strict |\n"
         "| Gate 2 | Metadata | Canonical DOI |\n\n"
+        "[^1]: A. Smith, *Open Scholarly Metadata* (London: Press, 2024), 12.\n\n"
         "## References\n\n"
         "Smith, A. (2024). *Open scholarly metadata*. Journal of Information Science, 12(1), 1-14.\n",
         encoding="utf-8",
@@ -109,8 +117,8 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
         [
             *runner,
             str(DOCX_SCRIPT),
+            "md-to-docx",
             str(sample_md),
-            "--output",
             str(named_docx),
             "--author",
             "Jane Researcher",
@@ -126,12 +134,13 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
     )
     assert res_named.returncode == 0, res_named.stdout + "\n" + res_named.stderr
     assert named_docx.is_file()
-    assert "Verification gate : PASS" in res_named.stdout
-    assert "Raw ** or ## left : 0" in res_named.stdout
+    assert "Verification gate         : PASS" in res_named.stdout
+    assert "Raw markers left          : 0" in res_named.stdout
+    assert "Footnotes (MD/XML/refs)   : 1 / 1 / 1" in res_named.stdout
 
     blinded_docx = tmp_path / "blinded.docx"
     res_blinded = subprocess.run(
-        [*runner, str(DOCX_SCRIPT), str(sample_md), "--output", str(blinded_docx)],
+        [*runner, str(DOCX_SCRIPT), "md-to-docx", str(sample_md), str(blinded_docx), "--blind"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -139,15 +148,15 @@ def test_sitaka_docx_export_named_and_blinded(tmp_path: Path) -> None:
     )
     assert res_blinded.returncode == 0, res_blinded.stdout + "\n" + res_blinded.stderr
     assert blinded_docx.is_file()
-    assert "author block: 0" in res_blinded.stdout
-    assert "Verification gate : PASS" in res_blinded.stdout
+    assert "author/injected=0" in res_blinded.stdout
+    assert "Verification gate         : PASS" in res_blinded.stdout
 
 
 def test_sitaka_audit_and_extract_scripts_compile() -> None:
     audit_scripts = sorted((REPO_ROOT / "skills" / "sitaka-audit" / "scripts").glob("*.py"))
     extract_scripts = sorted((REPO_ROOT / "skills" / "sitaka-extract" / "scripts").glob("*.py"))
-    assert len(audit_scripts) == 10, f"Expected 10 audit scripts, found {len(audit_scripts)}"
-    assert len(extract_scripts) == 14, f"Expected 14 extract scripts, found {len(extract_scripts)}"
+    assert len(audit_scripts) == 11, f"Expected 11 audit scripts, found {len(audit_scripts)}"
+    assert len(extract_scripts) == 15, f"Expected 15 extract scripts, found {len(extract_scripts)}"
     for script in (*audit_scripts, *extract_scripts):
         py_compile.compile(str(script), doraise=True)
 
@@ -219,3 +228,238 @@ def test_security_hardening_in_audit_and_extract_scripts(
     unpacked = process_paper._unpack_archives(str(big_zip.parent), str(unpack_root))
     assert unpacked == []
     assert "Skipping unsafe zip archive" in capsys.readouterr().out
+
+
+MENDELEY_SCRIPTS = REPO_ROOT / "skills" / "sitaka-mendeley" / "scripts"
+MENDELEY_BIB = r"""
+@book{smith2024, author={Smith, John}, title={The Book \& Co}, publisher={Press}, year={2024}}
+@article{jones2022, author={Jones, Amy and Lee, Bo}, title={An Article}, journal={Journal X}, pages={10--20}, year={2022}}
+@book{who2020, author={{World Health Organization}}, title={Guide}, publisher={WHO}, year={2020}}
+@book{muller2019, author={M{\"u}ller, J.}, title={Caf{\'e}}, publisher={P}, year={2019}}
+"""
+MENDELEY_DRAFT = """# Test
+
+First [@smith2024, p. 12]. Again [@smith2024, p. 15]. Quoted “abc.” [@jones2022, p. 11] Back [@smith2024, p. 20].
+Smith et al. [@who2020] menulis. End [@muller2019].
+
+```text
+[@smith2024].
+```
+
+Inline `[@jones2022].` code.
+"""
+
+
+def _run_mendeley(script: str, *args: object) -> subprocess.CompletedProcess[str]:
+    if shutil.which("uv") is None:
+        pytest.skip("uv is required to run PEP 723 scripts")
+    return subprocess.run(
+        ["uv", "run", "--script", str(MENDELEY_SCRIPTS / script), *map(str, args)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+def _mendeley_inputs(tmp_path: Path, draft: str = MENDELEY_DRAFT) -> list[object]:
+    (tmp_path / "refs.bib").write_text(MENDELEY_BIB, encoding="utf-8")
+    (tmp_path / "draft.md").write_text(draft, encoding="utf-8")
+    return ["--input", tmp_path / "draft.md", "--refs", tmp_path / "refs.bib", "--strict"]
+
+
+def test_csl_cite_note_style_with_citeomatic_fields(tmp_path: Path) -> None:
+    out = tmp_path / "out.docx"
+    res = _run_mendeley(
+        "csl_cite.py", *_mendeley_inputs(tmp_path), "--style", "campus-id-classic.csl",
+        "--word-field", "csl", "--mendeley-user-id", "test-user", "--out", out,
+    )  # fmt: skip
+    assert res.returncode == 0, res.stdout + res.stderr
+    text = (tmp_path / "out_resolved.md").read_text(encoding="utf-8")
+    assert "First.[^1] Again.[^2] Quoted “abc.”[^3] Back.[^4]" in text
+    assert "```text\n[@smith2024].\n```" in text and "`[@jones2022].`" in text
+    assert "[^2]: *Ibid.*, hlm. 15." in text
+    assert "[^4]: Smith, *op. cit.*, hlm. 20." in text
+    bibliography = text.split("## Daftar Pustaka")[1]
+    order = [bibliography.index(name) for name in ("Jones", "Müller", "Smith", "World Health Organization")]
+    assert order == sorted(order), "bibliography must follow the style's sort order"
+    assert "Café" in bibliography and "The Book & Co" in bibliography
+
+    with zipfile.ZipFile(out) as zf:
+        notes = zf.read("word/footnotes.xml").decode("utf-8")
+        body = zf.read("word/document.xml").decode("utf-8")
+        props = zf.read("docProps/custom.xml").decode("utf-8")
+    assert notes.count("ADDIN CSL_CITATION") == 6 and "ADDIN CSL_CITATION" not in body
+    assert body.count("ADDIN Mendeley Bibliography CSL_BIBLIOGRAPHY ") == 1
+    assert "test-user" in props and "Mendeley Citation Style_1" in props
+    assert len(set(re.findall(r"uuid=([0-9a-f-]{36})", notes))) == 4, "one stable document ID per source"
+
+
+def test_csl_cite_intext_punctuation_and_strict_gate(tmp_path: Path) -> None:
+    out = tmp_path / "apa.md"
+    args = _mendeley_inputs(tmp_path)
+    res = _run_mendeley("csl_cite.py", *args, "--style", "apa-7th.csl", "--mode", "md-only", "--out", out)
+    assert res.returncode == 0, res.stdout + res.stderr
+    text = out.read_text(encoding="utf-8")
+    assert "Quoted “abc” (Jones & Lee, 2022, p. 11). Back" in text
+    assert "Smith et al. (World Health Organization, 2020) menulis." in text
+
+    args = _mendeley_inputs(tmp_path, "Known [@smith2024]. Unknown [@ghost1999]. Odd [see @smith2024].\n")
+    res = _run_mendeley("csl_cite.py", *args, "--mode", "md-only", "--out", out)
+    assert res.returncode == 3, res.stdout + res.stderr
+    report = json.loads(res.stdout)
+    assert report["missing_refs"] == ["ghost1999"] and report["unparsed_markers"] == 1
+    assert "[MISSING_REF: ghost1999]" in out.read_text(encoding="utf-8")
+
+
+def test_csl_cite_docx_only_preserves_input_and_existing_footnotes(tmp_path: Path) -> None:
+    args = _mendeley_inputs(tmp_path, "Plain [@smith2024].\n")
+    noted = tmp_path / "noted.docx"
+    assert _run_mendeley("csl_cite.py", *args, "--out", noted).returncode == 0
+    before = noted.read_bytes()
+    docx_args = ["--input", noted, "--refs", tmp_path / "refs.bib", "--mode", "docx-only"]
+    res = _run_mendeley("csl_cite.py", *docx_args)
+    assert res.returncode == 1 and "already has footnotes" in res.stderr
+    assert not (tmp_path / "noted_cited.docx").exists()
+    res = _run_mendeley("csl_cite.py", *docx_args, "--out", noted)
+    assert res.returncode == 1 and "overwrite" in res.stderr
+    assert noted.read_bytes() == before
+
+
+def test_extract_mendeley_uid(tmp_path: Path) -> None:
+    sample = tmp_path / "sample.docx"
+    with zipfile.ZipFile(sample, "w") as zf:
+        zf.writestr(
+            "docProps/custom.xml",
+            '<Properties xmlns:vt="urn:vt"><property name="Mendeley Unique User Id_1"><vt:lpwstr>uid-1</vt:lpwstr></property></Properties>',
+        )
+    res = _run_mendeley("extract_mendeley_uid.py", sample)
+    assert res.returncode == 0 and "uid-1" in res.stdout, res.stderr
+    assert "mendeley_profile.json" in (MENDELEY_SCRIPTS / "extract_mendeley_uid.py").read_text(encoding="utf-8")
+
+
+WORD_GATE_DRIVER = r'''
+import contextlib, importlib.util, io, json, sys
+from pathlib import Path
+from docx import Document
+
+script, work = Path(sys.argv[1]), Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("sitaka_word", script)
+word = sys.modules["sitaka_word"] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(word)
+calls = []
+real_verify = word.verify_sitaka_word
+def spy(*args, **kwargs):
+    report = real_verify(*args, **kwargs)
+    calls.append((args, kwargs, report))
+    return report
+word.verify_sitaka_word = spy
+
+def quick(source, preset, *extra):
+    out = work / f"{source}-{preset}.docx"
+    sys.argv = ["sitaka_word.py", "quick", str(work / f"{source}.md"), preset, "-o", str(out), "--no-audit", *extra]
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        code = word.main()
+    return out, code, calls[-1]
+
+result = {"presets": {}, "damaged": {}}
+for preset in word.load_presets():
+    for source in ("rich", "arabic"):
+        _, code, (_, _, report) = quick(source, preset)
+        failed = [name for name, ok in report["checks"].items() if not ok]
+        diff = report["docx_total_content_words"] - report["md_words"]
+        result["presets"][f"{source}/{preset}"] = [code, failed, diff]
+
+out, code, (args, kwargs, _) = quick("rich", "thesis-id", "--author", "Jane Q. Researcher")
+result["author_exit"] = code
+for name in ("lost", "duplicated"):
+    doc = Document(str(out))
+    target = next(p for p in doc.paragraphs if p.text.startswith("Alpha beta"))
+    target.runs[0].text = "" if name == "lost" else target.runs[0].text * 2
+    damaged = work / f"{name}.docx"
+    doc.save(str(damaged))
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        result["damaged"][name] = real_verify(args[0], damaged, **kwargs)["checks"]["words_preserved"]
+print(json.dumps(result))
+'''
+
+
+def test_sitaka_word_gate_passes_every_preset_and_still_catches_damage(tmp_path: Path) -> None:
+    runner = _docx_runner_cmd()
+    if runner is None:
+        pytest.skip("Neither python-docx/lxml nor uv is available in this test environment")
+    (tmp_path / "rich.md").write_text(
+        "# BAB I Pendahuluan Umum\n\n<!-- editor note that must stay out of the document -->\n\n"
+        "Alpha beta gamma delta.\n\nTabel: Judul tabel\n\n| A | B |\n|---|---|\n| satu | dua tiga |\n\n"
+        "> [!NOTE]\n> Isi kotak.\n\n***\n\n## Latar\n\n1. Butir satu\n\n### Sub\n\nTeks.\n\n"
+        "# Metode\n\n## Daftar Pustaka\n\nSmith. *Book*. Press, 2024.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "arabic.md").write_text(
+        "# مقدمة عامة\n\nهذا نص عربي للتجربة.[^1]\n\nTabel: جدول التجربة\n\n| أ | ب |\n|---|---|\n| واحد | اثنان |\n\n"
+        "## References\n\nSmith. *Book*. Press, 2024.\n\n[^1]: Smith, *Book*, 12.\n",
+        encoding="utf-8",
+    )
+    driver = tmp_path / "driver.py"
+    driver.write_text(WORD_GATE_DRIVER, encoding="utf-8")
+    res = subprocess.run(
+        [*runner, str(driver), str(DOCX_SCRIPT), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    result = json.loads(res.stdout.strip().splitlines()[-1])
+    assert len(result["presets"]) == 20
+    assert {key: val for key, val in result["presets"].items() if val != [0, [], 0]} == {}
+    assert result["author_exit"] == 0
+    assert result["damaged"] == {"lost": False, "duplicated": False}
+
+
+WORD_BIB_DRIVER = WORD_GATE_DRIVER.split("result = {")[0] + r'''
+def bib_pages(doc):
+    return [p.text for p in doc.paragraphs if word.is_bib_heading(p.text)]
+
+arabic = ["المصادر والمراجع", "المراجع", "المصادر", "قائمة المصادر والمراجع", "ثبت المصادر والمراجع", "المَراجِع"]
+result = {
+    "heading": {h: word.is_bib_heading(h) for h in [*arabic, "الفصل الخامس: المراجع"]},
+    "not_heading": {h: word.is_bib_heading(h) for h in ["المراجعة الأدبية", "المصادر التاريخية للفقه"]},
+    "own": {}, "scaffold": {},
+}
+presets = [name for name, cfg in word.load_presets().items() if "book" in name or cfg.get("typography", {}).get("rtl")]
+for preset in presets:
+    for i, heading in enumerate(["Daftar Pustaka", "References", *arabic]):
+        (work / f"own{i}.md").write_text(f"# Alpha\n\nTeks isi.\n\n# {heading}\n\nSmith. *Book*. Press, 2024.\n", encoding="utf-8")
+        out, code, (_, _, report) = quick(f"own{i}", preset)
+        doc = Document(str(out))
+        entry = next(p for p in doc.paragraphs if p.text.startswith("Smith"))
+        hanging = entry.paragraph_format.first_line_indent.cm <= -0.5
+        failed = [name for name, ok in report["checks"].items() if not ok]
+        diff = report["docx_total_content_words"] - report["md_words"]
+        result["own"][f"{preset}/{heading}"] = [code, failed, diff, len(bib_pages(doc)), hanging]
+    (work / "none.md").write_text("# Alpha\n\nTeks isi.\n", encoding="utf-8")
+    result["scaffold"][preset] = len(bib_pages(Document(str(quick("none", preset)[0]))))
+print(json.dumps(result))
+'''
+
+
+def test_sitaka_word_uses_the_drafts_own_bibliography_including_arabic(tmp_path: Path) -> None:
+    runner = _docx_runner_cmd()
+    if runner is None:
+        pytest.skip("Neither python-docx/lxml nor uv is available in this test environment")
+    driver = tmp_path / "driver.py"
+    driver.write_text(WORD_BIB_DRIVER, encoding="utf-8")
+    res = subprocess.run(
+        [*runner, str(driver), str(DOCX_SCRIPT), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    result = json.loads(res.stdout.strip().splitlines()[-1])
+    assert all(result["heading"].values()), result["heading"]
+    assert not any(result["not_heading"].values()), result["not_heading"]
+    assert {key: val for key, val in result["own"].items() if val != [0, [], 0, 1, True]} == {}
+    assert result["scaffold"] and 1 in result["scaffold"].values(), "book presets still add the page to a draft without one"

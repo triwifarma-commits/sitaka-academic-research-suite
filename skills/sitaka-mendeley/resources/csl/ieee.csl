@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" demote-non-dropping-particle="sort-only" default-locale="en-US">
+  <info>
+    <title>IEEE (Compact Offline)</title>
+    <id>http://www.zotero.org/styles/ieee-compact</id>
+    <link href="http://www.zotero.org/styles/ieee-compact" rel="self"/>
+    <author>
+      <name>mendeley-cite-skill</name>
+    </author>
+    <category citation-format="numeric"/>
+    <updated>2026-12-20T00:00:00+00:00</updated>
+    <summary>Compact offline IEEE numeric citation style.</summary>
+  </info>
+
+  <macro name="author-bib">
+    <names variable="author">
+      <name and="text" initialize-with=". " delimiter=", "/>
+      <label form="short" prefix=", "/>
+      <substitute>
+        <names variable="editor"/>
+        <text variable="title"/>
+      </substitute>
+    </names>
+  </macro>
+
+  <macro name="issued-year">
+    <date variable="issued">
+      <date-part name="year"/>
+    </date>
+  </macro>
+
+  <citation collapse="citation-number">
+    <sort>
+      <key variable="citation-number"/>
+    </sort>
+    <layout delimiter=", ">
+      <group prefix="[" suffix="]" delimiter=", ">
+        <text variable="citation-number"/>
+        <group delimiter=" ">
+          <label variable="locator" form="short"/>
+          <text variable="locator"/>
+        </group>
+      </group>
+    </layout>
+  </citation>
+
+  <bibliography entry-spacing="0" second-field-align="flush">
+    <layout suffix=".">
+      <text variable="citation-number" prefix="[" suffix="] "/>
+      <group delimiter=", ">
+        <text macro="author-bib"/>
+        <choose>
+          <if type="book report thesis" match="any">
+            <text variable="title" font-style="italic"/>
+            <group delimiter=": ">
+              <text variable="publisher-place"/>
+              <text variable="publisher"/>
+            </group>
+            <text macro="issued-year"/>
+          </if>
+          <else>
+            <text variable="title" quotes="true"/>
+            <text variable="container-title" font-style="italic"/>
+            <text variable="volume" prefix="vol. "/>
+            <text variable="issue" prefix="no. "/>
+            <text variable="page" prefix="pp. "/>
+            <text macro="issued-year"/>
+          </else>
+        </choose>
+        <text variable="DOI" prefix="doi: "/>
+      </group>
+    </layout>
+  </bibliography>
+</style>

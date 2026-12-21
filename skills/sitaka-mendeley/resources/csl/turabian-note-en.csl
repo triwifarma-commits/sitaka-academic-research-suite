@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="note" version="1.0" demote-non-dropping-particle="sort-only" default-locale="en-US">
+  <info>
+    <title>Turabian 9th Edition (Notes &amp; Bibliography, EN)</title>
+    <id>http://www.zotero.org/styles/turabian-note-en-compact</id>
+    <link href="http://www.zotero.org/styles/turabian-note-en-compact" rel="self"/>
+    <author>
+      <name>mendeley-cite-skill</name>
+    </author>
+    <category citation-format="note"/>
+    <category field="humanities"/>
+    <updated>2026-12-20T00:00:00+00:00</updated>
+    <summary>English Turabian 9th edition Notes and Bibliography footnote style.</summary>
+  </info>
+
+  <locale xml:lang="en-US">
+    <terms>
+      <term name="ibid">Ibid.</term>
+      <term name="et-al">et al.</term>
+      <term name="and">and</term>
+      <term name="page" form="short">
+        <single>p.</single>
+        <multiple>pp.</multiple>
+      </term>
+      <term name="in">in</term>
+    </terms>
+  </locale>
+
+  <macro name="author-note">
+    <names variable="author">
+      <name and="text" delimiter=", " initialize="false"/>
+      <substitute>
+        <names variable="editor"/>
+        <text variable="title" quotes="true"/>
+      </substitute>
+    </names>
+  </macro>
+
+  <macro name="author-short">
+    <names variable="author">
+      <name form="short" and="text" delimiter=", "/>
+      <substitute>
+        <names variable="editor"/>
+        <text variable="title" form="short"/>
+      </substitute>
+    </names>
+  </macro>
+
+  <macro name="author-bib">
+    <names variable="author">
+      <name name-as-sort-order="first" and="text" sort-separator=", " delimiter=", " delimiter-precedes-last="always"/>
+      <substitute>
+        <names variable="editor"/>
+        <text variable="title"/>
+      </substitute>
+    </names>
+  </macro>
+
+  <macro name="title-note">
+    <choose>
+      <if type="book report thesis" match="any">
+        <text variable="title" font-style="italic"/>
+      </if>
+      <else>
+        <text variable="title" quotes="true"/>
+      </else>
+    </choose>
+  </macro>
+
+  <macro name="title-short">
+    <choose>
+      <if type="book report thesis" match="any">
+        <text variable="title" form="short" font-style="italic"/>
+      </if>
+      <else>
+        <text variable="title" form="short" quotes="true"/>
+      </else>
+    </choose>
+  </macro>
+
+  <macro name="issued-year">
+    <date variable="issued">
+      <date-part name="year"/>
+    </date>
+  </macro>
+
+  <citation et-al-min="4" et-al-use-first="1" disambiguate-add-names="true">
+    <layout suffix="." delimiter="; ">
+      <choose>
+        <if position="ibid-with-locator">
+          <group delimiter=", ">
+            <text term="ibid" font-style="italic"/>
+            <text variable="locator"/>
+          </group>
+        </if>
+        <else-if position="ibid">
+          <text term="ibid" font-style="italic"/>
+        </else-if>
+        <else-if position="subsequent">
+          <group delimiter=", ">
+            <text macro="author-short"/>
+            <text macro="title-short"/>
+            <text variable="locator"/>
+          </group>
+        </else-if>
+        <else>
+          <group delimiter=", ">
+            <text macro="author-note"/>
+            <text macro="title-note"/>
+            <choose>
+              <if type="article-journal">
+                <group delimiter=" ">
+                  <text variable="container-title" font-style="italic"/>
+                  <text variable="volume"/>
+                  <text variable="issue" prefix="no. "/>
+                  <text macro="issued-year" prefix="(" suffix=")"/>
+                </group>
+              </if>
+              <else>
+                <group prefix="(" suffix=")" delimiter=": ">
+                  <text variable="publisher-place"/>
+                  <group delimiter=", ">
+                    <text variable="publisher"/>
+                    <text macro="issued-year"/>
+                  </group>
+                </group>
+              </else>
+            </choose>
+            <text variable="locator"/>
+          </group>
+          <text variable="DOI" prefix=", https://doi.org/"/>
+        </else>
+      </choose>
+    </layout>
+  </citation>
+
+  <bibliography hanging-indent="true" et-al-min="11" et-al-use-first="7">
+    <sort>
+      <key macro="author-bib"/>
+      <key variable="issued"/>
+      <key variable="title"/>
+    </sort>
+    <layout suffix=".">
+      <group delimiter=". ">
+        <text macro="author-bib"/>
+        <text macro="title-note"/>
+        <choose>
+          <if type="article-journal">
+            <group delimiter=", ">
+              <group delimiter=" ">
+                <text variable="container-title" font-style="italic"/>
+                <text variable="volume"/>
+                <text variable="issue" prefix="no. "/>
+              </group>
+              <text macro="issued-year" prefix="(" suffix=")"/>
+              <text variable="page"/>
+            </group>
+          </if>
+          <else>
+            <group delimiter=": ">
+              <text variable="publisher-place"/>
+              <group delimiter=", ">
+                <text variable="publisher"/>
+                <text macro="issued-year"/>
+              </group>
+            </group>
+          </else>
+        </choose>
+        <text variable="DOI" prefix="https://doi.org/"/>
+      </group>
+    </layout>
+  </bibliography>
+</style>

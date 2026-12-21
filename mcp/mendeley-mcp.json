@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mendeley-mcp": {
+      "command": "mendeley-mcp",
+      "args": []
+    }
+  }
+}

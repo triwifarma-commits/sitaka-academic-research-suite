@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text" default-locale="en-US">
+  <info>
+    <title>ISO 690 Numeric Brackets (Custom Safe)</title>
+    <id>http://www.zotero.org/styles/iso-690-numeric-safe</id>
+    <link href="http://www.zotero.org/styles/iso-690-numeric-safe" rel="self"/>
+    <author>
+      <name>mendeley-cite</name>
+    </author>
+    <category citation-format="numeric"/>
+    <updated>2026-12-20T00:00:00+00:00</updated>
+    <summary>Minimal numeric bracket style safe for Mendeley Cite and technical journals.</summary>
+  </info>
+
+  <citation collapse="citation-number">
+    <sort>
+      <key variable="citation-number"/>
+    </sort>
+    <layout prefix="[" suffix="]" delimiter=", ">
+      <text variable="citation-number"/>
+    </layout>
+  </citation>
+
+  <bibliography entry-spacing="0" second-field-align="flush">
+    <layout suffix=".">
+      <text variable="citation-number" prefix="[" suffix="] "/>
+      <group delimiter=". ">
+        <names variable="author">
+          <name name-as-sort-order="all" delimiter=", " initialize-with=". "/>
+          <substitute>
+            <names variable="editor"/>
+            <text variable="title"/>
+          </substitute>
+        </names>
+        <text variable="title"/>
+        <group delimiter=", ">
+          <text variable="container-title" font-style="italic"/>
+          <date variable="issued">
+            <date-part name="year"/>
+          </date>
+          <text variable="volume" prefix="vol. "/>
+          <text variable="issue" prefix="no. "/>
+          <text variable="page" prefix="pp. "/>
+        </group>
+        <text variable="DOI" prefix="https://doi.org/"/>
+      </group>
+    </layout>
+  </bibliography>
+</style>
