@@ -20,6 +20,7 @@
   <a href="docs/SKILLS_GUIDE.md">Skills Guide</a> ·
   <a href="#11-core-academic-modes">11 Modes (A–K)</a> ·
   <a href="#25-academic-providers">25 Providers</a> ·
+  <a href="#architecture">Architecture</a> ·
   <a href="#cli-usage">CLI Usage</a> ·
   <a href="#how-to-cite">How to Cite</a>
 </p>
@@ -115,17 +116,29 @@ sitaka-research setup
 
 ```mermaid
 flowchart TD
-    User["User / AI Agent (Antigravity, Hermes, Claude, Codex, CLI)"] --> Entry["SKILL.md / CLI (sitaka-research)"]
-    Entry --> Wizard["4-Stage Setup Wizard (setup_core.py / setup_cli.py / setup_gui.py)"]
-    Wizard --> Env[".env (synced from .env.example)"]
+    User["User / AI Agent (10 Platforms / CLI)"] --> Entry["SKILL.md / 12 Skills / CLI (sitaka-research)"]
+    User --> MCP["Built-in MCP Server (mcp_server.py + mcp_prompts.py)"]
+    User --> GSD["Sitaka GSD Suite (27 Workflows, 12 Skills, 5 Agents)"]
+
+    Entry --> Wizard["Setup Wizard (setup_core.py / setup_cli.py / setup_gui.py)"]
+    MCP --> Wizard
+    Wizard --> Env[".env & Host MCP Configs"]
+
     Entry --> Router["Async Provider Router (25 Providers)"]
-    Router --> T1["Tier 1: Free / Polite / Public Pool (18 Providers)"]
-    Router --> T2["Tier 2: Free Key (3 Providers: CORE, SciX, Scopus Dev)"]
-    Router --> T3["Tier 3: Freemium / Inst. Email / Paid-Only (4 Providers)"]
-    Router --> Norm["Normalizer & DOI Deduplicator"]
-    Norm --> Out["JSON / Terminal / Citation Matrix"]
-    Out --> Author["Sitaka Modes E-J (Write, Polish, Publish, Word, Audit, Extract)"]
-    User --> GSD["Sitaka GSD Suite (27 Workflows, 12 GSD Skills, 5 Agents)"]
+    MCP --> Router
+    Router --> P1["Phase 1: 23 Parallel Search Providers (Tier 1-3)"]
+    P1 --> Norm["Normalizer & DOI/Title Deduplicator"]
+    Norm --> P2["Phase 2 Enrichers: Unpaywall + OpenCitations"]
+    P2 --> Out["JSON / Terminal / Citation Matrix"]
+
+    Entry --> Verify["DOI Resolver & Citations (resolver.py, citations.py)"]
+    MCP --> Verify
+    Entry --> Comp["Companions (SUPP.AI, Shamela, mendeley-mcp)"]
+    MCP --> Comp
+
+    Out --> Modes["Sitaka Modes E-K (Write, Polish, Publish, Word, Audit, Extract, Mendeley)"]
+    Verify --> Modes
+    Comp --> Modes
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deep technical details.
