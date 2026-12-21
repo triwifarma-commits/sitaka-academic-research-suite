@@ -638,7 +638,7 @@ def test_mcp_prompts_list_and_get_all_eleven_modes() -> None:
         "sitaka_write",
         "sitaka_polish",
         "sitaka_publish",
-        "sitaka_export",
+        "sitaka_word",
         "sitaka_audit",
         "sitaka_extract",
         "sitaka_mendeley",
@@ -652,7 +652,7 @@ def test_mcp_prompts_list_and_get_all_eleven_modes() -> None:
         "sitaka_write": {"topic": "Clinical RAG evaluation", "format": "imrad"},
         "sitaka_polish": {"text": "This paper delves into robust paradigms.", "language": "en"},
         "sitaka_publish": {"manuscript_summary": "Systematic review of RAG.", "venue_tier": "scopus"},
-        "sitaka_export": {"source_path": "drafts/ch1.md", "paper_size": "a4"},
+        "sitaka_word": {"source_path": "drafts/ch1.md", "paper_size": "a4"},
         "sitaka_audit": {"source_path": "manuscript.pdf", "audit_scope": "full_manuscript"},
         "sitaka_extract": {"target": "10.1038/nature12373", "stage": "end_to_end", "output_format": "json"},
         "sitaka_mendeley": {"source_path": "drafts/ch1_CiteKey.md", "style": "apa-7th.csl", "word_field": "csl"},
@@ -670,6 +670,18 @@ def test_mcp_prompts_list_and_get_all_eleven_modes() -> None:
         msgs = resp["result"]["messages"]
         assert len(msgs) == 1 and msgs[0]["role"] == "user"
         assert "Zero Hallucination" in msgs[0]["content"]["text"]
+
+    # Legacy alias sitaka_export still resolves cleanly without duplicating prompts/list.
+    alias_resp = mcp_server.handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "prompts/get",
+            "params": {"name": "sitaka_export", "arguments": {"source_path": "drafts/ch1.md", "paper_size": "a4"}},
+        }
+    )
+    assert alias_resp is not None and "result" in alias_resp
+    assert "Mode H" in alias_resp["result"]["messages"][0]["content"]["text"]
 
     # Missing required argument -> -32602
     missing_arg = mcp_server.handle_jsonrpc_message(

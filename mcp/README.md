@@ -45,7 +45,7 @@ Run `sitaka-research mcp` (or configure `mcp/sitaka-mcp.json` via Stage 4 of `si
 - `sitaka_write` — Mode E: Academic Drafting & Research Design (`topic`, optional `format`, `citation_style`, `language`).
 - `sitaka_polish` — Mode F: Bilingual Prose Polish & Anti-AI-Slop Audit (`text`, optional `language`, `strictness`).
 - `sitaka_publish` — Mode G: Journal Targeting, Peer-Review & Rebuttal (`manuscript_summary`, optional `venue_tier`, `stage`).
-- `sitaka_export` — Mode H: Manuscript Compilation & Lossless DOCX Export (`source_path`, optional `citation_style`, `paper_size`).
+- `sitaka_word` — Mode H: Manuscript Compilation & Lossless DOCX Export (`source_path`, optional `citation_style`, `paper_size`; legacy alias: `sitaka_export`).
 - `sitaka_audit` — Mode I: Bibliography Audit & Claim Fact-Checking (`source_path` PDF/MD/DOCX or 1-DOI fast-path to `/sitaka-doi`, Parallel DOI Sweep, `M02` Shamela attribution check, 2-layer output, optional `audit_scope`).
 - `sitaka_extract` — Mode J: Full-Text Acquisition, PDF Decomposition & Dataset Curation (`target`, optional `stage`, `output_format`).
 - `sitaka_mendeley` — Mode K: Mendeley Library & CSL Citations (`source_path`, optional `style`, `word_field`).

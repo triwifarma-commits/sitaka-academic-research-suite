@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - **Release notification:** `sitaka-research doctor`, the `doctor` MCP tool, and the Setup Wizard Overview report a newer GitHub release with its notes and upgrade command. The check runs at most once every 24 hours, waits at most 2 seconds, and sends only the installed version. Set `SITAKA_NO_UPDATE_CHECK=1` to turn it off.
 
+### Changed
+- **Mode K (`/sitaka-mendeley`):** Promoted `/sitaka-mendeley` into the main Core Academic Modes table (11 modes A–K) and added the 11th MCP workflow prompt `sitaka_mendeley`.
+- **MCP prompt rename (`sitaka_export` → `sitaka_word`):** Mode H MCP prompt now matches `/sitaka-word` in `prompts/list`. Legacy `prompts/get` and `completion/complete` calls to `sitaka_export` remain supported via an internal alias.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

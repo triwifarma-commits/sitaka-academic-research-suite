@@ -114,7 +114,7 @@ PROMPT_DEFINITIONS: list[dict[str, Any]] = [
         ],
     },
     {
-        "name": "sitaka_export",
+        "name": "sitaka_word",
         "title": "Mode H — Manuscript Compilation & Lossless DOCX Export",
         "description": (
             "Compile multi-chapter Markdown drafts into one unified manuscript with deduplicated APA 7th "
@@ -167,6 +167,7 @@ PROMPT_DEFINITIONS: list[dict[str, Any]] = [
 ]
 
 _PROMPTS_BY_NAME: dict[str, dict[str, Any]] = {p["name"]: p for p in PROMPT_DEFINITIONS}
+_PROMPT_ALIASES: dict[str, str] = {"sitaka_export": "sitaka_word"}
 
 _PROMPT_COMPLETIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "sitaka_research": {
@@ -193,7 +194,7 @@ _PROMPT_COMPLETIONS: dict[str, dict[str, tuple[str, ...]]] = {
         "venue_tier": ("sinta", "scopus", "wos", "mixed"),
         "stage": ("targeting", "mock_review", "submission_pack", "rebuttal"),
     },
-    "sitaka_export": {
+    "sitaka_word": {
         "citation_style": ("apa7",),
         "paper_size": ("a4", "letter"),
     },
@@ -348,7 +349,7 @@ def _render_prompt_body(name: str, args: dict[str, Any]) -> str:
             f"{_SITAKA_INVARIANTS}"
         )
 
-    if name == "sitaka_export":
+    if name == "sitaka_word":
         source_path = _clean_arg(args, "source_path")
         style = _clean_arg(args, "citation_style", "apa7")
         paper_size = _clean_arg(args, "paper_size", "a4")
@@ -416,7 +417,8 @@ def get_prompt_messages(
     arguments: Optional[dict[str, Any]] = None,
 ) -> tuple[Optional[dict[str, Any]], Optional[tuple[int, str]]]:
     """Validate prompt name/arguments and render MCP prompts/get result."""
-    prompt_def = _PROMPTS_BY_NAME.get(name)
+    canonical_name = _PROMPT_ALIASES.get(name, name)
+    prompt_def = _PROMPTS_BY_NAME.get(canonical_name)
     if prompt_def is None:
         return None, (-32602, f"Unknown prompt: {name!r}.")
 
@@ -427,7 +429,7 @@ def get_prompt_messages(
             if not _clean_arg(args, arg_name):
                 return None, (-32602, f"Missing required argument '{arg_name}' for prompt '{name}'.")
 
-    body = _render_prompt_body(name, args)
+    body = _render_prompt_body(canonical_name, args)
     return (
         {
             "description": prompt_def["description"],
@@ -493,9 +495,10 @@ def complete_argument(
         else:
             matches = []
     elif ref_type == "ref/prompt":
-        prompt_name = ref.get("name")
+        raw_prompt_name = ref.get("name")
+        prompt_name = _PROMPT_ALIASES.get(raw_prompt_name, raw_prompt_name) if isinstance(raw_prompt_name, str) else raw_prompt_name
         if not isinstance(prompt_name, str) or prompt_name not in _PROMPTS_BY_NAME:
-            return None, (-32602, f"Unknown prompt for completion: {prompt_name!r}.")
+            return None, (-32602, f"Unknown prompt for completion: {raw_prompt_name!r}.")
         if prompt_name == "sitaka_research" and arg_name == "providers":
             matches = _complete_provider_csv(arg_value)
         else:
