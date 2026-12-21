@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - **Mode K (`/sitaka-mendeley`):** Promoted `/sitaka-mendeley` into the main Core Academic Modes table (11 modes A–K) and added the 11th MCP workflow prompt `sitaka_mendeley`.
 - **MCP prompt rename (`sitaka_export` → `sitaka_word`):** Mode H MCP prompt now matches `/sitaka-word` in `prompts/list`. Legacy `prompts/get` and `completion/complete` calls to `sitaka_export` remain supported via an internal alias.
+- **Docs:** Synced the README, guides, MCP docs, and banners with the 11 modes, 11 MCP prompts, and 8 app-only wizard tools. Documented `SITAKA_ALLOW_CUSTOM_ENDPOINTS`, the uninstall steps, and `1.2.x` security support.
+- **Third-party notices:** Listed every package bundled in `setup_wizard.html` (`@modelcontextprotocol/sdk`, `zod`, and `zod-to-json-schema` were missing).
+
+### Fixed
+- **Setup Wizard bundle:** Rebuilt `setup_wizard.html` so it matches a clean `npm ci` build, which the CI UI check requires. Wizard behavior is unchanged.
+- **`/sitaka-audit` reference:** Fixed two broken links to the web search guide.
 
 ## [1.2.0] - 2026-12-21
 

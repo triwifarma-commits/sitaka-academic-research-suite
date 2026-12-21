@@ -1,7 +1,7 @@
 {
   "name": "sitaka-academic-research-suite",
   "displayName": "Sitaka Academic Research Suite",
-  "description": "Unified 25-provider academic literature search, exact DOI verification, APA/Chicago/BibTeX citations, SUPP.AI & Shamela lookups, and interactive 4-stage Setup Wizard MCP App.",
+  "description": "Unified 25-provider academic literature search, exact DOI verification, APA/Chicago/BibTeX/RIS citations, SUPP.AI & Shamela lookups, and interactive 4-stage Setup Wizard MCP App.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Open the Sitaka Setup Wizard to check my 25 academic providers and MCP status",

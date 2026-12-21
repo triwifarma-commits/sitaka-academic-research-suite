@@ -38,6 +38,7 @@ flowchart LR
     P["/sitaka-publish (G)"] -.->|"Reviewer requests"| R
     D["/sitaka-doi (C)"] --> W
     W --> AU["/sitaka-audit lite + /sitaka-polish (F)\nauto post-write"] --> P --> EX["/sitaka-word (H)"]
+    W -.->|"[@key] / other CSL styles"| M["/sitaka-mendeley (K)"]
 ```
 
 ---
@@ -87,6 +88,8 @@ flowchart LR
   - *Download & clean copy (default `artikel_bersih.md`):* `/sitaka-extract download and convert 10.1111/ejed.12533 to artikel_bersih.md` *(uses `--input_json_path`, runs `academic_helper.py check` + `clean`)*
   - *Cross-line quote lookup:* `/sitaka-extract find "practice of freedom" in ./sitaka_output/extract/`
   - *Optional structured dataset:* `/sitaka-extract extract sample size, imaging modality, and key findings from 10.1371/journal.pbio.3002031, 10.1111/adb.13264`
+- **Mode K (`/sitaka-mendeley`):**
+  `/sitaka-mendeley render draft_CiteKey.md with library.bib as Indonesian Chicago footnotes`
 
 ---
 
@@ -174,13 +177,6 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
 - Compiles single or multi-chapter Markdown with zero orphan references or notes, converting `[^N]` markers into native `word/footnotes.xml`.
 - Ships **10 academic/book/Arabic-RTL presets** (native `Heading 1–3`, Auto-BiDi/RTL, 3-rule Open Tables, `SEQ` captions, Roman/Arabic paging), optional `--blind` metadata scrubbing, and a mandatory post-export verification gate.
 
-### Companion (`/sitaka-mendeley`): Mendeley Library & CSL Rendering
-
-- Manages a personal Mendeley library through `mendeley-mcp` (duplicate check and confirmation before every write) and reads `.bib`, `.ris`, or CSL-JSON exports.
-- Renders `[@key]` markers with 8 bundled CSL styles or any CSL 1.0 file. Note styles produce `[^N]` footnotes with *Ibid./Op. cit.* for `/sitaka-word`.
-- `--word-field csl` writes live Mendeley Desktop (Cite-O-Matic) fields. The default output has no live fields.
-- Example: `/sitaka-mendeley render draft_CiteKey.md with library.bib as Indonesian Chicago footnotes`
-
 ### Mode I (`/sitaka-audit`): 2-Layer Integrity Audit & Fast-Path
 
 - **Single-DOI Fast-Path:** When given one standalone DOI, URL, or identifier (PMID/PMCID/arXiv), auto-routes directly to `/sitaka-doi` without requiring `uv` (prefixed with a 1-line routing note).
@@ -192,6 +188,12 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
 - **Prerequisite & Shortcut:** Auto-runs `/sitaka-research` if given only a topic without DOIs/IDs/PDFs; supports bibliography folders containing `daftar-pustaka.md` (extract DOIs → confirm scope → batch JSON via `--input_json_path`, never `--input_json`).
 - **3-Phase Pipeline:** Phase 1 downloads OA PDFs/XML/supplements (`get_papers.py --input_json_path`), Phase 2 decomposes PDFs (`process_paper.py`) and runs stdlib `scripts/academic_helper.py check` + `clean` (UTF-8-safe artifact stripping, paragraph reflow, YAML frontmatter), and Phase 3 runs on-demand quote lookup (`academic_helper.py find`) or schema curation (`verify_provenance.py`).
 - **Lean Defaults:** Delivers `artikel_bersih.md` by default, `matriks_kutipan.md` on request, and full JSON/CSV/XLSX datasets only when explicitly asked.
+
+### Mode K (`/sitaka-mendeley`): Mendeley Library & CSL Rendering
+
+- Manages a personal Mendeley library through `mendeley-mcp` (duplicate check and confirmation before every write) and reads `.bib`, `.ris`, or CSL-JSON exports.
+- Renders `[@key]` markers with 8 bundled CSL styles or any CSL 1.0 file. Note styles produce `[^N]` footnotes with *Ibid./Op. cit.* for `/sitaka-word`.
+- `--word-field csl` writes live Mendeley Desktop (Cite-O-Matic) fields. The default output has no live fields.
 
 ---
 

@@ -25,18 +25,33 @@ The bilingual prose-polishing rules and Indonesian prose diagnostic engine bundl
 
 ### 2. Setup Wizard MCP App Bundle (`src/sitaka_research/ui/setup_wizard.html`)
 
-The self-contained HTML bundle shipped at `src/sitaka_research/ui/setup_wizard.html` (built from `ui/setup-wizard/` via `build.mjs`) bundles the following MIT-licensed frontend SDK:
+The self-contained HTML bundle shipped at `src/sitaka_research/ui/setup_wizard.html` (built from `ui/setup-wizard/` via `build.mjs`) bundles the following frontend packages:
 
 4. **@modelcontextprotocol/ext-apps**
-   - Copyright (c) Model Context Protocol Contributors
+   - Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC.
    - Source: https://github.com/modelcontextprotocol/ext-apps
+   - License: MIT, with newer contributions under Apache License 2.0 (`http://www.apache.org/licenses/LICENSE-2.0`)
+
+5. **@modelcontextprotocol/sdk**
+   - Copyright (c) 2024 Anthropic, PBC
+   - Source: https://github.com/modelcontextprotocol/typescript-sdk
    - License: MIT
+
+6. **zod**
+   - Copyright (c) 2025 Colin McDonnell
+   - Source: https://github.com/colinhacks/zod
+   - License: MIT
+
+7. **zod-to-json-schema**
+   - Copyright (c) 2020, Stefan Terdell
+   - Source: https://github.com/StefanTerdell/zod-to-json-schema
+   - License: ISC (full text below)
 
 ### 3. Bibliography Auditing, Full-Text Acquisition & Dataset Curation Scripts (`skills/sitaka-audit/`, `skills/sitaka-extract/`)
 
 The Python scripts, JSON schemas, and reference workflows bundled under `skills/sitaka-audit/` and `skills/sitaka-extract/` incorporate and adapt material from the following Apache-2.0-licensed upstream project:
 
-5. **Google Scientific Literature Skills (`scientific-literature` plugin: `citation_checker`, `paper_finder`, `paper_processing`, `dataset_curator`)**
+8. **Google Scientific Literature Skills (`scientific-literature` plugin: `citation_checker`, `paper_finder`, `paper_processing`, `dataset_curator`)**
    - Copyright (c) Google LLC
    - License: Apache License 2.0 (`http://www.apache.org/licenses/LICENSE-2.0`)
    - Bundled attribution notices: `skills/sitaka-audit/NOTICE.txt` and `skills/sitaka-extract/NOTICE.txt`
@@ -45,13 +60,13 @@ The Python scripts, JSON schemas, and reference workflows bundled under `skills/
 
 The citation engine, Mendeley user ID extractor, and 8 compact `.csl` styles bundled under `skills/sitaka-mendeley/` are adapted from the following MIT-licensed upstream project:
 
-6. **mendeley-cite-skill**
+9. **mendeley-cite-skill**
    - Copyright (c) 2026 mendeley-cite-skill contributors
    - License: MIT
 
 ---
 
-## MIT License Text (Applicable to the Upstream Works Above)
+## MIT License Text (Applicable to the MIT-Licensed Works Above)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -70,6 +85,20 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## ISC License Text (Applicable to `zod-to-json-schema`)
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 

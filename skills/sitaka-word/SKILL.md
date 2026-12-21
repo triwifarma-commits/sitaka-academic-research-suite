@@ -2,7 +2,7 @@
 name: sitaka-word
 description: >-
   Mode H — Manuscript Compilation, Typesetting & Native Word Export (/sitaka-word).
-  Replaces /sitaka-export. Compiles multi-chapter Markdown (0 orphan refs/notes),
+  Compiles multi-chapter Markdown (0 orphan refs/notes),
   converts [^N] Markdown footnotes into native word/footnotes.xml, applies 10
   academic/book/Arabic-RTL presets with native Heading 1–3, Auto-BiDi/RTL,
   3-rule Open Tables, hanging-indent bibliographies, --blind metadata scrubbing,
@@ -11,7 +11,7 @@ description: >-
 
 # /sitaka-word — Mode H: Compilation, Typesetting & Native Word Export
 
-Unified standalone engine replacing `/sitaka-export`. Merges lossless manuscript export with the lean core of `word-heading-manager` (10 presets, native `Heading 1–3`, Auto-BiDi/RTL Arabic, Open Tables, `SEQ` captions, Roman/Arabic paging, `audit`, `extract`) plus native `word/footnotes.xml` rendering for existing Markdown `[^N]` markers.
+Unified standalone engine for Mode H. Merges lossless manuscript export with the lean core of `word-heading-manager` (10 presets, native `Heading 1–3`, Auto-BiDi/RTL Arabic, Open Tables, `SEQ` captions, Roman/Arabic paging, `audit`, `extract`) plus native `word/footnotes.xml` rendering for existing Markdown `[^N]` markers.
 
 ## Scope & Zero-Overlap Handoffs
 - **Broad literature discovery & synthesis** → `/sitaka-research`

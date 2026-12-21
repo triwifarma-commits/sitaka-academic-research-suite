@@ -65,7 +65,7 @@ metadata:
 ## Core rules
 
 -   Use `check_existence.py` for reference metadata verification,
-    [Web Search](references/web_search.md) (`search_web` and `read_url_content`)
+    [Web Search](web_search.md) (`search_web` and `read_url_content`)
     for the references it lists on its `Needs web search` line, and the
     `/sitaka-extract` skill for full-text PDF retrieval. Never use `curl` or
     `wget`.
@@ -138,7 +138,7 @@ metadata:
 
 -   **Parallel DOI Sweep (Mandatory for ALL DOIs):** After `check_existence.py` completes, call `sitaka-mcp` `verify_doi` in parallel for **every** DOI present in the bibliography/notes — **including books, monographs, and reports marked `SKIPPED` by `check_existence.py`**. Check `is_retracted`, `status`, and `mismatch_report` (`expected_title`, `expected_author`, `expected_year`) to catch HTTP 404/fabricated DOIs, wrong-book DOIs, and edition-year mismatches.
 -   **Classical Heritage Verification (`M02`):** Whenever classical Arabic/Islamic books are cited, query `shamela-mcp` (`shamela_find` / `shamela_open`) to verify book existence, exact chapter/page, and whether attributed proverbs/quotes appear affirmatively in the cited volume.
--   **Agentic Web Search**: Follow [Web Search](references/web_search.md) for
+-   **Agentic Web Search**: Follow [Web Search](web_search.md) for
     each remaining reference on the `Needs web search` line not already resolved by `verify_doi` or `shamela-mcp`, and for no other reference.
     These are the references whose status is still `MAJOR_INCONSISTENCY` after
     CrossRef and OpenAlex, and the `SKIPPED` ones (blog posts, tweets, datasets,

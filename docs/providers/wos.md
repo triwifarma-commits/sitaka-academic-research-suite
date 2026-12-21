@@ -29,6 +29,7 @@
 - **Integration:** Use the `UID` / `DOI` from Web of Science search results for InCites metric analysis.
 
 ## 4. Sitaka Behavior & MCP Status
+- `WOS_DATABASE_ID` sets `databaseId` (Expanded) or `db` (Starter); it defaults to `WOK` in `expanded` mode and `WOS` in `starter` mode.
 - Plain queries are automatically wrapped in `TS=(...)`, while queries already containing WoS field tags (e.g., `TI=(...)`, `AU=(...)`, `DO=(...)`) are forwarded verbatim without double-wrapping.
 - `count` (Expanded) is automatically clamped to `1–100`; `limit` (Starter) is automatically clamped to `1–50`; lightweight `HTTP 429` retry (max `1x`).
 - **MCP:** No official Clarivate MCP server exists (`mcp_template=""`). External community options are available on GitHub (`openags/paper-search-mcp` with `search_wos` for Starter API, and `cookjohn/wos-skills` via Chrome DevTools MCP).

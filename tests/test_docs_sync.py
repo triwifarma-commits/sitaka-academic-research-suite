@@ -3,7 +3,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from sitaka_research.config import PROVIDER_SPECS
+from sitaka_research import __version__
+from sitaka_research.config import OS_ENV_ONLY_VARS, PROVIDER_SPECS
 from sitaka_research.mcp_server import _PROVIDER_DOC_ALIASES
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -61,11 +62,10 @@ def test_all_env_example_vars_documented_in_api_keys_guide() -> None:
 
 def test_docs_relative_markdown_links_resolve() -> None:
     files_to_check = [
-        REPO_ROOT / "THIRD_PARTY_NOTICES.md",
-        DOCS_DIR / "ARCHITECTURE.md",
-        DOCS_DIR / "API_KEYS_GUIDE.md",
-        DOCS_DIR / "PROVIDERS.md",
-        *sorted(PROVIDER_DOCS_DIR.glob("*.md")),
+        *sorted(REPO_ROOT.glob("*.md")),
+        *sorted(DOCS_DIR.rglob("*.md")),
+        *sorted((REPO_ROOT / "mcp").rglob("*.md")),
+        *sorted((REPO_ROOT / "skills").rglob("*.md")),
     ]
     link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
@@ -73,7 +73,7 @@ def test_docs_relative_markdown_links_resolve() -> None:
         text = _read_text(md_path)
         for match in link_re.finditer(text):
             target = match.group(1).split("#", 1)[0].strip()
-            if not target or target.startswith(("http://", "https://", "mailto:", "ui://", "sitaka://")):
+            if not target or target.startswith(("http://", "https://", "mailto:", "ui://", "sitaka://", "sidecar://")):
                 continue
             resolved = (md_path.parent / target).resolve()
             assert resolved.exists(), f"Broken relative link in {md_path.relative_to(REPO_ROOT)}: {target}"
@@ -86,6 +86,10 @@ def test_third_party_notices_and_architecture_sync() -> None:
         "adhiprib/humanizer-indonesia",
         "onesoira/humanizer-bahasa-indonesia",
         "@modelcontextprotocol/ext-apps",
+        "@modelcontextprotocol/sdk",
+        "**zod**",
+        "zod-to-json-schema",
+        "ISC License Text",
         "src/sitaka_research/ui/setup_wizard.html",
         "Apache License 2.0",
         "skills/sitaka-audit/",
@@ -108,6 +112,67 @@ def test_third_party_notices_and_architecture_sync() -> None:
         "10 model-visible tools",
         "8 app-only Setup Wizard tools",
         "12 Sitaka command skills",
+        "12-skill + GSD",
+        "11 workflow prompts",
+        "update_check.py",
         "mendeley-mcp",
     ):
         assert required in arch, f"docs/ARCHITECTURE.md missing {required!r}"
+
+    mcp_readme = _read_text(REPO_ROOT / "mcp" / "README.md")
+    for required in (
+        "11 prompts + completions + logging",
+        "10 Model-Visible + 8 App-Only Setup Wizard Tools",
+        "### Prompts (11 — Sitaka Modes A–K)",
+        "`sitaka_word`",
+        "`sitaka_mendeley`",
+    ):
+        assert required in mcp_readme, f"mcp/README.md missing {required!r}"
+
+    skills_guide = _read_text(DOCS_DIR / "SKILLS_GUIDE.md")
+    for required in (
+        "11 non-overlapping academic modes (A–K)",
+        "## 3. Mode-by-Mode Guide (A–K)",
+        "### Mode K (`/sitaka-mendeley`)",
+    ):
+        assert required in skills_guide, f"docs/SKILLS_GUIDE.md missing {required!r}"
+
+
+def test_runtime_env_vars_outside_env_example_are_documented() -> None:
+    docs = _read_text(DOCS_DIR / "API_KEYS_GUIDE.md") + _read_text(REPO_ROOT / "mcp" / "README.md")
+    missing = sorted(v for v in {*OS_ENV_ONLY_VARS, "SITAKA_NO_UPDATE_CHECK", "SITAKA_DISABLE_MCP_PROMPTS"} if v not in docs)
+    assert not missing, f"Undocumented runtime env vars: {missing}"
+
+
+def test_release_version_and_mode_count_synced() -> None:
+    readme = _read_text(REPO_ROOT / "README.md")
+    assert f"release-v{__version__}-" in readme
+    assert f"version = {{{__version__}}}" in readme
+    install_refs = re.findall(r"sitaka-academic-research-suite/(?:archive/refs/tags/)?v(\d+\.\d+\.\d+)", readme)
+    assert install_refs and set(install_refs) == {__version__}
+
+    minor_series = ".".join(__version__.split(".")[:2]) + ".x"
+    assert re.search(rf"\| `{re.escape(minor_series)}` \| Yes", _read_text(REPO_ROOT / "SECURITY.md"))
+
+    for banner in ("banner-dark.svg", "banner-light.svg"):
+        text = _read_text(DOCS_DIR / "assets" / banner)
+        for label in ("25 Scholarly Databases", "11 Research Modes", "10 MCP Servers"):
+            assert label in text, f"{banner} missing {label!r}"
+
+
+def test_current_docs_have_no_stale_labels() -> None:
+    """CHANGELOG.md keeps its history and is not scanned."""
+    stale = re.compile(
+        r"sitaka-export|\b10 (?:Core Academic|end-to-end)|\bA[–-]J\b|\b11[ -](?:Sitaka |command )?skills?\b"
+        r"|\b9 (?:verified )?MCP|Companion skill|\b10 (?:workflow )?prompts|\bsetup_wizard\.py",
+        re.IGNORECASE,
+    )
+    paths = [
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "SKILL.md",
+        *DOCS_DIR.rglob("*.md"),
+        *(REPO_ROOT / "mcp").rglob("*.md"),
+        *(REPO_ROOT / "skills").rglob("*.md"),
+    ]
+    hits = [f"{p.relative_to(REPO_ROOT)}: {m.group(0)}" for p in paths for m in stale.finditer(_read_text(p))]
+    assert not hits, f"Stale labels: {hits}"

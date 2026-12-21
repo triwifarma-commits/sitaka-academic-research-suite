@@ -1,4 +1,4 @@
-"""Tests for Sitaka SKILL.md and 12 Sitaka command skills (25 providers + 10 MCPs + Modes A-J)."""
+"""Tests for Sitaka SKILL.md and 12 Sitaka command skills (25 providers + 10 MCPs + Modes A-K)."""
 
 from __future__ import annotations
 
@@ -157,6 +157,7 @@ def test_skill_methodology_sections_present() -> None:
         "Compilation & Lossless DOCX Export",
         "Bibliography Audit & Claim Fact-Check",
         "Full-Text & Dataset Extraction",
+        "Mendeley & CSL Citations",
         "Gate 1 — Domain Gate",
         "Gate 4 — Evidence Gate",
         "Page Verification Tiering",
@@ -228,6 +229,7 @@ def test_third_party_notices_present() -> None:
     assert "sitaka-polish" in notices
     assert "sitaka-audit" in notices
     assert "sitaka-extract" in notices
+    assert "sitaka-mendeley" in notices
 
 
 def test_installers_sync_all_twelve_sitaka_command_skills() -> None:

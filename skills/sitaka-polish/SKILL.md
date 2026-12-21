@@ -30,7 +30,7 @@ Single Sitaka authority for editorial prose hygiene across **English** and **Ind
 |---|---|
 | `.md` | Edit copy → `*-polished.md` |
 | `.docx` only | Inspect body XML → build `*-polished.docx` preserving layout, styles, and footnotes |
-| `.md` + `.docx` | Polish `.md` → `*-polished.md`, then sync body via `scripts/docx_sync.py` → `*-polished.docx` |
+| `.md` + `.docx` | Polish `.md` → `*-polished.md`, then sync body via `<SKILL_DIR>/scripts/docx_sync.py` → `*-polished.docx` |
 | Pasted text | Return polished text inline |
 
 - **Language references (load only what applies):**

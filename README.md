@@ -291,6 +291,7 @@ sitaka-academic-research-suite/
 │   ├── setup_gui.py          # Zero-dependency standalone window server (local HTTP + App Mode)
 │   ├── mcp_prompts.py        # Prompts & completions for Sitaka Modes A-K
 │   ├── mcp_server.py
+│   ├── update_check.py       # Cached GitHub Releases notifier (24h TTL, 2s timeout)
 │   ├── cli.py
 │   ├── ui/
 │   │   └── setup_wizard.html # Bundled Setup Wizard MCP App HTML
@@ -320,10 +321,11 @@ sitaka-academic-research-suite/
 <details>
 <summary><strong>Uninstall</strong></summary>
 
-1. Remove the skill directory from any installed platforms (e.g., `~/.gemini/config/skills/sitaka-academic-research-suite`, `~/.hermes/skills/sitaka-academic-research-suite`, `~/.claude/skills/sitaka-academic-research-suite`, `~/.codex/skills/sitaka-academic-research-suite`, `~/.agents/skills/sitaka-academic-research-suite`).
-2. If registered globally via `uv`, run: `uv tool uninstall sitaka-academic-research-suite`.
-3. If you installed `pubmed-mcp` / arXiv storage via the wizard, remove `~/.sitaka/` and the corresponding entries in `mcp_config.json` (previous backups are saved as `*.bak.<timestamp>`).
-4. Delete the local `sitaka-academic-research-suite/` repository directory.
+1. Remove the MCP entries first, while the CLI is still installed: `sitaka-research setup --uninstall --mcp all --platforms antigravity --remove-venv` (add `--dry-run` to preview; each config is backed up as `*.bak.<timestamp>`). Hermes and Codex get a ready-made `mcp remove` command instead. To delete a saved Mendeley login too, run `mendeley-auth logout` before this step, because `--remove-venv` deletes that helper.
+2. Remove the suite directory from any installed platforms (e.g., `~/.gemini/config/skills/sitaka-academic-research-suite`, `~/.hermes/skills/sitaka-academic-research-suite`, `~/.claude/skills/sitaka-academic-research-suite`, `~/.codex/skills/sitaka-academic-research-suite`, `~/.agents/skills/sitaka-academic-research-suite`), plus the 12 command skills beside it (`sitaka` and `sitaka-*`).
+3. If registered globally via `uv`, run: `uv tool uninstall sitaka-academic-research-suite`.
+4. Remove `~/.sitaka/` to delete the downloaded arXiv papers and any remaining isolated MCP environments.
+5. Delete the local `sitaka-academic-research-suite/` repository directory.
 
 </details>
 
