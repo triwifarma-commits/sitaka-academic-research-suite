@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **Setup Wizard update banner & version header:** Moved the GitHub release update banner to the shell level (visible on every tab) with explicit `Installed` and `Will install` version labels, and added a compact installed version tag (`vX.Y.Z`) next to the header title.
+- **Step 4 AI app & MCP layout:** Labeled auto-detected AI hosts as `Detected`, unified `openalex-mcp` and `mendeley-mcp` in a full-width 1-column `Needs Login / Auth` group with matching `.auth-inline` status and disclosure anatomy, and moved Mendeley Login inline inside the `mendeley-mcp` card (removing the detached bottom card and grid-jump expansion).
+
+### Fixed
+- **Setup Wizard `Select All`:** Included all 10 MCP servers when clicking `Select All` (backend still safely skips duplicate `mendeley` entries per host), while `Select All Ready` selects the 8 servers in `Ready to Setup`.
+- **MCP `Apply Setup` timeout (`-32001`):** Added idempotent fast-paths in `install_pubmed_mcp()` and `install_mendeley_mcp()` to skip redundant `git fetch` / `pip install` when already at the pinned version, and increased `callServerTool` timeout to `180s` for first-time installs.
+
 ## [1.3.1] - 2026-12-23
 
 ### Added
