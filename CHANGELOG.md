@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **OpenAlex POST-only MCP bridge (`sitaka-research openalex-bridge`):** Built-in async stdio proxy (`serve`, `login`, `status`, `logout`) with OAuth 2.1 PKCE, dynamic client registration, and automatic token refresh so Antigravity connects to `https://mcp.openalex.org/mcp` without hitting the upstream `GET /mcp` empty SSE stream bug (`ourresearch/openalex-mcp-server#3`).
+
+### Changed
+- **Stage 4 Antigravity setup for `openalex-mcp`:** Automatically routes `openalex-mcp` through `sitaka-research openalex-bridge` on Antigravity (and updates Setup Wizard sign-in instructions) while keeping direct remote Streamable HTTP for all other AI hosts.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added

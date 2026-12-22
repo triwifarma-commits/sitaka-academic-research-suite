@@ -16,6 +16,14 @@ from rich.table import Table
 from . import __version__
 from .config import PROVIDER_SPECS_BY_ID, load_env, redact_secrets
 from .mcp_server import run_mcp_stdio_server
+from .openalex_bridge import (
+    DEFAULT_LOGIN_TIMEOUT_SECONDS,
+    OpenAlexBridgeError,
+    clear_tokens,
+    get_openalex_bridge_status,
+    login_openalex_bridge,
+    run_openalex_bridge_stdio,
+)
 from .providers.registry import PROVIDERS, collect_doctor_status, list_provider_statuses, search_all
 from .resolver import VALID_ID_TYPES, resolve_identifier, verify_doi
 from .shamela import VALID_DIFFICULTIES, open_shamela_page, search_shamela
@@ -695,6 +703,95 @@ def cmd_shamela(
     return 0
 
 
+def cmd_openalex_bridge(
+    action: str = "serve",
+    *,
+    endpoint: str | None = None,
+    token_file: Path | None = None,
+    no_browser: bool = False,
+    timeout: int = DEFAULT_LOGIN_TIMEOUT_SECONDS,
+    as_json: bool = False,
+) -> int:
+    if action == "serve":
+        try:
+            return run_openalex_bridge_stdio(endpoint=endpoint, token_path=token_file)
+        except (ValueError, OpenAlexBridgeError) as exc:
+            return _emit_error(str(exc), as_json=False, prefix="OpenAlex bridge error")
+
+    if action == "status":
+        try:
+            status = get_openalex_bridge_status(token_path=token_file, endpoint=endpoint)
+        except ValueError as exc:
+            return _emit_error(str(exc), as_json=as_json, prefix="OpenAlex bridge error")
+        if as_json:
+            print(json.dumps(status, indent=2, ensure_ascii=False))
+            return 0 if status.get("authenticated") else 1
+        state = "[green]AUTHENTICATED[/green]" if status.get("authenticated") else "[yellow]NOT SIGNED IN[/yellow]"
+        console.print(f"[bold]OpenAlex MCP Bridge:[/bold] {state}")
+        console.print(f"Endpoint:   {status['endpoint']}", markup=False)
+        console.print(f"Token file: {status['token_path']}", markup=False)
+        if status.get("expires_at_iso"):
+            exp_note = " (expired; will auto-refresh)" if status.get("expired") and status.get("has_refresh_token") else (
+                " (expired)" if status.get("expired") else ""
+            )
+            console.print(f"Expires at: {status['expires_at_iso']}{exp_note}", markup=False)
+        if not status.get("authenticated"):
+            console.print("Run 'sitaka-research openalex-bridge login' to sign in.", markup=False)
+        return 0 if status.get("authenticated") else 1
+
+    if action == "logout":
+        try:
+            removed = clear_tokens(token_path=token_file)
+        except (OSError, OpenAlexBridgeError) as exc:
+            return _emit_error(str(exc), as_json=as_json, prefix="OpenAlex bridge logout error")
+        payload = {"removed": removed, "token_path": str(token_file or get_openalex_bridge_status()["token_path"])}
+        if as_json:
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return 0
+        if removed:
+            console.print(f"[green]Removed saved OpenAlex OAuth tokens:[/green] {escape(payload['token_path'])}")
+        else:
+            console.print("[yellow]No saved OpenAlex OAuth tokens found.[/yellow]")
+        return 0
+
+    if action == "login":
+        if timeout <= 0:
+            return _emit_error("--timeout must be a positive integer.", as_json=as_json, prefix="OpenAlex bridge error")
+
+        def _show_url(url: str) -> None:
+            if as_json:
+                print(f"OpenAlex OAuth authorization URL: {url}", file=sys.stderr, flush=True)
+            else:
+                console.print(
+                    "[bold]OpenAlex OAuth sign-in:[/bold] Approve access in your browser "
+                    "(if it did not open automatically, copy this URL):",
+                )
+                console.print(url, markup=False, soft_wrap=True)
+
+        try:
+            status = login_openalex_bridge(
+                endpoint=endpoint,
+                token_path=token_file,
+                open_browser=not no_browser,
+                timeout=timeout,
+                on_authorize_url=_show_url,
+            )
+        except (ValueError, OSError, OpenAlexBridgeError) as exc:
+            return _emit_error(str(exc), as_json=as_json, prefix="OpenAlex bridge login error")
+
+        if as_json:
+            print(json.dumps(status, indent=2, ensure_ascii=False))
+            return 0
+        console.print("[green]OpenAlex OAuth sign-in complete.[/green]")
+        console.print(f"Token file: {status['token_path']}", markup=False)
+        if status.get("expires_at_iso"):
+            console.print(f"Access token expires at: {status['expires_at_iso']} (auto-refreshes)", markup=False)
+        console.print("Next step: restart 'openalex-mcp' from the Plugins tab in Antigravity.", markup=False)
+        return 0
+
+    return _emit_error(f"Unknown action: {action}", as_json=as_json, prefix="OpenAlex bridge error")
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_utf8_streams()
 
@@ -828,6 +925,28 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("mcp", help="Run the unified zero-dependency Sitaka MCP stdio server (25 providers + SUPP.AI + Shamela)")
 
+    p_oa = sub.add_parser(
+        "openalex-bridge",
+        help="POST-only stdio MCP bridge for official OpenAlex MCP (Antigravity workaround)",
+    )
+    p_oa.add_argument(
+        "action",
+        nargs="?",
+        choices=["serve", "login", "status", "logout"],
+        default="serve",
+        help="Action: serve (default, stdio MCP bridge), login, status, or logout",
+    )
+    p_oa.add_argument("--endpoint", default=None, help="Override OpenAlex MCP endpoint URL (HTTPS only)")
+    p_oa.add_argument("--token-file", type=Path, default=None, help="Override OAuth token storage path")
+    p_oa.add_argument("--no-browser", action="store_true", help="For login: print auth URL without opening browser")
+    p_oa.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_LOGIN_TIMEOUT_SECONDS,
+        help=f"For login: callback timeout in seconds (default: {DEFAULT_LOGIN_TIMEOUT_SECONDS})",
+    )
+    p_oa.add_argument("--json", action="store_true", help="For login/status/logout: output raw JSON")
+
     args = parser.parse_args(argv)
     try:
         if args.command == "list-providers":
@@ -893,6 +1012,15 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.command == "mcp":
             return run_mcp_stdio_server()
+        if args.command == "openalex-bridge":
+            return cmd_openalex_bridge(
+                args.action,
+                endpoint=args.endpoint,
+                token_file=args.token_file,
+                no_browser=args.no_browser,
+                timeout=args.timeout,
+                as_json=args.json,
+            )
     except KeyboardInterrupt:
         return 130
     return 1

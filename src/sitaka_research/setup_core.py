@@ -956,6 +956,46 @@ def check_mendeley_auth_status() -> bool:
     return isinstance(data, dict) and bool(data.get("client_id"))
 
 
+def check_openalex_bridge_auth_status() -> bool:
+    """Report whether OpenAlex bridge OAuth tokens are saved, without network or exposing any value."""
+    override = os.environ.get("SITAKA_OPENALEX_OAUTH_PATH", "").strip()
+    token_path = Path(override).expanduser() if override else (Path.home() / ".sitaka" / "openalex_oauth.json")
+    try:
+        data = json.loads(token_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and bool(
+        str(data.get("access_token") or "").strip() or str(data.get("refresh_token") or "").strip()
+    )
+
+
+def antigravity_openalex_transport() -> Optional[str]:
+    """Return Antigravity's registered openalex-mcp transport: 'bridge', 'direct', or None."""
+    cfg_path = _json_host_path("antigravity")
+    if cfg_path is None:
+        return None
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        return None
+    entry = servers.get("openalex-mcp")
+    if not isinstance(entry, dict):
+        return None
+    if "serverUrl" in entry or "url" in entry:
+        return "direct"
+    args = entry.get("args")
+    if isinstance(entry.get("command"), str) and isinstance(args, list) and any(
+        isinstance(a, str) and "openalex-bridge" in a for a in args
+    ):
+        return "bridge"
+    return "direct"
+
+
 def _active_codex_mcps() -> dict[str, str]:
     """Return active {server_name: command} entries from ~/.codex/config.toml (stdlib line match)."""
     cfg_path = Path.home() / ".codex" / "config.toml"
@@ -1066,7 +1106,7 @@ def _resolve_sitaka_python(repo_root: Optional[Path] = None) -> str:
         else root / ".venv" / "bin" / "python"
     )
     if venv_python.is_file():
-        return str(venv_python.resolve())
+        return os.path.abspath(str(venv_python))
     return sys.executable
 
 
@@ -1307,10 +1347,27 @@ def _extract_mcp_env_map(lines: list[str]) -> dict[str, str]:
     }
 
 
-def _host_specific_servers(host: str, servers: dict[str, dict], serpapi_key: str) -> tuple[dict[str, dict], str]:
+def _host_specific_servers(
+    host: str,
+    servers: dict[str, dict],
+    serpapi_key: str,
+    *,
+    repo_root: Optional[Path] = None,
+) -> tuple[dict[str, dict], str]:
     """Adapt host-agnostic payloads to a specific JSON host schema and root key."""
     if host == "antigravity":
-        return servers, "mcpServers"
+        out: dict[str, dict] = {}
+        for name, cfg in servers.items():
+            if name == "openalex-mcp" and "serverUrl" in cfg:
+                # Workaround for ourresearch/openalex-mcp-server#3: Antigravity's Go MCP SDK
+                # aborts when GET /mcp returns 200 OK with an immediately-closed empty SSE stream.
+                out[name] = {
+                    "command": _resolve_sitaka_python(repo_root=repo_root),
+                    "args": ["-m", "sitaka_research.cli", "openalex-bridge"],
+                }
+            else:
+                out[name] = cfg
+        return out, "mcpServers"
     if host == "claude":
         out: dict[str, dict] = {}
         for name, cfg in servers.items():
@@ -1457,13 +1514,19 @@ MCP_REQUIREMENTS: dict[str, dict[str, str]] = {
     "arxiv-mcp-server": {"tool": "uvx"},
     "paper-search-mcp": {"tool": "uvx", "note": "Semantic Scholar, CORE, and IEEE keys are optional."},
     "serpapi-mcp": {"key": "SERPAPI_API_KEY"},
-    "openalex-mcp": {"login": "Needs a one-time OpenAlex sign-in inside your AI app."},
+    "openalex-mcp": {"login": "Needs a one-time OpenAlex sign-in."},
     "scix-mcp": {"tool": "npx", "key": "NASA_ADS_API_KEY"},
     "mendeley-mcp": {"login": "Needs a one-time login."},
 }
 
 
-def mcp_readiness(mcp_id: str, env_map: dict[str, str]) -> dict[str, Any]:
+def mcp_readiness(
+    mcp_id: str,
+    env_map: dict[str, str],
+    *,
+    installed_hosts: Optional[list[str]] = None,
+    antigravity_transport: Optional[str] = None,
+) -> dict[str, Any]:
     """Classify one MCP as ready, needs_tool, needs_key, or needs_login. Never returns key values."""
     req = MCP_REQUIREMENTS.get(mcp_id, {})
     missing: list[dict[str, str]] = []
@@ -1471,8 +1534,30 @@ def mcp_readiness(mcp_id: str, env_map: dict[str, str]) -> dict[str, Any]:
         missing.append({"kind": "tool", "name": req["tool"]})
     if "key" in req and not is_valid_env_value(env_map.get(req["key"])):
         missing.append({"kind": "key", "name": req["key"]})
-    if "login" in req and not (mcp_id == "mendeley-mcp" and check_mendeley_auth_status()):
-        missing.append({"kind": "login", "name": req["login"]})
+    if "login" in req:
+        if mcp_id == "mendeley-mcp":
+            if not check_mendeley_auth_status():
+                missing.append({"kind": "login", "name": req["login"]})
+        elif mcp_id == "openalex-mcp":
+            hosts = list(installed_hosts or [])
+            ag_transport = antigravity_transport if antigravity_transport is not None else antigravity_openalex_transport()
+            antigravity_only_bridge = (
+                hosts == ["antigravity"]
+                and ag_transport == "bridge"
+                and check_openalex_bridge_auth_status()
+            )
+            if not antigravity_only_bridge:
+                if "antigravity" in hosts and ag_transport == "direct":
+                    missing.append(
+                        {
+                            "kind": "login",
+                            "name": "Antigravity uses legacy direct OpenAlex URL; re-apply setup to switch to the local bridge.",
+                        }
+                    )
+                else:
+                    missing.append({"kind": "login", "name": req["login"]})
+        else:
+            missing.append({"kind": "login", "name": req["login"]})
     return {
         "status": f"needs_{missing[0]['kind']}" if missing else "ready",
         "missing": missing,
@@ -1959,6 +2044,8 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
 
     env_map = _extract_mcp_env_map(lines)
     mcps_by_host = {h: installed_mcps(h) for h in VALID_HOSTS}
+    oa_ag_transport = antigravity_openalex_transport()
+    oa_bridge_auth = check_openalex_bridge_auth_status()
     skills_status = get_skills_install_status()
     skills_installed_hosts = [h for h, installed in skills_status.items() if installed]
 
@@ -2002,9 +2089,22 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
                 "id": mid,
                 "template": fname,
                 "description": MCP_DESCRIPTIONS.get(mid, ""),
-                **mcp_readiness(mid, env_map),
+                **mcp_readiness(
+                    mid,
+                    env_map,
+                    installed_hosts=[h for h, ids in mcps_by_host.items() if mid in ids],
+                    antigravity_transport=oa_ag_transport if mid == "openalex-mcp" else None,
+                ),
                 "installed_hosts": [h for h, ids in mcps_by_host.items() if mid in ids],
                 "venv_installed": mid in MCP_VENV_IDS and _mcp_install_dir(mid).is_dir(),
+                **(
+                    {
+                        "antigravity_transport": oa_ag_transport,
+                        "bridge_authenticated": oa_bridge_auth,
+                    }
+                    if mid == "openalex-mcp"
+                    else {}
+                ),
             }
             for mid, fname in MCP_TEMPLATE_FILES.items()
         ],
@@ -2248,7 +2348,9 @@ def preview_or_apply_stage4_mcp(
         host_previews: dict[str, Any] = {}
         for host in canonical_hosts:
             if _json_host_path(host) is not None:
-                host_servers, root_key = _host_specific_servers(host, servers_for(host), serpapi_key)
+                host_servers, root_key = _host_specific_servers(
+                    host, servers_for(host), serpapi_key, repo_root=repo_root
+                )
                 host_previews[host] = _redact_preview_value({root_key: host_servers}, secret_values)
             else:
                 host_previews[host] = {
@@ -2275,7 +2377,9 @@ def preview_or_apply_stage4_mcp(
             results.append({"host": host, "status": "skipped", "message": "Nothing to add. Mendeley is already set up here."})
         elif cfg_path is not None:
             try:
-                host_servers, root_key = _host_specific_servers(host, servers_for(host), serpapi_key)
+                host_servers, root_key = _host_specific_servers(
+                    host, servers_for(host), serpapi_key, repo_root=repo_root
+                )
                 out_path, bak_path = safe_merge_mcp_config(cfg_path, host_servers, root_key=root_key)
                 results.append(
                     {
