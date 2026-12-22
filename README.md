@@ -8,7 +8,7 @@
 
 # Sitaka Academic Research Suite
 
-**Verified academic research from literature discovery to publication — built for both researchers and AI agents.**
+**Stop hallucinated citations — verified academic research across 25 scholarly databases, from literature discovery to journal-ready DOCX, built for researchers and AI agents.**
 
 [![CI](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v1.3.0-10B981.svg)](CHANGELOG.md)
