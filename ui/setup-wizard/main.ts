@@ -92,6 +92,7 @@ interface WizardState {
   mendeley_auth_tool?: boolean;
   global_cli_available?: boolean;
   detected_hosts?: string[];
+  current_version?: string;
   update?: UpdateInfo | null;
   skills_source_available?: boolean;
   skills_installed_hosts?: string[];
@@ -272,8 +273,11 @@ function renderUpdateBanner(): string {
   return `
     <div class="update-banner" role="status" aria-live="polite">
       <div class="update-banner-body">
-        <strong>Sitaka v${esc(info.latest_version)} is available</strong>
-        <span class="muted"> (installed: v${esc(info.current_version)})</span>
+        <strong>Update available: Sitaka v${esc(info.latest_version)}</strong>
+        <div class="update-banner-versions">
+          <span>Installed: <code>v${esc(info.current_version)}</code></span>
+          <span>Will install: <code>v${esc(info.latest_version)}</code></span>
+        </div>
         <div class="update-banner-cmd">
           <code>${esc(info.upgrade_command)}</code>
         </div>
@@ -291,7 +295,6 @@ let bulkTestProgress: string | null = null;
 let wizardClosed = false;
 const revealedVars = new Set<string>();
 const openDetails = new Set<string>();
-let showMendeleyGuide = false;
 const mendeleyDraft = { id: "", secret: "" };
 let mendeleyLogin: MendeleyLogin = { status: "idle" };
 let mendeleyStarting = false;
@@ -747,7 +750,6 @@ function renderOverview(): string {
       : "Every database is set up. Connect your AI app in Step 4.";
 
   return `
-    ${renderUpdateBanner()}
     <section class="card">
       <h2>${state.ready_count} of ${state.total_providers} databases ready</h2>
       <p class="guide-note">${hint}</p>
@@ -1081,6 +1083,14 @@ const MCP_GROUPS: Array<{ status: McpInfo["status"]; title: string; badge: strin
   { status: "needs_tool", title: "Needs Helper Tool", badge: "warn" },
 ];
 
+const AUTH_MCP_IDS = new Set(["openalex-mcp", "mendeley-mcp"]);
+
+function mcpDisplayGroup(m: McpInfo): McpInfo["status"] {
+  if (m.status === "needs_tool" || m.status === "needs_key") return m.status;
+  if (AUTH_MCP_IDS.has(m.id) || m.status === "needs_login") return "needs_login";
+  return "ready";
+}
+
 const HELPER_TOOLS: Record<string, { label: string; url: string }> = {
   uvx: { label: "uv", url: "https://docs.astral.sh/uv/getting-started/installation/" },
   git: { label: "Git", url: "https://git-scm.com/downloads" },
@@ -1109,8 +1119,8 @@ function renderOpenAlexGuide(m: McpInfo): string {
   const renderHostStep = (h: string): string => {
     if (h === "antigravity" && m.bridge_authenticated) {
       return agLegacyDirect
-        ? "bridge token is already saved — after re-applying setup above, restart <code>openalex-mcp</code> from <strong>Plugins</strong>."
-        : "bridge token is already saved — restart <code>openalex-mcp</code> from <strong>Plugins</strong> if needed.";
+        ? "bridge token is already saved. After re-applying setup above, restart <code>openalex-mcp</code> from <strong>Plugins</strong>."
+        : "bridge token is already saved. Restart <code>openalex-mcp</code> from <strong>Plugins</strong> if needed.";
     }
     return MCP_SIGN_IN[h];
   };
@@ -1142,25 +1152,42 @@ function renderMissing(m: McpInfo, need: McpInfo["missing"][number]): string {
     const tab = STAGE2_VARS.has(need.name) ? "stage2" : "stage3";
     return `<div class="need">Needs <code>${esc(need.name)}</code>. <button type="button" class="link" data-jump-tab="${tab}" data-jump-var="${esc(need.name)}">Add key in Step ${tab === "stage2" ? 2 : 3}</button></div>`;
   }
-  const guide =
-    m.id === "mendeley-mcp"
-      ? ` <button type="button" class="link" id="btn-show-mendeley">Log in</button>`
-      : m.id === "openalex-mcp"
-        ? disclosure("openalex-guide", "How to sign in", renderOpenAlexGuide(m))
-        : "";
-  return `<div class="need">${esc(need.name)}${guide}</div>`;
+  return `<div class="need">${esc(need.name)}</div>`;
+}
+
+function renderOpenAlexInline(m: McpInfo): string {
+  const hasDirectSelectedHost = [...selectedHosts].some((h) => h !== "antigravity");
+  const isLegacyDirect = m.antigravity_transport === "direct";
+  const bridgeReady = Boolean(m.bridge_authenticated) && !isLegacyDirect && !hasDirectSelectedHost;
+  const statusPillHtml = isLegacyDirect
+    ? `<span class="pill warn">Switch to bridge</span>`
+    : bridgeReady
+      ? `<span class="pill ok">Bridge login saved</span>`
+      : `<span class="pill warn">Sign-in required</span>`;
+  const noteHtml = isLegacyDirect
+    ? `<p class="guide-note">Antigravity uses the legacy direct OpenAlex URL. Re-apply setup to switch to the local bridge.</p>`
+    : "";
+  return `
+    <div class="auth-inline">
+      <div class="auth-inline-status">
+        <span class="muted">Account</span>
+        ${statusPillHtml}
+      </div>
+      ${noteHtml}
+      ${disclosure("openalex-guide", "How to sign in", renderOpenAlexGuide(m))}
+    </div>
+  `;
 }
 
 function renderMcpOption(m: McpInfo): string {
   const isChecked = selectedMcps.has(m.id);
   const installed = m.installed_hosts.map(hostName).join(", ");
-  const hasDirectSelectedHost = m.id === "openalex-mcp" && [...selectedHosts].some((h) => h !== "antigravity");
+  const isMendeley = m.id === "mendeley-mcp";
+  const isOpenAlex = m.id === "openalex-mcp";
   const missingItems =
-    m.missing.length > 0
-      ? m.missing
-      : hasDirectSelectedHost
-        ? [{ kind: "login" as const, name: "Needs a one-time OpenAlex sign-in." }]
-        : [];
+    isMendeley || isOpenAlex
+      ? m.missing.filter((need) => need.kind !== "login")
+      : m.missing;
   return `
     <div class="option ${isChecked ? "checked" : ""}">
       <label>
@@ -1172,6 +1199,8 @@ function renderMcpOption(m: McpInfo): string {
       </label>
       ${missingItems.map((need) => renderMissing(m, need)).join("")}
       ${installed ? `<div class="installed">Installed in ${esc(installed)}</div>` : ""}
+      ${isOpenAlex ? renderOpenAlexInline(m) : ""}
+      ${isMendeley ? renderMendeleyInline() : ""}
     </div>
   `;
 }
@@ -1223,48 +1252,32 @@ function renderMendeleyLoginForm(): string {
     )}`;
 }
 
-// An existing "mendeley" entry already covers mendeley-mcp; adding both loads two servers.
-function alreadyCovered(m: McpInfo): boolean {
-  return m.id === "mendeley-mcp" && Object.keys(state?.mendeley_duplicates || {}).length > 0;
-}
-
-function renderMendeleyPanel(mendeley: McpInfo | undefined): string {
+function renderMendeleyInline(): string {
   if (!state) return "";
   const pre = state.mcp_prereqs;
   const duplicates = Object.entries(state.mendeley_duplicates || {});
   const single = duplicates.filter(([, d]) => !d.both);
   const both = duplicates.filter(([, d]) => d.both);
-  if (!selectedMcps.has("mendeley-mcp") && !pre.mendeley_mcp && !showMendeleyGuide && duplicates.length === 0) return "";
-  const registered = (mendeley?.installed_hosts || []).map(hostName).join(", ");
-  const server = registered
-    ? `<span class="pill ok">Installed</span> <span class="muted">${esc(registered)}</span>`
-    : duplicates.length
-      ? `<span class="pill ok">Installed under another name</span>`
-      : `<span class="pill">Not added to an AI app</span> <span class="muted">Select mendeley-mcp above and apply setup.</span>`;
-  // A login in progress or a failed one must stay visible even when an older login is saved.
-  const collapsed = pre.mendeley_auth && mendeleyLogin.status !== "waiting" && mendeleyLogin.status !== "failed" && !mendeleyStarting;
+  const activeFlow = mendeleyLogin.status === "waiting" || mendeleyLogin.status === "failed" || mendeleyStarting;
+  const summaryLabel = pre.mendeley_auth ? "Log in again or switch account" : "Log in to Mendeley";
+  const formBody = `${pre.mendeley_auth ? "<p>A new login replaces the saved one.</p>" : ""}${renderMendeleyLoginForm()}`;
   return `
-    <section class="card" id="mendeley-login-card">
-      <h3 tabindex="-1">Mendeley Login</h3>
-      <dl class="facts">
-        <div><dt>Server</dt><dd>${server}</dd></div>
-        <div><dt>Account</dt><dd>${pre.mendeley_auth ? `<span class="pill ok">Login saved</span>` : `<span class="pill warn">Not logged in</span>`}</dd></div>
-      </dl>
+    <div class="auth-inline" id="mendeley-login-card">
+      <div class="auth-inline-status">
+        <span class="muted">Account</span>
+        ${pre.mendeley_auth ? `<span class="pill ok">Login saved</span>` : `<span class="pill warn">Not logged in</span>`}
+      </div>
       ${single
         .map(([h, d]) => `<p class="guide-note">${esc(hostName(h))} already runs Mendeley as <code>${esc(d.name)}</code>, so setup skips mendeley-mcp there.</p>`)
         .join("")}
       ${
         both.length
           ? `<div class="banner warn">${both.map(([h, d]) => `${esc(hostName(h))} runs Mendeley twice: <code>${esc(d.name)}</code> and <code>mendeley-mcp</code>.`).join(" ")} Keep one. Your Mendeley login stays.</div>
-             <div class="row mt-2"><button type="button" class="btn" id="btn-remove-duplicate" ${busy ? "disabled" : ""}>Preview Removing mendeley-mcp</button></div>`
+             <div class="row mt-1"><button type="button" class="btn" id="btn-remove-duplicate" ${busy ? "disabled" : ""}>Preview Removing mendeley-mcp</button></div>`
           : ""
       }
-      ${
-        collapsed
-          ? disclosure("mendeley-guide", "Log in again or switch account", `<p>A new login replaces the saved one.</p>${renderMendeleyLoginForm()}`)
-          : renderMendeleyLoginForm()
-      }
-    </section>
+      ${activeFlow ? formBody : disclosure("mendeley-guide", summaryLabel, formBody)}
+    </div>
   `;
 }
 
@@ -1371,10 +1384,13 @@ function renderStage4(): string {
   const installedSkillSet = new Set(state.skills_installed_hosts || []);
   const skillsAvailable = state.skills_source_available !== false;
 
+  const detectedHostSet = new Set(state.detected_hosts || []);
+
   const hostChecks = state.host_catalog
     .map((h) => {
       const isChecked = selectedHosts.has(h.id);
       const notes = [
+        detectedHostSet.has(h.id) ? "Detected" : "",
         MANUAL_CLI_HOSTS.has(h.id) ? "Terminal command" : "",
         installedSkillSet.has(h.id) ? "Skills installed" : "",
       ].filter(Boolean);
@@ -1387,7 +1403,7 @@ function renderStage4(): string {
     .join("");
 
   const mcpGroups = MCP_GROUPS.map((g) => {
-    const items = state!.mcp_catalog.filter((m) => m.status === g.status);
+    const items = state!.mcp_catalog.filter((m) => mcpDisplayGroup(m) === g.status);
     return items.length === 0
       ? ""
       : `<div class="mcp-group" data-mcp-group="${g.status}">
@@ -1425,8 +1441,6 @@ function renderStage4(): string {
     : !previewCurrent
       ? "Preview first to enable Apply Setup."
       : "";
-
-  const mendeleyHtml = renderMendeleyPanel(state.mcp_catalog.find((m) => m.id === "mendeley-mcp"));
 
   return `
     <section class="card">
@@ -1468,7 +1482,6 @@ function renderStage4(): string {
     </section>
     ${renderSetupPreview()}
     ${renderSetupReceipt()}
-    ${mendeleyHtml}
     ${renderUninstall()}
   `;
 }
@@ -1742,6 +1755,7 @@ function render(): void {
     <div class="header">
       <div class="title-block">
         <h1>Sitaka Setup</h1>
+        ${state.current_version ? `<span class="version-tag">v${esc(state.current_version)}</span>` : ""}
       </div>
       <div class="header-actions">
         ${transport.mode === "standalone" ? `<button type="button" class="btn ghost" id="btn-toggle-theme" ${busy ? "disabled" : ""}>${themeBtnLabel}</button>` : ""}
@@ -1757,6 +1771,7 @@ function render(): void {
         )
         .join("")}
     </div>
+    ${renderUpdateBanner()}
     ${banner ? `<div class="banner ${banner.kind}" role="${banner.kind === "err" ? "alert" : "status"}" aria-live="${banner.kind === "err" ? "assertive" : "polite"}">${esc(banner.text)}</div>` : ""}
     <div id="wizard-tabpanel" role="tabpanel" aria-labelledby="tab-${activeTab}">
       ${body}
@@ -2013,15 +2028,6 @@ function bindEvents(): void {
   });
   bindUninstall();
   bindMendeleyLogin();
-
-  root.querySelector("#btn-show-mendeley")?.addEventListener("click", () => {
-    showMendeleyGuide = true;
-    openDetails.add("mendeley-guide");
-    render();
-    const heading = root.querySelector<HTMLElement>("#mendeley-login-card h3");
-    heading?.scrollIntoView({ block: "start" });
-    heading?.focus({ preventScroll: true });
-  });
 
   root.querySelector("#btn-retry-init")?.addEventListener("click", () => {
     banner = null;
@@ -2469,7 +2475,7 @@ function bindEvents(): void {
 
   root.querySelector("#btn-mcp-select-all")?.addEventListener("click", () => {
     if (!state) return;
-    state.mcp_catalog.filter((m) => !alreadyCovered(m)).forEach((m) => selectedMcps.add(m.id));
+    state.mcp_catalog.forEach((m) => selectedMcps.add(m.id));
     stage4ApplyResult = null;
     render();
   });
@@ -2477,7 +2483,7 @@ function bindEvents(): void {
   root.querySelector("#btn-mcp-select-ready")?.addEventListener("click", () => {
     if (!state) return;
     selectedMcps.clear();
-    state.mcp_catalog.filter((m) => m.status === "ready" && !alreadyCovered(m)).forEach((m) => selectedMcps.add(m.id));
+    state.mcp_catalog.filter((m) => mcpDisplayGroup(m) === "ready").forEach((m) => selectedMcps.add(m.id));
     stage4ApplyResult = null;
     render();
   });
@@ -2675,7 +2681,11 @@ function createMcpTransport(): WizardTransport {
       return { canOpenLinks: Boolean(caps?.openLinks) };
     },
     async callTool(name, args) {
-      const res = await app.callServerTool({ name, arguments: args });
+      const slowTools = name === "setup_wizard_apply_mcp" || name === "setup_wizard_mendeley_login";
+      const res = await app.callServerTool(
+        { name, arguments: args },
+        slowTools ? { timeout: 180_000 } : undefined,
+      );
       return parseToolPayload(
         res as { structuredContent?: unknown; content?: Array<{ type: string; text?: string }> },
       );

@@ -1305,6 +1305,47 @@ def test_install_mendeley_mcp_uses_isolated_venv_and_reports_pip_failure(tmp_pat
     assert "sekret" not in str(exc_info.value)
 
 
+def test_install_pubmed_and_mendeley_mcp_fast_path_skips_network_when_already_pinned(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # 1. pubmed-mcp already at exact pinned commit with venv + mcp dist-info + server.py
+    pm_dir = tmp_path / "pubmed-mcp"
+    (pm_dir / ".git").mkdir(parents=True)
+    pm_server = pm_dir / "server.py"
+    pm_server.write_text("# ok\n", encoding="utf-8")
+    pm_py = pm_dir / ".venv" / ("Scripts/python.exe" if setup_core.os.name == "nt" else "bin/python")
+    pm_py.parent.mkdir(parents=True)
+    pm_py.write_text("", encoding="utf-8")
+    (pm_dir / ".venv" / "Lib" / "site-packages" / "mcp-1.9.0.dist-info").mkdir(parents=True)
+
+    pm_cmds: list[list[str]] = []
+
+    def fake_pm_run(cmd, *args, **kwargs):
+        pm_cmds.append([str(c) for c in cmd])
+        if "rev-parse" in cmd:
+            return setup_core.subprocess.CompletedProcess(cmd, 0, stdout=setup_core.PUBMED_MCP_COMMIT + "\n", stderr="")
+        raise AssertionError(f"Unexpected network/install command on already-pinned pubmed-mcp: {cmd}")
+
+    monkeypatch.setattr(setup_core.subprocess, "run", fake_pm_run)
+    assert setup_core.install_pubmed_mcp(pm_dir, quiet=True) == (pm_py.resolve(), pm_server.resolve())
+    assert len(pm_cmds) == 1 and "rev-parse" in pm_cmds[0]
+
+    # 2. mendeley-mcp already at exact pinned version 0.9.0
+    mn_dir = tmp_path / "mendeley-mcp"
+    mn_srv, mn_auth = setup_core.mendeley_mcp_paths(mn_dir)
+    mn_srv.parent.mkdir(parents=True)
+    mn_srv.write_text("", encoding="utf-8")
+    mn_auth.write_text("", encoding="utf-8")
+    (mn_dir / ".venv" / "Lib" / "site-packages" / "mendeley_mcp-0.9.0.dist-info").mkdir(parents=True)
+
+    monkeypatch.setattr(
+        setup_core.subprocess,
+        "run",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("pip must not run when mendeley-mcp==0.9.0 is installed")),
+    )
+    assert setup_core.install_mendeley_mcp(mn_dir, quiet=True) == (mn_srv, mn_auth)
+
+
 def test_stage4_skips_mendeley_where_it_already_runs_and_never_logs_in(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     cfg = tmp_path / ".gemini" / "config" / "mcp_config.json"

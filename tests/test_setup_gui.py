@@ -615,13 +615,32 @@ def test_resolve_assets_root_falls_back_to_wheel_assets_dir(
 
 def test_wizard_bundle_renders_mendeley_login_card() -> None:
     source = (Path(__file__).resolve().parents[1] / "ui" / "setup-wizard" / "main.ts").read_text(encoding="utf-8")
-    assert "${mendeleyHtml}" in source, "login card must be inserted into the Stage 4 markup"
+    css = (Path(__file__).resolve().parents[1] / "ui" / "setup-wizard" / "styles.css").read_text(encoding="utf-8")
+    assert "renderOpenAlexInline(m)" in source, "OpenAlex auth status and guide must render inline"
+    assert "renderMendeleyInline()" in source, "Mendeley login must render inline inside the mendeley-mcp option"
+    assert "renderMendeleyPanel" not in source, "Detached bottom Mendeley Login card must be removed"
+    assert "option-expanded" not in source and "option-expanded" not in css, (
+        "Needs Login / Auth must stay 1-column instead of toggling grid span"
+    )
+    assert 'data-mcp-group="needs_login"' in css, "CSS must stack Needs Login / Auth group in 1 column"
+    assert "auth-inline" in source and "auth-inline" in css
+    assert 'new Set(["openalex-mcp", "mendeley-mcp"])' in source, "openalex-mcp and mendeley-mcp must share the auth group"
+    assert "Will install:" in source and "Installed:" in source, "Update banner must show installed and target versions"
+    assert "—" not in source, "UI copy must not contain em dashes"
+
     bundle = (Path(setup_core.__file__).parent / "ui" / "setup_wizard.html").read_text(encoding="utf-8")
     assert "mendeley-login-card" in bundle and "mendeley_login_command" in bundle
     for text in (source, bundle):
         assert "11 Sitaka command skills" not in text
         for marker in ("btn-mcp-select-ready", "btn-preview-uninstall", "btn-apply-uninstall", "Needs Login / Auth"):
             assert marker in text, marker
+
+
+def test_wizard_state_exposes_current_version(tmp_path: Path) -> None:
+    from sitaka_research import __version__
+
+    state = setup_core.get_wizard_state(env_path=tmp_path / ".env")
+    assert state["current_version"] == __version__
 
 
 def test_session_cookie_tolerates_unrelated_localhost_cookies_with_brackets(tmp_path: Path) -> None:

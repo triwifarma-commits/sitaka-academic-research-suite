@@ -186,6 +186,23 @@ h4 {
   font-weight: 600;
 }
 
+.title-block {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.version-tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--sitaka-bg-control);
+  color: var(--sitaka-text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
 .header-actions {
   display: flex;
   gap: 4px;
@@ -735,11 +752,16 @@ details[open] > summary::before {
 .option-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 8px;
 }
 
 .option-grid.compact {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.mcp-group[data-mcp-group="needs_login"] .option-grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .mcp-group + .mcp-group {
@@ -762,6 +784,29 @@ details[open] > summary::before {
 
 .option.checked {
   border-color: var(--sitaka-info-border);
+}
+
+.auth-inline {
+  margin-top: 2px;
+  padding: 10px 14px 12px 38px;
+  border-top: 1px solid var(--sitaka-border-subtle);
+}
+
+.auth-inline-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.auth-inline > .tech-details {
+  margin-top: 6px;
+}
+
+.auth-inline .tech-details > .details-body > p,
+.auth-inline .tech-details > .details-body > ol,
+.auth-inline .tech-details > .details-body > ul {
+  max-width: 72ch;
 }
 
 .option label {
@@ -940,6 +985,10 @@ details[open] > summary::before {
   .key-row > .details-body {
     padding-left: 16px;
   }
+
+  .auth-inline {
+    padding-left: 12px;
+  }
 }
 
 .update-banner {
@@ -959,6 +1008,14 @@ details[open] > summary::before {
 .update-banner-body {
   min-width: 240px;
   flex: 1 1 320px;
+}
+
+.update-banner-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 4px;
+  font-size: 12.5px;
 }
 
 .update-banner-cmd {

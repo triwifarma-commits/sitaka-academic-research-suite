@@ -23,6 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, Optional
 
+from . import __version__
 from .config import (
     BRANCH_MODE_OPTIONS,
     PROVIDER_SPECS,
@@ -707,10 +708,48 @@ def _format_quiet_stderr(res: object) -> str:
     return f": {tail}" if tail else ""
 
 
+def _venv_has_dist(venv_dir: Path, dist_glob: str) -> bool:
+    """Return True when an isolated venv already contains a matching dist-info directory."""
+    return any(venv_dir.glob(f"Lib/site-packages/{dist_glob}")) or any(
+        venv_dir.glob(f"lib/python*/site-packages/{dist_glob}")
+    )
+
+
+def _find_pubmed_server_py(install_dir: Path) -> Optional[Path]:
+    server_py = install_dir / "server.py"
+    if server_py.is_file():
+        return server_py
+    candidates = [
+        p
+        for p in install_dir.rglob("server.py")
+        if ".venv" not in p.parts and "site-packages" not in p.parts and p.is_file()
+    ]
+    return candidates[0] if candidates else None
+
+
 def install_pubmed_mcp(target_dir: Optional[Path] = None, *, quiet: bool = False) -> tuple[Path, Path]:
     """Clone aeghnnsw/pubmed-mcp and install it into an isolated venv."""
     install_dir = target_dir or (Path.home() / ".sitaka" / "mcp-servers" / "pubmed-mcp")
     install_dir.parent.mkdir(parents=True, exist_ok=True)
+    venv_dir = install_dir / ".venv"
+    venv_python = (
+        venv_dir / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else venv_dir / "bin" / "python"
+    )
+
+    if (install_dir / ".git").exists() and venv_python.is_file() and _venv_has_dist(venv_dir, "mcp-*.dist-info"):
+        existing_server = _find_pubmed_server_py(install_dir)
+        if existing_server is not None:
+            head_res = subprocess.run(
+                ["git", "-C", str(install_dir), "rev-parse", "HEAD"],
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            if head_res.returncode == 0 and (head_res.stdout or "").strip().lower() == PUBMED_MCP_COMMIT.lower():
+                return venv_python.resolve(), existing_server.resolve()
 
     if (install_dir / ".git").exists():
         fetch_res = _run_pubmed_cmd(
@@ -813,6 +852,14 @@ def install_mendeley_mcp(target_dir: Optional[Path] = None, *, quiet: bool = Fal
     server_bin, auth_bin = mendeley_mcp_paths(target_dir)
     venv_dir = server_bin.parent.parent
     venv_python = server_bin.with_name("python.exe" if os.name == "nt" else "python")
+    pinned_ver = MENDELEY_MCP_SPEC.partition("==")[2].strip()
+    if (
+        server_bin.is_file()
+        and auth_bin.is_file()
+        and pinned_ver
+        and _venv_has_dist(venv_dir, f"mendeley_mcp-{pinned_ver}.dist-info")
+    ):
+        return server_bin, auth_bin
     if not venv_python.exists():
         venv_dir.parent.mkdir(parents=True, exist_ok=True)
         res = _run_pubmed_cmd([sys.executable, "-m", "venv", str(venv_dir)], quiet=quiet)
@@ -2080,6 +2127,7 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
         "mendeley_duplicates": find_mendeley_duplicates(list(VALID_HOSTS)),
         "global_cli_available": shutil.which("sitaka-research") is not None,
         "detected_hosts": detect_installed_hosts(),
+        "current_version": __version__,
         "update": check_for_update(),
         "skills_source_available": (resolve_assets_root() / "SKILL.md").is_file(),
         "skills_installed_hosts": skills_installed_hosts,
