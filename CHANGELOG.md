@@ -6,11 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-23
+
 ### Added
 - **OpenAlex POST-only MCP bridge (`sitaka-research openalex-bridge`):** Built-in async stdio proxy (`serve`, `login`, `status`, `logout`) with OAuth 2.1 PKCE, dynamic client registration, and automatic token refresh so Antigravity connects to `https://mcp.openalex.org/mcp` without hitting the upstream `GET /mcp` empty SSE stream bug (`ourresearch/openalex-mcp-server#3`).
 
 ### Changed
 - **Stage 4 Antigravity setup for `openalex-mcp`:** Automatically routes `openalex-mcp` through `sitaka-research openalex-bridge` on Antigravity (and updates Setup Wizard sign-in instructions) while keeping direct remote Streamable HTTP for all other AI hosts.
+
+### Fixed
+- **Standalone Setup Wizard cookie parsing:** Added a fallback parser for `sitaka_sid` so unrelated `127.0.0.1` cookies containing bracket characters (e.g., `bad[key]=1`) no longer break session validation.
+- **OpenAlex bridge token & logout hardening:** Create OAuth token temp files atomically with `0600` permissions on POSIX (`os.open`) and allow `sitaka-research openalex-bridge logout` to clear tokens without depending on `OPENALEX_MCP_URL` validation.
+- **Source distribution assets:** Include `docs/assets/*.svg` in `MANIFEST.in` so sdist test suites have full banner asset parity.
 
 ## [1.3.0] - 2026-12-22
 

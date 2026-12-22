@@ -622,3 +622,19 @@ def test_wizard_bundle_renders_mendeley_login_card() -> None:
         assert "11 Sitaka command skills" not in text
         for marker in ("btn-mcp-select-ready", "btn-preview-uninstall", "btn-apply-uninstall", "Needs Login / Auth"):
             assert marker in text, marker
+
+
+def test_session_cookie_tolerates_unrelated_localhost_cookies_with_brackets(tmp_path: Path) -> None:
+    server = setup_gui.StandaloneWizardServer(env_path=tmp_path / ".env", auto_shutdown=False)
+    thread = _start_server(server)
+    try:
+        cookie = _bootstrap_session(server)
+        status, _, _ = _http_request(server.port, "GET", "/", headers={"Cookie": f"bad[key]=1; {cookie}"})
+        assert status == 200
+
+        status_bad, _, _ = _http_request(server.port, "GET", "/", headers={"Cookie": "bad[key]=1; sitaka_sid=wrong"})
+        assert status_bad == 403
+    finally:
+        server.request_shutdown()
+        thread.join(timeout=3)
+        server.server_close()

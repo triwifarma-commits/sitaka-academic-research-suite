@@ -669,3 +669,18 @@ def test_cli_login_no_browser_json_prints_url_to_stderr_and_handles_http_error(
     assert rc_err == 1
     err_captured = capsys.readouterr()
     assert "network timeout" in json.loads(err_captured.out)["error"]
+
+
+def test_cli_logout_succeeds_even_with_invalid_openalex_mcp_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token_file = tmp_path / "openalex_oauth.json"
+    save_tokens({"access_token": "tok_to_remove", "expires_at": time.time() + 3600.0}, token_file)
+    monkeypatch.setenv("SITAKA_OPENALEX_OAUTH_PATH", str(token_file))
+    monkeypatch.setenv("OPENALEX_MCP_URL", "http://invalid-non-https.example/mcp")
+
+    rc = cli.main(["openalex-bridge", "logout", "--json"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == {"removed": True, "token_path": str(token_file)}
+    assert not token_file.exists()

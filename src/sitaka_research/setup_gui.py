@@ -553,11 +553,17 @@ class _WizardRequestHandler(BaseHTTPRequestHandler):
         try:
             cookie.load(raw_cookie)
         except Exception:  # noqa: BLE001
-            return False
+            cookie = SimpleCookie()
         morsel = cookie.get("sitaka_sid")
-        if morsel is None or not morsel.value:
-            return False
-        return secrets.compare_digest(morsel.value, self.server.session_cookie)
+        if morsel is not None and morsel.value:
+            return secrets.compare_digest(morsel.value, self.server.session_cookie)
+        # Fallback when unrelated localhost cookies contain non-RFC token chars (e.g. '[' or ']').
+        for part in raw_cookie.split(";"):
+            name, sep, val = part.partition("=")
+            if sep and name.strip() == "sitaka_sid":
+                cleaned = val.strip().strip('"')
+                return bool(cleaned) and secrets.compare_digest(cleaned, self.server.session_cookie)
+        return False
 
     def _send_security_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")

@@ -20,6 +20,7 @@ from .openalex_bridge import (
     DEFAULT_LOGIN_TIMEOUT_SECONDS,
     OpenAlexBridgeError,
     clear_tokens,
+    default_token_path,
     get_openalex_bridge_status,
     login_openalex_bridge,
     run_openalex_bridge_stdio,
@@ -744,7 +745,7 @@ def cmd_openalex_bridge(
             removed = clear_tokens(token_path=token_file)
         except (OSError, OpenAlexBridgeError) as exc:
             return _emit_error(str(exc), as_json=as_json, prefix="OpenAlex bridge logout error")
-        payload = {"removed": removed, "token_path": str(token_file or get_openalex_bridge_status()["token_path"])}
+        payload = {"removed": removed, "token_path": str(token_file or default_token_path())}
         if as_json:
             print(json.dumps(payload, indent=2, ensure_ascii=False))
             return 0

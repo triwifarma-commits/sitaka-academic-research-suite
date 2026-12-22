@@ -2,7 +2,7 @@
 .SYNOPSIS
     1-line Windows installer for Sitaka Academic Research Suite.
 .EXAMPLE
-    irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.0/install.ps1 | iex
+    irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.ps1 | iex
 #>
 [CmdletBinding()]
 param(
@@ -14,7 +14,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$DefaultRef = "v1.3.0"
+$DefaultRef = "v1.3.1"
 
 if ($Help) {
     Write-Host @"

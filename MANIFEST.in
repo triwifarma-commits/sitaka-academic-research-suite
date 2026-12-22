@@ -2,7 +2,7 @@ include LICENSE THIRD_PARTY_NOTICES.md README.md SKILL.md SECURITY.md CHANGELOG.
 recursive-include skills *.md *.py *.csl *.json *.yaml *.yml *.txt
 recursive-include gsd *.md *.json *.yaml *.yml *.txt
 recursive-include mcp *.json *.md *.svg
-recursive-include docs *.md
+recursive-include docs *.md *.svg
 recursive-include tests *.py
 exclude .env mcp/sitaka-mcp-bundle.json
 global-exclude .env .env.* *.bak *.bak.* *.pem *.key *.p12 *.pfx id_rsa* credentials*.json *.sqlite* *.db *.py[cod] __pycache__ .DS_Store Thumbs.db

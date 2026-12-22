@@ -173,7 +173,11 @@ def _write_tokens_atomic(data: dict[str, Any], path: Path) -> Path:
     tmp_path = path.parent / f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     try:
-        tmp_path.write_text(payload, encoding="utf-8")
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
         if os.name != "nt":
             with contextlib.suppress(OSError):
                 os.chmod(tmp_path, 0o600)
