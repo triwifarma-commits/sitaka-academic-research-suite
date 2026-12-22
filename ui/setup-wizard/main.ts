@@ -37,6 +37,8 @@ interface McpInfo {
   note: string;
   installed_hosts: string[];
   venv_installed: boolean;
+  antigravity_transport?: "bridge" | "direct" | null;
+  bridge_authenticated?: boolean;
 }
 
 interface UninstallResult {
@@ -1098,12 +1100,26 @@ function renderOpenAlexGuide(m: McpInfo): string {
   const hosts = [...new Set([...m.installed_hosts, ...selectedHosts])];
   const known = hosts.filter((h) => MCP_SIGN_IN[h]);
   const others = hosts.filter((h) => !MCP_SIGN_IN[h]);
+  const agLegacyDirect = m.antigravity_transport === "direct";
+  const step1 = agLegacyDirect
+    ? "Antigravity currently uses the legacy direct OpenAlex URL. Select <strong>openalex-mcp</strong>, click <strong>Apply Setup</strong> to switch Antigravity to the local bridge, then restart Antigravity"
+    : m.installed_hosts.length
+      ? "Restart your AI app"
+      : "Select openalex-mcp, apply setup, then restart your AI app";
+  const renderHostStep = (h: string): string => {
+    if (h === "antigravity" && m.bridge_authenticated) {
+      return agLegacyDirect
+        ? "bridge token is already saved — after re-applying setup above, restart <code>openalex-mcp</code> from <strong>Plugins</strong>."
+        : "bridge token is already saved — restart <code>openalex-mcp</code> from <strong>Plugins</strong> if needed.";
+    }
+    return MCP_SIGN_IN[h];
+  };
   return `
     <ol class="tech-list">
-      <li>${m.installed_hosts.length ? "Restart your AI app" : "Select openalex-mcp, apply setup, then restart your AI app"}.</li>
+      <li>${step1}.</li>
       <li>Start the sign-in in each app:
         <ul class="tech-list">
-          ${known.map((h) => `<li>${esc(hostName(h))}: ${MCP_SIGN_IN[h]}</li>`).join("")}
+          ${known.map((h) => `<li>${esc(hostName(h))}: ${renderHostStep(h)}</li>`).join("")}
           ${others.length || !hosts.length ? `<li>${esc(others.map(hostName).join(", ") || "Your app")}: open its MCP settings and choose the sign-in button next to openalex-mcp.</li>` : ""}
         </ul>
       </li>
@@ -1138,6 +1154,13 @@ function renderMissing(m: McpInfo, need: McpInfo["missing"][number]): string {
 function renderMcpOption(m: McpInfo): string {
   const isChecked = selectedMcps.has(m.id);
   const installed = m.installed_hosts.map(hostName).join(", ");
+  const hasDirectSelectedHost = m.id === "openalex-mcp" && [...selectedHosts].some((h) => h !== "antigravity");
+  const missingItems =
+    m.missing.length > 0
+      ? m.missing
+      : hasDirectSelectedHost
+        ? [{ kind: "login" as const, name: "Needs a one-time OpenAlex sign-in." }]
+        : [];
   return `
     <div class="option ${isChecked ? "checked" : ""}">
       <label>
@@ -1147,7 +1170,7 @@ function renderMcpOption(m: McpInfo): string {
           <span class="muted">${esc(ACADEMIC_MCP_DESCRIPTIONS[m.id] || m.description)}${m.note ? ` ${esc(m.note)}` : ""}</span>
         </span>
       </label>
-      ${m.missing.map((need) => renderMissing(m, need)).join("")}
+      ${missingItems.map((need) => renderMissing(m, need)).join("")}
       ${installed ? `<div class="installed">Installed in ${esc(installed)}</div>` : ""}
     </div>
   `;

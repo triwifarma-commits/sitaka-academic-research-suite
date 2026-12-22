@@ -1730,12 +1730,39 @@ def test_stage4_openalex_mcp_uses_bridge_for_antigravity_only(tmp_path: Path, mo
         "url": "https://mcp.openalex.org/mcp",
     }
 
-    # Readiness flips from needs_login to ready once bridge token exists
-    assert setup_core.mcp_readiness("openalex-mcp", {})["status"] == "needs_login"
+    # Readiness stays needs_login when multi-host (antigravity + claude), and becomes ready only for antigravity-only bridge
+    assert setup_core.mcp_readiness("openalex-mcp", {}, installed_hosts=["antigravity"])["status"] == "needs_login"
     oa_tok = tmp_path / ".sitaka" / "openalex_oauth.json"
     oa_tok.parent.mkdir(parents=True, exist_ok=True)
     oa_tok.write_text(json.dumps({"access_token": "tok_123", "refresh_token": "ref_456"}), encoding="utf-8")
-    assert setup_core.mcp_readiness("openalex-mcp", {})["status"] == "ready"
+    assert setup_core.antigravity_openalex_transport() == "bridge"
+    assert setup_core.mcp_readiness("openalex-mcp", {}, installed_hosts=["antigravity"])["status"] == "ready"
+    assert setup_core.mcp_readiness("openalex-mcp", {}, installed_hosts=["antigravity", "claude"])["status"] == "needs_login"
+    assert setup_core.mcp_readiness("openalex-mcp", {}, installed_hosts=["claude"])["status"] == "needs_login"
+
+    # Legacy Antigravity direct serverUrl entry must NOT be marked ready even with bridge token
+    ag_cfg_path = tmp_path / ".gemini" / "config" / "mcp_config.json"
+    ag_cfg_path.write_text(
+        json.dumps({"mcpServers": {"openalex-mcp": {"serverUrl": "https://mcp.openalex.org/mcp"}}}),
+        encoding="utf-8",
+    )
+    assert setup_core.antigravity_openalex_transport() == "direct"
+    legacy_readiness = setup_core.mcp_readiness("openalex-mcp", {}, installed_hosts=["antigravity"])
+    assert legacy_readiness["status"] == "needs_login"
+    assert "legacy direct" in legacy_readiness["missing"][0]["name"]
+
+
+def test_resolve_sitaka_python_preserves_venv_path_without_resolving_symlink(tmp_path: Path, monkeypatch) -> None:
+    venv_dir = tmp_path / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    venv_dir.mkdir(parents=True, exist_ok=True)
+    venv_py = venv_dir / ("python.exe" if os.name == "nt" else "python")
+    venv_py.write_text("", encoding="utf-8")
+
+    # Ensure Path.resolve() is not used to dereference the venv interpreter symlink
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: Path("/usr/bin/python3.11"))
+    resolved = setup_core._resolve_sitaka_python(repo_root=tmp_path)
+    assert resolved == os.path.abspath(str(venv_py))
+    assert ".venv" in resolved
 
 
 def test_stage4_cli_dry_run_shows_openalex_bridge_for_antigravity_and_ui_synced(
@@ -1758,3 +1785,4 @@ def test_stage4_cli_dry_run_shows_openalex_bridge_for_antigravity_and_ui_synced(
         Path(__file__).resolve().parents[1] / "src" / "sitaka_research" / "ui" / "setup_wizard.html"
     ).read_text(encoding="utf-8")
     assert "sitaka-research openalex-bridge login" in ui_html
+    assert "legacy direct OpenAlex URL" in ui_html

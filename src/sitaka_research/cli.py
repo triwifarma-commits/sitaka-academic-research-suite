@@ -740,7 +740,10 @@ def cmd_openalex_bridge(
         return 0 if status.get("authenticated") else 1
 
     if action == "logout":
-        removed = clear_tokens(token_path=token_file)
+        try:
+            removed = clear_tokens(token_path=token_file)
+        except (OSError, OpenAlexBridgeError) as exc:
+            return _emit_error(str(exc), as_json=as_json, prefix="OpenAlex bridge logout error")
         payload = {"removed": removed, "token_path": str(token_file or get_openalex_bridge_status()["token_path"])}
         if as_json:
             print(json.dumps(payload, indent=2, ensure_ascii=False))
@@ -756,7 +759,9 @@ def cmd_openalex_bridge(
             return _emit_error("--timeout must be a positive integer.", as_json=as_json, prefix="OpenAlex bridge error")
 
         def _show_url(url: str) -> None:
-            if not as_json:
+            if as_json:
+                print(f"OpenAlex OAuth authorization URL: {url}", file=sys.stderr, flush=True)
+            else:
                 console.print(
                     "[bold]OpenAlex OAuth sign-in:[/bold] Approve access in your browser "
                     "(if it did not open automatically, copy this URL):",
@@ -771,7 +776,7 @@ def cmd_openalex_bridge(
                 timeout=timeout,
                 on_authorize_url=_show_url,
             )
-        except (ValueError, OpenAlexBridgeError) as exc:
+        except (ValueError, OSError, OpenAlexBridgeError) as exc:
             return _emit_error(str(exc), as_json=as_json, prefix="OpenAlex bridge login error")
 
         if as_json:

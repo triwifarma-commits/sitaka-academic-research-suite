@@ -969,6 +969,33 @@ def check_openalex_bridge_auth_status() -> bool:
     )
 
 
+def antigravity_openalex_transport() -> Optional[str]:
+    """Return Antigravity's registered openalex-mcp transport: 'bridge', 'direct', or None."""
+    cfg_path = _json_host_path("antigravity")
+    if cfg_path is None:
+        return None
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict):
+        return None
+    entry = servers.get("openalex-mcp")
+    if not isinstance(entry, dict):
+        return None
+    if "serverUrl" in entry or "url" in entry:
+        return "direct"
+    args = entry.get("args")
+    if isinstance(entry.get("command"), str) and isinstance(args, list) and any(
+        isinstance(a, str) and "openalex-bridge" in a for a in args
+    ):
+        return "bridge"
+    return "direct"
+
+
 def _active_codex_mcps() -> dict[str, str]:
     """Return active {server_name: command} entries from ~/.codex/config.toml (stdlib line match)."""
     cfg_path = Path.home() / ".codex" / "config.toml"
@@ -1079,7 +1106,7 @@ def _resolve_sitaka_python(repo_root: Optional[Path] = None) -> str:
         else root / ".venv" / "bin" / "python"
     )
     if venv_python.is_file():
-        return str(venv_python.resolve())
+        return os.path.abspath(str(venv_python))
     return sys.executable
 
 
@@ -1493,7 +1520,13 @@ MCP_REQUIREMENTS: dict[str, dict[str, str]] = {
 }
 
 
-def mcp_readiness(mcp_id: str, env_map: dict[str, str]) -> dict[str, Any]:
+def mcp_readiness(
+    mcp_id: str,
+    env_map: dict[str, str],
+    *,
+    installed_hosts: Optional[list[str]] = None,
+    antigravity_transport: Optional[str] = None,
+) -> dict[str, Any]:
     """Classify one MCP as ready, needs_tool, needs_key, or needs_login. Never returns key values."""
     req = MCP_REQUIREMENTS.get(mcp_id, {})
     missing: list[dict[str, str]] = []
@@ -1501,11 +1534,30 @@ def mcp_readiness(mcp_id: str, env_map: dict[str, str]) -> dict[str, Any]:
         missing.append({"kind": "tool", "name": req["tool"]})
     if "key" in req and not is_valid_env_value(env_map.get(req["key"])):
         missing.append({"kind": "key", "name": req["key"]})
-    if "login" in req and not (
-        (mcp_id == "mendeley-mcp" and check_mendeley_auth_status())
-        or (mcp_id == "openalex-mcp" and check_openalex_bridge_auth_status())
-    ):
-        missing.append({"kind": "login", "name": req["login"]})
+    if "login" in req:
+        if mcp_id == "mendeley-mcp":
+            if not check_mendeley_auth_status():
+                missing.append({"kind": "login", "name": req["login"]})
+        elif mcp_id == "openalex-mcp":
+            hosts = list(installed_hosts or [])
+            ag_transport = antigravity_transport if antigravity_transport is not None else antigravity_openalex_transport()
+            antigravity_only_bridge = (
+                hosts == ["antigravity"]
+                and ag_transport == "bridge"
+                and check_openalex_bridge_auth_status()
+            )
+            if not antigravity_only_bridge:
+                if "antigravity" in hosts and ag_transport == "direct":
+                    missing.append(
+                        {
+                            "kind": "login",
+                            "name": "Antigravity uses legacy direct OpenAlex URL; re-apply setup to switch to the local bridge.",
+                        }
+                    )
+                else:
+                    missing.append({"kind": "login", "name": req["login"]})
+        else:
+            missing.append({"kind": "login", "name": req["login"]})
     return {
         "status": f"needs_{missing[0]['kind']}" if missing else "ready",
         "missing": missing,
@@ -1992,6 +2044,8 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
 
     env_map = _extract_mcp_env_map(lines)
     mcps_by_host = {h: installed_mcps(h) for h in VALID_HOSTS}
+    oa_ag_transport = antigravity_openalex_transport()
+    oa_bridge_auth = check_openalex_bridge_auth_status()
     skills_status = get_skills_install_status()
     skills_installed_hosts = [h for h, installed in skills_status.items() if installed]
 
@@ -2035,9 +2089,22 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
                 "id": mid,
                 "template": fname,
                 "description": MCP_DESCRIPTIONS.get(mid, ""),
-                **mcp_readiness(mid, env_map),
+                **mcp_readiness(
+                    mid,
+                    env_map,
+                    installed_hosts=[h for h, ids in mcps_by_host.items() if mid in ids],
+                    antigravity_transport=oa_ag_transport if mid == "openalex-mcp" else None,
+                ),
                 "installed_hosts": [h for h, ids in mcps_by_host.items() if mid in ids],
                 "venv_installed": mid in MCP_VENV_IDS and _mcp_install_dir(mid).is_dir(),
+                **(
+                    {
+                        "antigravity_transport": oa_ag_transport,
+                        "bridge_authenticated": oa_bridge_auth,
+                    }
+                    if mid == "openalex-mcp"
+                    else {}
+                ),
             }
             for mid, fname in MCP_TEMPLATE_FILES.items()
         ],

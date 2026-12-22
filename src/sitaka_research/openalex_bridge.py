@@ -120,9 +120,51 @@ def load_tokens(token_path: Optional[Path] = None) -> Optional[dict[str, Any]]:
     return raw if isinstance(raw, dict) else None
 
 
-def save_tokens(data: dict[str, Any], token_path: Optional[Path] = None) -> Path:
-    """Atomically save OAuth tokens with restrictive file permissions on POSIX."""
-    path = token_path or default_token_path()
+def _token_generation(data: Optional[dict[str, Any]]) -> int:
+    """Return the monotonic generation integer stored in a token dict (default 0)."""
+    if not isinstance(data, dict):
+        return 0
+    raw = data.get("token_generation")
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
+
+
+@contextlib.contextmanager
+def _token_file_lock(token_path: Path):
+    """Acquire an advisory cross-process file lock for token persistence."""
+    token_path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        with contextlib.suppress(OSError):
+            os.chmod(token_path.parent, 0o700)
+    lock_path = token_path.parent / f".{token_path.name}.lock"
+    with open(lock_path, "a+b") as lock_file:
+        if os.name == "nt":
+            import msvcrt
+
+            lock_file.seek(0, os.SEEK_END)
+            if lock_file.tell() == 0:
+                lock_file.write(b"\0")
+                lock_file.flush()
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock_file.seek(0)
+                with contextlib.suppress(OSError):
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def _write_tokens_atomic(data: dict[str, Any], path: Path) -> Path:
+    """Atomically write token JSON to disk without acquiring the cross-process lock."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
         with contextlib.suppress(OSError):
@@ -143,14 +185,25 @@ def save_tokens(data: dict[str, Any], token_path: Optional[Path] = None) -> Path
     return path
 
 
+def save_tokens(data: dict[str, Any], token_path: Optional[Path] = None) -> Path:
+    """Atomically save OAuth tokens with cross-process locking and monotonic generation."""
+    path = token_path or default_token_path()
+    with _token_file_lock(path):
+        existing = load_tokens(path)
+        to_write = dict(data)
+        to_write["token_generation"] = max(_token_generation(existing), _token_generation(to_write)) + 1
+        return _write_tokens_atomic(to_write, path)
+
+
 def clear_tokens(token_path: Optional[Path] = None) -> bool:
     """Delete saved OAuth tokens if present. Returns True if a file was removed."""
     path = token_path or default_token_path()
-    try:
-        path.unlink()
-        return True
-    except FileNotFoundError:
-        return False
+    with _token_file_lock(path):
+        try:
+            path.unlink()
+            return True
+        except FileNotFoundError:
+            return False
 
 
 def check_openalex_bridge_auth_status(token_path: Optional[Path] = None) -> bool:
@@ -221,9 +274,17 @@ def _discover_oauth_metadata(
         f"{origin}/.well-known/oauth-protected-resource{path_suffix}",
         f"{origin}/.well-known/oauth-protected-resource",
     ):
-        resp = client.get(candidate)
+        try:
+            resp = client.get(candidate)
+        except httpx.HTTPError as exc:
+            raise OpenAlexBridgeError(
+                f"OAuth resource metadata discovery failed at {candidate}: {redact_secrets(str(exc))}"
+            ) from exc
         if resp.status_code == 200:
-            body = resp.json()
+            try:
+                body = resp.json()
+            except ValueError as exc:
+                raise OpenAlexBridgeError(f"Invalid OAuth resource metadata JSON from {candidate}: {exc}") from exc
             if isinstance(body, dict):
                 resource_meta = body
                 break
@@ -244,12 +305,20 @@ def _discover_oauth_metadata(
         scope = OPENALEX_OAUTH_SCOPE_DEFAULT
 
     as_url = f"{auth_server}/.well-known/oauth-authorization-server"
-    as_resp = client.get(as_url)
+    try:
+        as_resp = client.get(as_url)
+    except httpx.HTTPError as exc:
+        raise OpenAlexBridgeError(
+            f"OAuth authorization server discovery failed at {as_url}: {redact_secrets(str(exc))}"
+        ) from exc
     if as_resp.status_code != 200:
         raise OpenAlexBridgeError(
             f"OAuth authorization server discovery failed ({as_resp.status_code}) at {as_url}."
         )
-    as_meta = as_resp.json()
+    try:
+        as_meta = as_resp.json()
+    except ValueError as exc:
+        raise OpenAlexBridgeError(f"Invalid OAuth authorization server metadata JSON: {exc}") from exc
     if not isinstance(as_meta, dict):
         raise OpenAlexBridgeError("Invalid OAuth authorization server metadata JSON.")
 
@@ -289,11 +358,17 @@ def _register_dynamic_client(
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
     }
-    resp = client.post(registration_endpoint, json=payload)
+    try:
+        resp = client.post(registration_endpoint, json=payload)
+    except httpx.HTTPError as exc:
+        raise OpenAlexBridgeError(f"OAuth client registration request failed: {redact_secrets(str(exc))}") from exc
     if resp.status_code not in (200, 201):
         detail = redact_secrets(resp.text[:300])
         raise OpenAlexBridgeError(f"OAuth client registration failed (HTTP {resp.status_code}): {detail}")
-    body = resp.json()
+    try:
+        body = resp.json()
+    except ValueError as exc:
+        raise OpenAlexBridgeError(f"OAuth client registration returned invalid JSON: {exc}") from exc
     if not isinstance(body, dict) or not str(body.get("client_id") or "").strip():
         raise OpenAlexBridgeError("OAuth client registration returned no client_id.")
     client_id = str(body["client_id"]).strip()
@@ -347,17 +422,6 @@ class _LoopbackCallbackServer:
                 code = (params.get("code") or [""])[0].strip()
                 iss = (params.get("iss") or [""])[0].strip().rstrip("/")
 
-                if err:
-                    detail = f"{err}: {err_desc}" if err_desc else err
-                    parent.error = f"OpenAlex authorization refused ({detail})."
-                    parent._event.set()
-                    self._send_html(
-                        HTTPStatus.BAD_REQUEST,
-                        "OpenAlex sign-in cancelled",
-                        f"Authorization failed: {detail}. You may close this tab.",
-                    )
-                    return
-
                 if not state or not hmac.compare_digest(state, parent._expected_state):
                     self._send_html(
                         HTTPStatus.BAD_REQUEST,
@@ -371,6 +435,17 @@ class _LoopbackCallbackServer:
                         HTTPStatus.BAD_REQUEST,
                         "Invalid OAuth issuer",
                         "Issuer parameter mismatch. Return to the terminal and try again.",
+                    )
+                    return
+
+                if err:
+                    detail = f"{err}: {err_desc}" if err_desc else err
+                    parent.error = f"OpenAlex authorization refused ({detail})."
+                    parent._event.set()
+                    self._send_html(
+                        HTTPStatus.BAD_REQUEST,
+                        "OpenAlex sign-in cancelled",
+                        f"Authorization failed: {detail}. You may close this tab.",
                     )
                     return
 
@@ -487,16 +562,22 @@ def login_openalex_bridge(
         if client_secret:
             token_form["client_secret"] = client_secret
 
-        token_resp = client.post(
-            meta["token_endpoint"],
-            data=token_form,
-            headers={"Accept": "application/json"},
-        )
+        try:
+            token_resp = client.post(
+                meta["token_endpoint"],
+                data=token_form,
+                headers={"Accept": "application/json"},
+            )
+        except httpx.HTTPError as exc:
+            raise OpenAlexBridgeError(f"OAuth token exchange request failed: {redact_secrets(str(exc))}") from exc
         if token_resp.status_code != 200:
             detail = redact_secrets(token_resp.text[:300])
             raise OpenAlexBridgeError(f"OAuth token exchange failed (HTTP {token_resp.status_code}): {detail}")
 
-        token_body = token_resp.json()
+        try:
+            token_body = token_resp.json()
+        except ValueError as exc:
+            raise OpenAlexBridgeError(f"OAuth token endpoint returned invalid JSON: {exc}") from exc
         if not isinstance(token_body, dict) or not str(token_body.get("access_token") or "").strip():
             raise OpenAlexBridgeError("OAuth token endpoint returned no access_token.")
 
@@ -520,7 +601,10 @@ def login_openalex_bridge(
         if client_secret:
             saved["client_secret"] = client_secret
 
-        save_tokens(saved, target_path)
+        try:
+            save_tokens(saved, target_path)
+        except OSError as exc:
+            raise OpenAlexBridgeError(f"Failed to save OpenAlex OAuth tokens: {exc}") from exc
         return get_openalex_bridge_status(target_path, endpoint=resolved_endpoint)
     finally:
         if owns_client:
@@ -599,7 +683,7 @@ class OpenAlexBridge:
         self._protocol_version: str = DEFAULT_PROTOCOL_VERSION
         self._session_id: Optional[str] = None
         self._in_flight: dict[Any, asyncio.Task[None]] = {}
-        self._cancelled_ids: set[Any] = set()
+        self._cancelled_tasks: set[asyncio.Task[None]] = set()
 
     def _reload_tokens_if_changed(self) -> Optional[dict[str, Any]]:
         try:
@@ -618,6 +702,7 @@ class OpenAlexBridge:
         client: httpx.AsyncClient,
         *,
         force_refresh: bool = False,
+        rejected_token: Optional[str] = None,
     ) -> str:
         async with self._token_lock:
             tokens = self._reload_tokens_if_changed()
@@ -631,9 +716,13 @@ class OpenAlexBridge:
             refresh_token = str(tokens.get("refresh_token") or "").strip()
             raw_exp = tokens.get("expires_at")
             expires_at = float(raw_exp) if isinstance(raw_exp, (int, float)) else 0.0
-            needs_refresh = force_refresh or not access_token or (
-                expires_at > 0 and time.time() >= expires_at - TOKEN_REFRESH_SKEW_SECONDS
-            )
+            skew = TOKEN_REFRESH_SKEW_SECONDS if refresh_token else 0.0
+            is_expired = expires_at > 0 and time.time() >= expires_at - skew
+
+            if force_refresh and rejected_token and access_token and access_token != rejected_token and not is_expired:
+                return access_token
+
+            needs_refresh = force_refresh or not access_token or is_expired
             if not needs_refresh:
                 return access_token
 
@@ -652,6 +741,7 @@ class OpenAlexBridge:
                 )
             token_endpoint = _validate_https_url(token_endpoint_raw, label="OAuth token_endpoint")
             resource_uri = str(tokens.get("resource") or self.endpoint)
+            loaded_gen = _token_generation(tokens)
 
             form: dict[str, str] = {
                 "grant_type": "refresh_token",
@@ -678,7 +768,10 @@ class OpenAlexBridge:
                     "Run 'sitaka-research openalex-bridge login' to sign in again."
                 )
 
-            body = resp.json()
+            try:
+                body = resp.json()
+            except ValueError as exc:
+                raise OpenAlexBridgeError(f"OpenAlex OAuth refresh returned invalid JSON: {exc}") from exc
             if not isinstance(body, dict) or not str(body.get("access_token") or "").strip():
                 raise OpenAlexAuthRequiredError(
                     "OpenAlex OAuth refresh returned no access_token. "
@@ -696,10 +789,35 @@ class OpenAlexBridge:
                 updated["refresh_token"] = str(body["refresh_token"]).strip()
             updated["expires_at"] = new_expires_at
             updated["obtained_at"] = now
-            save_tokens(updated, self.token_path)
-            self._cached_tokens = updated
-            with contextlib.suppress(OSError):
-                self._cached_mtime_ns = self.token_path.stat().st_mtime_ns
+
+            try:
+                with _token_file_lock(self.token_path):
+                    disk_tokens = load_tokens(self.token_path)
+                    if disk_tokens is None:
+                        self._cached_tokens = None
+                        self._cached_mtime_ns = None
+                        raise OpenAlexAuthRequiredError(
+                            "OpenAlex OAuth tokens were cleared during refresh. "
+                            "Run 'sitaka-research openalex-bridge login' to sign in again."
+                        )
+                    if _token_generation(disk_tokens) != loaded_gen:
+                        self._cached_tokens = None
+                        self._cached_mtime_ns = None
+                        disk_access = str(disk_tokens.get("access_token") or "").strip()
+                        if disk_access and (not force_refresh or disk_access != rejected_token):
+                            return disk_access
+                        raise OpenAlexAuthRequiredError(
+                            "OpenAlex OAuth tokens changed during refresh. "
+                            "Run 'sitaka-research openalex-bridge login' to sign in again."
+                        )
+                    updated["token_generation"] = loaded_gen + 1
+                    _write_tokens_atomic(updated, self.token_path)
+            except OSError as exc:
+                raise OpenAlexBridgeError(f"Failed to save refreshed OpenAlex OAuth tokens: {exc}") from exc
+
+            # Reload on the next call; another process may replace the file after saving.
+            self._cached_tokens = None
+            self._cached_mtime_ns = None
             return str(updated["access_token"])
 
     def _build_post_headers(self, access_token: str, *, include_protocol_version: bool) -> dict[str, str]:
@@ -729,9 +847,9 @@ class OpenAlexBridge:
             params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
             target_id = params.get("requestId")
             if target_id is not None:
-                self._cancelled_ids.add(target_id)
                 task = self._in_flight.get(target_id)
                 if task is not None and not task.done():
+                    self._cancelled_tasks.add(task)
                     task.cancel()
             return []
 
@@ -752,7 +870,11 @@ class OpenAlexBridge:
                 headers=self._build_post_headers(access_token, include_protocol_version=include_version),
             )
             if resp.status_code == 401:
-                access_token = await self._ensure_valid_access_token(client, force_refresh=True)
+                access_token = await self._ensure_valid_access_token(
+                    client,
+                    force_refresh=True,
+                    rejected_token=access_token,
+                )
                 resp = await client.post(
                     self.endpoint,
                     json=msg,
@@ -864,17 +986,22 @@ class OpenAlexBridge:
         )
 
         async def _dispatch_request(parsed: dict[str, Any], req_id: Any) -> None:
+            current_task = asyncio.current_task()
             try:
                 async with semaphore:
                     responses = await self.forward_message(parsed, client)
-                if req_id not in self._cancelled_ids:
+                if current_task not in self._cancelled_tasks:
                     for item in responses:
                         await _write_json(item)
             except asyncio.CancelledError:
                 return
             finally:
-                self._in_flight.pop(req_id, None)
-                self._cancelled_ids.discard(req_id)
+                if current_task is not None:
+                    if self._in_flight.get(req_id) is current_task:
+                        self._in_flight.pop(req_id, None)
+                    self._cancelled_tasks.discard(current_task)
+                else:
+                    self._in_flight.pop(req_id, None)
 
         cm: Any = contextlib.redirect_stdout(sys.stderr) if isolate_stdout else contextlib.nullcontext()
         with cm:
