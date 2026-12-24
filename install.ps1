@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-    1-line Windows installer for Sitaka Academic Research Suite.
+    Automated Windows installer for Sitaka Academic Research Suite.
 .EXAMPLE
-    irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.ps1 | iex
+    Invoke-WebRequest -Uri https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.ps1 -OutFile install.ps1
+    powershell -ExecutionPolicy Bypass -File .\install.ps1
 #>
 [CmdletBinding()]
 param(

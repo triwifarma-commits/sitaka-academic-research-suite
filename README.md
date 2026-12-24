@@ -74,21 +74,27 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 ## Quick Start
 
 ### Prerequisites
-- **None for 1-Line Install.** Both `install.ps1` and `install.sh` automatically install Astral [`uv`](https://docs.astral.sh/uv/) (which provides an isolated Python >= 3.10) and launch the **Sitaka Setup Wizard**.
+- **None for Automated Installer.** Both `install.ps1` and `install.sh` automatically install Astral [`uv`](https://docs.astral.sh/uv/) (which provides an isolated Python >= 3.10) and launch the **Sitaka Setup Wizard**.
 - **Optional (only needed if you enable specific companion MCPs in Step 4):**
   - `git` — for `pubmed-mcp` (`aeghnnsw/pubmed-mcp`).
   - [Node.js](https://nodejs.org/) (`npx`) — for `scix-mcp`.
 
-### Option 1: 1-Line Install (Recommended)
+### Option 1: Automated Installer (Recommended)
+
+Download the installer script first, review it if desired, then run it.
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.ps1 | iex
+Invoke-WebRequest -Uri https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.ps1 -OutFile install.ps1
+Get-Content .\install.ps1   # Optional: review before running
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 **macOS / Linux:**
 ```bash
-curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.sh -o install.sh
+less install.sh             # Optional: review before running
+sh ./install.sh
 ```
 
 The installer sets up `uv`, installs `sitaka-research` (engine, 12 Sitaka skills, GSD workflows, and MCP templates), and opens the **Sitaka Setup Wizard**:
@@ -275,8 +281,8 @@ sitaka-academic-research-suite/
 ├── requirements.txt          # Editable install requirement (-e .)
 ├── uv.lock                   # Locked dependency graph
 ├── .env.example              # API key template, 25-provider branch options, & SUPP_AI_DATA_DIR
-├── install.ps1               # 1-line Windows uv bootstrap & setup launcher
-├── install.sh                # 1-line Linux/macOS uv bootstrap & setup launcher
+├── install.ps1               # Automated Windows uv bootstrap & setup launcher
+├── install.sh                # Automated Linux/macOS uv bootstrap & setup launcher
 ├── src/sitaka_research/      # 25-provider engine + SUPP.AI + Shamela + Setup Core + MCP App UI + CLI
 │   ├── __init__.py
 │   ├── py.typed              # PEP 561 typed package marker
