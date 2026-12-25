@@ -107,5 +107,5 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 This repository does **not** redistribute third-party scholarly datasets or external MCP server codebases; users query upstream services directly at runtime under their respective terms:
 
 - **SUPP.AI (Allen Institute for AI):** Supplement–drug interaction API (`https://supp.ai/api`) and optional user-supplied offline dataset snapshots (`SUPP_AI_DATA_DIR`) are provided by the Allen Institute for AI under the **CC BY-NC 4.0** license (`https://supp.ai/`).
-- **Maktabah al-Shamela:** Classical Arabic & Islamic text search and page retrieval (`sitaka-research shamela`, `mcp/shamela-mcp.json`) connect to the official read-only remote MCP endpoint (`https://mcp.shamela.ws`) with canonical links to `https://shamela.ws`.
+- **Maktabah al-Shamela:** Classical Arabic & Islamic text search and page lookup (`sitaka-research shamela`, `mcp/shamela-mcp.json`) connect to the official read-only remote MCP endpoint (`https://mcp.shamela.ws`) with canonical links to `https://shamela.ws`.
 - **mendeley-mcp (`pallaprolus/mendeley-mcp`, MIT):** The Setup Wizard can install the pinned PyPI release into an isolated environment on the user's machine (`mcp/mendeley-mcp.json`, https://github.com/pallaprolus/mendeley-mcp). It connects to the Mendeley API (Elsevier) under the user's own account and developer app.
