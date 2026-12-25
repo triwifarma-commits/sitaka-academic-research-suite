@@ -28,7 +28,7 @@ flowchart TD
 
 ## 2. Core Layers
 1. **Agent Interface Layer (`SKILL.md`, `skills/`, `gsd/`, `mcp/`, `mcp/antigravity-plugin/`)**
-   - Provides portable manifests and stage-and-swap installers (`install.ps1`, `install.sh`) across **10 platforms**: Antigravity, Hermes, Claude Code, Codex, Shared Agents (`~/.agents/skills/`), Cursor, Windsurf, Gemini CLI, OpenCode, and GitHub Copilot.
+   - Provides portable manifests and a stage-and-swap Setup Wizard (`sitaka-research setup`) across **10 platforms**: Antigravity, Hermes, Claude Code, Codex, Shared Agents (`~/.agents/skills/`), Cursor, Windsurf, Gemini CLI, OpenCode, and GitHub Copilot.
    - Ships **12 Sitaka command skills** (`skills/sitaka` central router + Modes A–K: `sitaka-research`, `sitaka-cite`, `sitaka-doi`, `sitaka-gap`, `sitaka-write`, `sitaka-polish`, `sitaka-publish`, `sitaka-word`, `sitaka-audit`, `sitaka-extract`, `sitaka-mendeley`).
    - Mode G (`sitaka-publish`) uses a 3-gate lifecycle with stdlib-only `skills/sitaka-publish/scripts/manuscript_stats.py` for dual word/character counts, `[^N]` footnote parity, prose dash checks, reference recency/heuristic flags, and blinding-leak detection.
    - Mode I (`sitaka-audit`) supports Single-DOI Fast-Path auto-routing to `/sitaka-doi`, stdlib `.docx` extraction (`docx_to_markdown.py`), Indonesian bibliography headings (`Daftar Pustaka`, `Referensi`, `Kepustakaan`, `Sumber Rujukan`, `Rujukan`), mandatory Parallel DOI Sweep (`verify_doi`), `M02` Shamela attribution checks, and standardized 2-layer output (`audit_report.md` + validated JSON, optional viewer).

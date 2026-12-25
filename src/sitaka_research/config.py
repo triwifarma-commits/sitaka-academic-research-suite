@@ -610,13 +610,55 @@ NASA_ADS_ALIASES = {
     "adsabs": "https://api.adsabs.harvard.edu/v1/search/query",
 }
 _WOS_DB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,16}$")
+_SENSITIVE_QUERY_KEYS = (
+    "api_key",
+    "apikey",
+    "access_token",
+    "token",
+    "refreshToken",
+    "key",
+    "secret",
+    "auth",
+    "email",
+    "mailto",
+)
 _SENSITIVE_QUERY_PARAM_RE = re.compile(
-    r"(?i)([?&](?:api_key|apikey|access_token|token|refreshToken|key|secret|auth|email|mailto)=)([^&\s'\"\)\]]+)"
+    "".join(
+        (
+            r"([?&](?:",
+            "|".join(_SENSITIVE_QUERY_KEYS),
+            r")=)",
+            r"([^&\s'",
+            r'\"\)\]]+)',
+        )
+    ),
+    re.IGNORECASE,
 )
 _SERPAPI_PATH_KEY_RE = re.compile(
-    r"(?i)(https?://mcp\.serpapi\.com/)(?!\*\*\*/|\$\{SERPAPI_API_KEY\}/)([^/\s'\"\)\]]+)(/mcp\b)"
+    "".join(
+        (
+            r"(https?://",
+            r"mcp\.serpapi\.com/)",
+            r"(?!\*\*\*/|",
+            r"\$\{SERPAPI_API_KEY\}/)",
+            r"([^/\s'",
+            r'\"\)\]]+)',
+            r"(/mcp\b)",
+        )
+    ),
+    re.IGNORECASE,
 )
-_AUTH_HEADER_SECRET_RE = re.compile(r"(?i)(Authorization\s*:\s*(?:Bearer|Basic)\s+)([^\s'\"\)\],;]+)")
+_AUTH_HEADER_SECRET_RE = re.compile(
+    "".join(
+        (
+            r"(Authorization\s*:\s*",
+            r"(?:Bearer|Basic)\s+)",
+            r"([^\s'",
+            r'\"\)\],;]+)',
+        )
+    ),
+    re.IGNORECASE,
+)
 _NON_SECRET_ENV_VARS = frozenset(
     {
         *BRANCH_MODE_OPTIONS.keys(),

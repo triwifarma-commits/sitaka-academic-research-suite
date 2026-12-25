@@ -1747,7 +1747,7 @@ def _skill_platform_paths() -> dict[str, Path]:
 
 
 def detect_installed_hosts() -> list[str]:
-    """Auto-detect installed AI agent hosts on disk or PATH (matching install.ps1/install.sh)."""
+    """Auto-detect installed AI agent hosts on disk or PATH."""
     home = Path.home()
     checks: tuple[tuple[str, bool], ...] = (
         ("antigravity", (home / ".gemini" / "config").exists() or (home / ".gemini" / "antigravity").exists()),
@@ -1902,21 +1902,20 @@ def install_skills_for_hosts(
 def _resolve_desktop_dir() -> Path:
     """Resolve user Desktop directory (honoring Windows OneDrive folder redirection)."""
     if os.name == "nt":
-        ps = shutil.which("powershell.exe") or shutil.which("powershell") or shutil.which("pwsh")
-        if ps:
-            try:
-                res = subprocess.run(
-                    [ps, "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=5,
-                )
-                candidate = res.stdout.strip()
-                if res.returncode == 0 and candidate:
-                    return Path(candidate)
-            except (OSError, subprocess.SubprocessError):
-                pass
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            ) as key:
+                raw_val, _ = winreg.QueryValueEx(key, "Desktop")
+            if isinstance(raw_val, str) and raw_val.strip():
+                expanded = os.path.expandvars(raw_val.strip())
+                if expanded:
+                    return Path(expanded)
+        except (ImportError, OSError):
+            pass
     return Path.home() / "Desktop"
 
 
@@ -1932,41 +1931,36 @@ def create_desktop_shortcut(
     cli_exe = shutil.which("sitaka-research")
 
     if os.name == "nt":
-        shortcut_path = desktop / "Sitaka Setup Wizard.lnk"
+        shortcut_path = desktop / "Sitaka Setup Wizard.cmd"
         if cli_exe:
             target = cli_exe
             arguments = "setup --gui"
             workdir = str(Path.home())
+            start_flags = "/min "
         else:
             py_exe = Path(_resolve_sitaka_python(repo_root=root))
             pythonw = py_exe.with_name("pythonw.exe")
-            target = str(pythonw if pythonw.is_file() else py_exe)
+            use_pythonw = pythonw.is_file()
+            target = str(pythonw if use_pythonw else py_exe)
             arguments = "-m sitaka_research.cli setup --gui"
             workdir = str(root if root.is_dir() else Path.home())
+            start_flags = "" if use_pythonw else "/min "
 
-        ps = shutil.which("powershell.exe") or shutil.which("powershell") or shutil.which("pwsh")
-        if not ps:
-            return {"ok": False, "error": "PowerShell was not found to create a Windows .lnk shortcut."}
+        def _cmd_quote(value: str) -> str:
+            if any(ch in value for ch in ("\r", "\n", "\x00")):
+                raise ValueError("Shortcut path must not contain control characters.")
+            cleaned = value.replace('"', "").replace("%", "%%")
+            return f'"{cleaned}"'
 
-        def _ps_quote(s: str) -> str:
-            return "'" + s.replace("'", "''") + "'"
-
-        script = (
-            "$ws = New-Object -ComObject WScript.Shell; "
-            f"$sc = $ws.CreateShortcut({_ps_quote(str(shortcut_path))}); "
-            f"$sc.TargetPath = {_ps_quote(target)}; "
-            f"$sc.Arguments = {_ps_quote(arguments)}; "
-            f"$sc.WorkingDirectory = {_ps_quote(workdir)}; "
-            "$sc.Description = 'Launch Sitaka Academic Research Setup Wizard'; "
-            "$sc.Save()"
-        )
         try:
-            res = subprocess.run([ps, "-NoProfile", "-Command", script], capture_output=True, text=True, check=False)
-        except OSError as exc:
+            content = (
+                "@echo off\n"
+                "setlocal\n"
+                f'start "" {start_flags}/d {_cmd_quote(workdir)} {_cmd_quote(target)} {arguments}\n'
+            )
+            shortcut_path.write_text(content, encoding="utf-8", newline="\r\n")
+        except (OSError, ValueError) as exc:
             return {"ok": False, "error": f"Failed to create Desktop shortcut: {exc}"}
-        if res.returncode != 0:
-            detail = _format_quiet_stderr(res)
-            return {"ok": False, "error": f"Failed to create Desktop shortcut (exit {res.returncode}){detail}"}
         return {
             "ok": True,
             "path": str(shortcut_path),

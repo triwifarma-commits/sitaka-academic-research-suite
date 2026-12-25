@@ -202,8 +202,6 @@ def test_sitaka_brand_hygiene_and_zero_leaks() -> None:
     files_to_scan = [
         SKILL_PATH,
         REPO_ROOT / "README.md",
-        REPO_ROOT / "install.ps1",
-        REPO_ROOT / "install.sh",
     ]
     for skill_name in TOP_LEVEL_SITAKA_SKILLS:
         skill_dir = REPO_ROOT / "skills" / skill_name

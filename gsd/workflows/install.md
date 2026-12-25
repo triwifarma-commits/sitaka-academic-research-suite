@@ -26,26 +26,21 @@ command -v sitaka-research || true
 
 ---
 
-## 2. Run Sitaka's 6-Step Installer
+## 2. Install Sitaka & Launch Setup Wizard
 
-From the `sitaka-academic-research-suite` repository root:
+From the `sitaka-academic-research-suite` repository root (requires Astral `uv`):
 
-**Windows (PowerShell):**
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
-
-**Linux / macOS (Bash):**
 ```bash
-chmod +x install.sh && ./install.sh
+uv tool install --force --python ">=3.10" --editable .
+sitaka-research setup
 ```
 
 Useful non-interactive flags:
-- `-SkipWizard` / `--skip-wizard` — sync `.env` and skill bundles without interactive prompts
-- `-Platform auto` / `--platform auto` — auto-detect installed agents (Antigravity, Hermes, Claude Code, Codex, Shared Agents, Cursor, Windsurf, Gemini CLI, OpenCode, GitHub Copilot)
-- `-Check` / `--check` — verify prerequisites and run `sitaka-research doctor` without modifying files
+- `sitaka-research setup --cli` — run the interactive terminal Setup Wizard instead of the desktop GUI window
+- `sitaka-research setup --stage 4 --mcp all --platforms antigravity --dry-run` — preview Stage 4 MCP & skill synchronization without writing files
+- `sitaka-research doctor` — verify prerequisites and provider status without modifying files
 
-The installer copies `SKILL.md`, `skills/` (9 Sitaka command skills), `gsd/` (`workflows/`, `skills/`, `agents/`), `mcp/`, and `docs/`, and syncs the 9 Sitaka command skills top-level.
+The Setup Wizard syncs `SKILL.md`, `skills/` (12 Sitaka command skills), `gsd/` (`workflows/`, `skills/`, `agents/`), `mcp/`, and `docs/`, and configures MCP servers with automatic `*.bak.<timestamp>` backups.
 
 ---
 

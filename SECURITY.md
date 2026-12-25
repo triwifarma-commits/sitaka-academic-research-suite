@@ -29,5 +29,21 @@ We aim to acknowledge reports within 72 hours and coordinate a fix before public
 
 - **Credential isolation:** API keys and emails are stored locally in `.env` (excluded via `.gitignore` and `MANIFEST.in`) and redacted from diagnostic output and error traces.
 - **Supply-chain pinning:** External MCP server templates pin exact versions, and GitHub Actions workflows pin actions by full commit SHA.
-- **Installer verification:** Both `install.ps1` (`-Sha256`) and `install.sh` (`--sha256`) support optional SHA-256 checksum verification against tagged release archives.
+- **Release archive verification:** Download a tagged GitHub release archive and verify its SHA-256 checksum locally before installing via `uv tool install`.
 - **Continuous auditing:** CI runs static secret-pattern checks, `pip-audit`, and `npm audit` on every push and pull request to `main`.
+
+## Verifying a Release Archive (Optional)
+
+**Windows (PowerShell):**
+```powershell
+Invoke-WebRequest -Uri https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.3.1.zip -OutFile sitaka-v1.3.1.zip
+Get-FileHash -Path .\sitaka-v1.3.1.zip -Algorithm SHA256
+uv tool install --force --python ">=3.10" .\sitaka-v1.3.1.zip
+```
+
+**macOS / Linux:**
+```bash
+curl -LsSf https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.3.1.zip -o sitaka-v1.3.1.zip
+sha256sum sitaka-v1.3.1.zip   # macOS: shasum -a 256 sitaka-v1.3.1.zip
+uv tool install --force --python ">=3.10" ./sitaka-v1.3.1.zip
+```

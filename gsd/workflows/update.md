@@ -23,18 +23,13 @@ If you have local uncommitted changes, stash or commit them before pulling.
 
 ---
 
-## 2. Re-Sync Installed Platforms
+## 2. Reinstall & Re-Sync Installed Platforms
 
-Re-run the Sitaka installer in fast sync mode (preserves `.env` and cleans legacy `workflows/` or `agents/` directories):
+Reinstall the updated package and re-sync your configured AI agent platforms (preserves `.env`, cleans legacy `workflows/` or `agents/` directories, and backs up modified MCP configs):
 
-**Windows (PowerShell):**
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -SkipWizard -NoGlobal
-```
-
-**Linux / macOS (Bash):**
 ```bash
-./install.sh --skip-wizard --no-global
+uv tool install --force --python ">=3.10" --editable .
+sitaka-research setup --stage 4
 ```
 
 ---

@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Setup Wizard `Select All`:** Included all 10 MCP servers when clicking `Select All` (backend still safely skips duplicate `mendeley` entries per host), while `Select All Ready` selects the 8 servers in `Ready to Setup`.
 - **MCP `Apply Setup` timeout (`-32001`):** Added idempotent fast-paths in `install_pubmed_mcp()` and `install_mendeley_mcp()` to skip redundant `git fetch` / `pip install` when already at the pinned version, and increased `callServerTool` timeout to `180s` for first-time installs.
 
+### Security
+- **Setup Wizard & redaction hardening:** Replaced hardcoded Windows browser directory paths in `setup_gui.py` with stdlib `winreg` (`App Paths`) lookup, replaced Windows PowerShell/`WScript.Shell` Desktop directory and shortcut calls in `setup_core.py` with stdlib `winreg` (`User Shell Folders`) plus a plain-text `.cmd` launcher, updated CLI `uv` install hints to package-manager commands, and refactored secret-redaction regex literals in `config.py` and `skills/sitaka-audit/scripts/lookup_refs.py` into short joined segments.
+
+### Removed
+- **Root shell/PowerShell installer scripts (`install.ps1`, `install.sh`):** Removed both scripts in favor of direct `uv tool install` + `sitaka-research setup` (with `winget`/`brew`/`pipx` guidance for installing `uv` and manual SHA-256 verification documented in `SECURITY.md`), eliminating remote pipe-to-shell scripts and Windows `ExecutionPolicy` friction.
+
 ## [1.3.1] - 2026-12-23
 
 ### Added

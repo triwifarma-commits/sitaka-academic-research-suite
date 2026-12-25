@@ -8,7 +8,7 @@
 
 # Sitaka Academic Research Suite
 
-**Stop hallucinated citations — verified academic research across 25 scholarly databases, from literature discovery to journal-ready DOCX, built for researchers and AI agents.**
+**Stop hallucinated citations — verified academic research across 25 scholarly databases, from literature discovery to journal-ready DOCX, built for scholars and AI agents.**
 
 [![CI](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/triwifarma-commits/sitaka-academic-research-suite/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v1.3.1-10B981.svg)](CHANGELOG.md)
@@ -40,7 +40,7 @@
 - **3-Gate Journal Publishing (`/sitaka-publish`):** Locks target venue & official guidelines before editing, runs stdlib pre-flight hygiene (`manuscript_stats.py` dual word/char counts, `[^N]` parity, dash/blinding checks) + mock peer review, and packages venue-specific blinded/named submission folders.
 - **Hardened Audit & Lean Extraction (`/sitaka-audit`, `/sitaka-extract`):** Single-DOI fast-path to `/sitaka-doi`, stdlib `.docx` + Indonesian bibliography headings, parallel `verify_doi` sweep, Shamela `M02` checks, plus completeness-checked `artikel_bersih.md` clean copies (`academic_helper.py`).
 - **25 Databases + Specialized Companions:** Query **18 free scholarly databases** out of the box with just 1 email — plus optional keys for Scopus, Springer Nature, IEEE Xplore, NASA ADS / SciX, and Web of Science. Includes **SUPP.AI** (supplement–drug interactions) and **Maktabah al-Shamela** (8,000+ classical Arabic & Islamic texts).
-- **1-Line Install + Desktop Setup Wizard:** No repo clone or manual JSON editing. Install in one command, enter one email, validate optional API keys live, and sync skills + MCP configs safely with automatic `*.bak.<timestamp>` backups.
+- **2-Line Install + Desktop Setup Wizard:** No repo clone or manual JSON editing. Install via `uv tool install`, open the Setup Wizard, enter one email, validate optional API keys live, and sync skills + MCP configs safely with automatic `*.bak.<timestamp>` backups.
 - **Multi-Agent Ready:** Works natively across **Antigravity**, **Hermes**, **Claude Code**, **Codex**, **Cursor**, **Windsurf**, **Gemini CLI**, **OpenCode**, **GitHub Copilot**, **Shared Agents** (`~/.agents/skills/`), and **Standalone CLI**.
 
 ---
@@ -74,30 +74,38 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 ## Quick Start
 
 ### Prerequisites
-- **None for Automated Installer.** Both `install.ps1` and `install.sh` automatically install Astral [`uv`](https://docs.astral.sh/uv/) (which provides an isolated Python >= 3.10) and launch the **Sitaka Setup Wizard**.
+- **Astral [`uv`](https://docs.astral.sh/uv/)** (automatically provisions an isolated Python >= 3.10 — no manual Python setup required).
 - **Optional (only needed if you enable specific companion MCPs in Step 4):**
   - `git` — for `pubmed-mcp` (`aeghnnsw/pubmed-mcp`).
   - [Node.js](https://nodejs.org/) (`npx`) — for `scix-mcp`.
 
-### Option 1: Automated Installer (Recommended)
-
-Download the installer script first, review it if desired, then run it.
+### Step 1: Install `uv` *(skip if already installed)*
 
 **Windows (PowerShell):**
 ```powershell
-Invoke-WebRequest -Uri https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.ps1 -OutFile install.ps1
-Get-Content .\install.ps1   # Optional: review before running
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+winget install --id=astral-sh.uv -e
 ```
+*(Open a new PowerShell window afterward so `uv` is available on `PATH`.)*
 
-**macOS / Linux:**
+**macOS:**
 ```bash
-curl -LsSf https://raw.githubusercontent.com/triwifarma-commits/sitaka-academic-research-suite/v1.3.1/install.sh -o install.sh
-less install.sh             # Optional: review before running
-sh ./install.sh
+brew install uv
 ```
 
-The installer sets up `uv`, installs `sitaka-research` (engine, 12 Sitaka skills, GSD workflows, and MCP templates), and opens the **Sitaka Setup Wizard**:
+**Linux:**
+```bash
+brew install uv   # or: pipx install uv
+```
+*(More methods: [official Astral `uv` installation guide](https://docs.astral.sh/uv/getting-started/installation/).)*
+
+### Step 2: Install Sitaka & Open Setup Wizard (2 Lines, No Clone)
+
+```bash
+uv tool install --python ">=3.10" https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.3.1.zip
+sitaka-research setup
+```
+
+`uv tool install` installs `sitaka-research` (engine, 12 Sitaka skills, GSD workflows, and MCP templates), and `sitaka-research setup` opens the **Sitaka Setup Wizard**:
 1. **Overview** — Inspect all 25 scholarly databases and readiness status.
 2. **Email** — Enter 1 email to unlock **18/25 free databases** immediately (`CROSSREF_EMAIL`, `UNPAYWALL_EMAIL`, `NCBI_EMAIL`).
 3. **API Keys (Optional)** — Add free/freemium/institutional keys with 3-state live validation (`VALID` / `INVALID` / `UNVERIFIED`).
@@ -105,16 +113,9 @@ The installer sets up `uv`, installs `sitaka-research` (engine, 12 Sitaka skills
 5. **Connect AI** — Select your AI app(s) -> **Preview Setup** -> **Apply Setup** to sync **12 Sitaka Skills + GSD** and merge **MCP servers** (with automatic `*.bak.<timestamp>` backups).
 6. **Finish** — Run a live quick check (`doctor` + DOI verification), optionally create a Desktop shortcut, and close.
 
-### Option 2: Already Have `uv`? (2 Lines, No Clone)
-
-```bash
-uv tool install https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.3.1.zip
-sitaka-research setup
-```
-
-> Pass `--cli` for the interactive terminal wizard, or `--no-wizard` / `-NoWizard` to skip launching setup. Both installers default to release tag `v1.3.1`, accept `-Ref` / `--ref` (tag, 40-char commit SHA, or branch such as `main`), and support SHA-256 verification via `.\install.ps1 -Sha256 <64-hex>` or `./install.sh --sha256 <64-hex>`.
+> Pass `sitaka-research setup --cli` for the interactive terminal wizard. To upgrade to a newer release, close AI apps that run `sitaka-mcp` first, then run `uv tool install --force --python ">=3.10" https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/<tag>.zip`. For optional SHA-256 verification of the release archive before installing, see [SECURITY.md](SECURITY.md).
 >
-> **Stay updated:** Click **Watch → Custom → Releases** on GitHub for email notifications on new releases. `sitaka-research doctor`, `sitaka-mcp`, and the Setup Wizard also check `releases/latest` at most once every 24 hours (disable with `SITAKA_NO_UPDATE_CHECK=1`). Close AI apps that use `sitaka-mcp` before upgrading, because a running server can block the install.
+> **Stay updated:** Click **Watch → Custom → Releases** on GitHub for email notifications on new releases. `sitaka-research doctor`, `sitaka-mcp`, and the Setup Wizard also check `releases/latest` at most once every 24 hours (disable with `SITAKA_NO_UPDATE_CHECK=1`).
 
 ---
 
@@ -257,8 +258,8 @@ npm --prefix ui/setup-wizard run build
 <details>
 <summary><strong>Troubleshooting</strong></summary>
 
-- **PowerShell blocks running `install.ps1`:** Run with `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
-- **Windows detects the Microsoft Store Python stub:** Install official Python 3.10+ from https://www.python.org/downloads/ (check *Add Python to PATH*), or ensure `py -3` is available. The installer automatically falls back to `py -3` if `python` points to the empty store stub.
+- **`uv` is not recognized right after `winget install`:** Open a new PowerShell window so Windows reloads your updated `PATH`, then run `uv tool install ...`.
+- **Windows detects the Microsoft Store Python stub:** `uv tool install --python ">=3.10"` automatically provisions an isolated Python 3.10+ runtime. For local `pip` development, install official Python 3.10+ from https://www.python.org/downloads/ (check *Add Python to PATH*) or disable the Store app execution aliases.
 - **`sitaka-research` is not recognized in a new terminal:** Ensure global registration via `uv tool install --editable .` was run (and `%USERPROFILE%\.local\bin` or `~/.local/bin` is on `PATH`), or invoke `.venv\Scripts\sitaka-research.exe` (Windows) / `.venv/bin/sitaka-research` (Linux/macOS) directly.
 - **MCP servers do not appear in your AI Agent:** Fully restart your AI Agent / IDE after completing Stage 4. For `arxiv-mcp-server`, ensure Python 3.11+ is available for `uvx`.
 
@@ -281,8 +282,6 @@ sitaka-academic-research-suite/
 ├── requirements.txt          # Editable install requirement (-e .)
 ├── uv.lock                   # Locked dependency graph
 ├── .env.example              # API key template, 25-provider branch options, & SUPP_AI_DATA_DIR
-├── install.ps1               # Automated Windows uv bootstrap & setup launcher
-├── install.sh                # Automated Linux/macOS uv bootstrap & setup launcher
 ├── src/sitaka_research/      # 25-provider engine + SUPP.AI + Shamela + Setup Core + MCP App UI + CLI
 │   ├── __init__.py
 │   ├── py.typed              # PEP 561 typed package marker

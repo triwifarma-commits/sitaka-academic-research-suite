@@ -129,6 +129,27 @@ def _validate_open_url(raw_url: str) -> Optional[str]:
     return cleaned
 
 
+def _find_windows_app_path(exe_name: str) -> Optional[str]:
+    """Resolve a registered Windows executable path via the standard App Paths registry key."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+
+    subkey = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, subkey) as key:
+                raw_val, _ = winreg.QueryValueEx(key, "")
+        except OSError:
+            continue
+        if isinstance(raw_val, str):
+            candidate = os.path.expandvars(raw_val.strip().strip('"'))
+            if candidate and Path(candidate).is_file():
+                return candidate
+    return None
+
+
 def find_app_mode_browser() -> Optional[str]:
     """Locate a Chromium-based browser that supports ``--app=`` standalone windows."""
     if os.name == "nt":
@@ -137,25 +158,10 @@ def find_app_mode_browser() -> Optional[str]:
             if found:
                 return found
 
-        roots = [
-            os.environ.get("ProgramFiles(x86)", ""),
-            os.environ.get("ProgramFiles", ""),
-            os.environ.get("LOCALAPPDATA", ""),
-        ]
-        rel_candidates = (
-            Path("Microsoft") / "Edge" / "Application" / "msedge.exe",
-            Path("Google") / "Chrome" / "Application" / "chrome.exe",
-            Path("BraveSoftware") / "Brave-Browser" / "Application" / "brave.exe",
-            Path("Chromium") / "Application" / "chrome.exe",
-        )
-        for root in roots:
-            if not root:
-                continue
-            base = Path(root)
-            for rel in rel_candidates:
-                candidate = base / rel
-                if candidate.is_file():
-                    return str(candidate)
+        for exe_name in ("msedge.exe", "chrome.exe", "brave.exe", "chromium.exe"):
+            found = _find_windows_app_path(exe_name)
+            if found:
+                return found
         return None
 
     if sys.platform == "darwin":

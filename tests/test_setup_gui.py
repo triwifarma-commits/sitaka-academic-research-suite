@@ -421,6 +421,30 @@ def test_launch_wizard_window_app_mode_and_browser_fallback(monkeypatch: pytest.
     assert setup_gui.launch_wizard_window("http://127.0.0.1:54321/") == "manual"
 
 
+def test_find_app_mode_browser_windows_uses_which_then_app_paths_registry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_edge = tmp_path / "msedge.exe"
+    fake_edge.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(setup_gui.os, "name", "nt")
+    monkeypatch.setattr(setup_gui.shutil, "which", lambda name: str(fake_edge) if name == "msedge.exe" else None)
+    assert setup_gui.find_app_mode_browser() == str(fake_edge)
+
+    # When not on PATH, falls back to Windows App Paths registry helper without scanning profile folders.
+    monkeypatch.setattr(setup_gui.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(
+        setup_gui,
+        "_find_windows_app_path",
+        lambda exe: str(fake_edge) if exe == "chrome.exe" else None,
+    )
+    assert setup_gui.find_app_mode_browser() == str(fake_edge)
+
+    monkeypatch.setattr(setup_gui, "_find_windows_app_path", lambda _exe: None)
+    assert setup_gui.find_app_mode_browser() is None
+
+
 def test_wizard_state_exposes_env_configured_when_key_comes_from_process_env(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -525,7 +549,7 @@ def test_stage4_unified_skills_and_stage5_quick_check_endpoints(
     monkeypatch.setattr(
         setup_gui,
         "create_desktop_shortcut",
-        lambda: {"ok": True, "path": str(fake_home / "Desktop" / "Sitaka Setup Wizard.lnk"), "message": "Created"},
+        lambda: {"ok": True, "path": str(fake_home / "Desktop" / "Sitaka Setup Wizard.cmd"), "message": "Created"},
     )
 
     server = setup_gui.StandaloneWizardServer(env_path=env_file, initial_stage="stage5", auto_shutdown=False)

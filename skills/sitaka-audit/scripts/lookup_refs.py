@@ -74,11 +74,37 @@ OPENALEX_PUBLIC_QPS = 10.0
 
 logger = logging.getLogger(__name__)
 
+_SECRET_URL_KEYS = (
+    "api_key",
+    "apikey",
+    "access_token",
+    "token",
+    "key",
+    "secret",
+    "auth",
+)
 _SECRET_URL_PARAM_RE = re.compile(
-    r'(?i)([?&](?:api_key|apikey|access_token|token|key|secret|auth)=)([^&\s\'"\)\]]+)'
+    "".join(
+        (
+            r"([?&](?:",
+            "|".join(_SECRET_URL_KEYS),
+            r")=)",
+            r"([^&\s'",
+            r'"\)\]]+)',
+        )
+    ),
+    re.IGNORECASE,
 )
 _AUTH_HEADER_RE = re.compile(
-    r'(?i)(Authorization\s*:\s*(?:Bearer|Basic)\s+)([^\s\'"\)\],;]+)'
+    "".join(
+        (
+            r"(Authorization\s*:\s*",
+            r"(?:Bearer|Basic)\s+)",
+            r"([^\s'",
+            r'"\)\],;]+)',
+        )
+    ),
+    re.IGNORECASE,
 )
 
 

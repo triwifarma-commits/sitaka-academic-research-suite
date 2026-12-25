@@ -1266,6 +1266,53 @@ def test_sec005_private_permissions_and_sec009_shortcut_quoting(tmp_path: Path, 
     lin_text = Path(res_lin["path"]).read_text(encoding="utf-8")
     assert 'Exec="/opt/my \\$path/\\`odd\\`/sitaka-research" setup --gui' in lin_text
 
+    # Test Windows .cmd desktop shortcut quoting without spawning a shell subprocess
+    monkeypatch.setattr(setup_core.os, "name", "nt")
+    monkeypatch.setattr(setup_core.shutil, "which", lambda _n: r"C:\Users\100%scholar\bin\sitaka-research.exe")
+    monkeypatch.setattr(setup_core.Path, "home", lambda: Path(r"C:\Users\100%scholar"))
+    monkeypatch.setattr(
+        setup_core.subprocess,
+        "run",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("Windows shortcut must not invoke subprocess")),
+    )
+    res_win = setup_core.create_desktop_shortcut(desktop_dir=desktop)
+    assert res_win["ok"] is True
+    win_path = Path(res_win["path"])
+    assert win_path.name == "Sitaka Setup Wizard.cmd"
+    win_bytes = win_path.read_bytes()
+    assert b"\r\n" in win_bytes
+    win_text = win_bytes.decode("utf-8")
+    assert 'start "" /min /d "C:\\Users\\100%%scholar" "C:\\Users\\100%%scholar\\bin\\sitaka-research.exe" setup --gui' in win_text
+
+
+def test_resolve_desktop_dir_uses_winreg_without_subprocess(tmp_path: Path, monkeypatch) -> None:
+    import sys
+    import types
+
+    redirected = tmp_path / "OneDrive" / "Desktop"
+
+    class FakeKey:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    fake_winreg = types.SimpleNamespace(
+        HKEY_CURRENT_USER=1,
+        OpenKey=lambda hive, subkey: FakeKey(),
+        QueryValueEx=lambda key, name: (r"%SITAKA_TEST_HOME%\OneDrive\Desktop", 2),
+    )
+    monkeypatch.setattr(setup_core.os, "name", "nt")
+    monkeypatch.setenv("SITAKA_TEST_HOME", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+    monkeypatch.setattr(
+        setup_core.subprocess,
+        "run",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("_resolve_desktop_dir must not invoke subprocess")),
+    )
+    assert setup_core._resolve_desktop_dir() == redirected
+
 
 
 
@@ -1292,7 +1339,9 @@ def test_install_mendeley_mcp_uses_isolated_venv_and_reports_pip_failure(tmp_pat
             for path in (server_bin, auth_bin):
                 path.write_text("", encoding="utf-8")
         code = exit_codes["pip"] if "pip" in cmd else 0
-        return setup_core.subprocess.CompletedProcess(cmd, code, stdout="", stderr="boom https://x.org/?token=sekret")
+        return setup_core.subprocess.CompletedProcess(
+            cmd, code, stdout="", stderr="boom https://example.invalid/?token=sekret"
+        )
 
     monkeypatch.setattr(setup_core.subprocess, "run", fake_run)
     assert setup_core.install_mendeley_mcp(tmp_path, quiet=True) == (server_bin, auth_bin)

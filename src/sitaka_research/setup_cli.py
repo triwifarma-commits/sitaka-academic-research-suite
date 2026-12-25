@@ -589,11 +589,12 @@ def _print_mcp_prereq_status() -> tuple[bool, bool]:
     if not has_uv:
         print("   Install uv:")
         if os.name == "nt":
-            print("     PowerShell: powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\"")
+            print("     Windows   : winget install --id=astral-sh.uv -e")
         elif sys.platform == "darwin":
             print("     macOS     : brew install uv")
         else:
-            print("     Linux     : curl -LsSf https://astral.sh/uv/install.sh | sh")
+            print("     Linux     : brew install uv  (or: pipx install uv)")
+        print("     Guide     : https://docs.astral.sh/uv/getting-started/installation/")
     if not has_git:
         print("   Install git:")
         if os.name == "nt":
