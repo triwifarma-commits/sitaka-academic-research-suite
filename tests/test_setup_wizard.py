@@ -1250,32 +1250,34 @@ def test_sec005_private_permissions_and_sec009_shortcut_quoting(tmp_path: Path, 
         assert any(p == bak_path and m == 0o600 for p, m in chmod_calls)
 
     # Test macOS & Linux desktop shortcut escaping with metacharacters in path
-    monkeypatch.setattr(setup_core.os, "name", "posix")
-    monkeypatch.setattr(setup_core.shutil, "which", lambda _n: '/opt/my $path/`odd`/sitaka-research')
     desktop = tmp_path / "Desktop"
+    with monkeypatch.context() as mp:
+        mp.setattr(setup_core.os, "name", "posix")
+        mp.setattr(setup_core.shutil, "which", lambda _n: '/opt/my $path/`odd`/sitaka-research')
 
-    monkeypatch.setattr(setup_core.sys, "platform", "darwin")
-    res_mac = setup_core.create_desktop_shortcut(desktop_dir=desktop)
-    assert res_mac["ok"] is True
-    mac_text = Path(res_mac["path"]).read_text(encoding="utf-8")
-    assert "'/opt/my $path/`odd`/sitaka-research' setup --gui" in mac_text
+        mp.setattr(setup_core.sys, "platform", "darwin")
+        res_mac = setup_core.create_desktop_shortcut(desktop_dir=desktop)
+        assert res_mac["ok"] is True
+        mac_text = Path(res_mac["path"]).read_text(encoding="utf-8")
+        assert "'/opt/my $path/`odd`/sitaka-research' setup --gui" in mac_text
 
-    monkeypatch.setattr(setup_core.sys, "platform", "linux")
-    res_lin = setup_core.create_desktop_shortcut(desktop_dir=desktop)
-    assert res_lin["ok"] is True
-    lin_text = Path(res_lin["path"]).read_text(encoding="utf-8")
-    assert 'Exec="/opt/my \\$path/\\`odd\\`/sitaka-research" setup --gui' in lin_text
+        mp.setattr(setup_core.sys, "platform", "linux")
+        res_lin = setup_core.create_desktop_shortcut(desktop_dir=desktop)
+        assert res_lin["ok"] is True
+        lin_text = Path(res_lin["path"]).read_text(encoding="utf-8")
+        assert 'Exec="/opt/my \\$path/\\`odd\\`/sitaka-research" setup --gui' in lin_text
 
     # Test Windows .cmd desktop shortcut quoting without spawning a shell subprocess
-    monkeypatch.setattr(setup_core.os, "name", "nt")
-    monkeypatch.setattr(setup_core.shutil, "which", lambda _n: r"C:\Users\100%scholar\bin\sitaka-research.exe")
-    monkeypatch.setattr(setup_core.Path, "home", lambda: Path(r"C:\Users\100%scholar"))
-    monkeypatch.setattr(
-        setup_core.subprocess,
-        "run",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("Windows shortcut must not invoke subprocess")),
-    )
-    res_win = setup_core.create_desktop_shortcut(desktop_dir=desktop)
+    with monkeypatch.context() as mp:
+        mp.setattr(setup_core.os, "name", "nt")
+        mp.setattr(setup_core.shutil, "which", lambda _n: r"C:\Users\100%scholar\bin\sitaka-research.exe")
+        mp.setattr(setup_core.Path, "home", lambda: r"C:\Users\100%scholar")
+        mp.setattr(
+            setup_core.subprocess,
+            "run",
+            lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("Windows shortcut must not invoke subprocess")),
+        )
+        res_win = setup_core.create_desktop_shortcut(desktop_dir=desktop)
     assert res_win["ok"] is True
     win_path = Path(res_win["path"])
     assert win_path.name == "Sitaka Setup Wizard.cmd"
@@ -1286,10 +1288,13 @@ def test_sec005_private_permissions_and_sec009_shortcut_quoting(tmp_path: Path, 
 
 
 def test_resolve_desktop_dir_uses_winreg_without_subprocess(tmp_path: Path, monkeypatch) -> None:
+    import ntpath
     import sys
     import types
 
+    real_path_cls = type(tmp_path)
     redirected = tmp_path / "OneDrive" / "Desktop"
+    reg_desktop = "%SITAKA_TEST_HOME%/OneDrive/Desktop"
 
     class FakeKey:
         def __enter__(self):
@@ -1301,17 +1306,21 @@ def test_resolve_desktop_dir_uses_winreg_without_subprocess(tmp_path: Path, monk
     fake_winreg = types.SimpleNamespace(
         HKEY_CURRENT_USER=1,
         OpenKey=lambda hive, subkey: FakeKey(),
-        QueryValueEx=lambda key, name: (r"%SITAKA_TEST_HOME%\OneDrive\Desktop", 2),
+        QueryValueEx=lambda key, name: (reg_desktop, 2),
     )
-    monkeypatch.setattr(setup_core.os, "name", "nt")
-    monkeypatch.setenv("SITAKA_TEST_HOME", str(tmp_path))
-    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
-    monkeypatch.setattr(
-        setup_core.subprocess,
-        "run",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("_resolve_desktop_dir must not invoke subprocess")),
-    )
-    assert setup_core._resolve_desktop_dir() == redirected
+    with monkeypatch.context() as mp:
+        mp.setattr(setup_core.os, "name", "nt")
+        mp.setattr(setup_core.os.path, "expandvars", ntpath.expandvars)
+        mp.setattr(setup_core, "Path", real_path_cls)
+        mp.setenv("SITAKA_TEST_HOME", str(tmp_path))
+        mp.setitem(sys.modules, "winreg", fake_winreg)
+        mp.setattr(
+            setup_core.subprocess,
+            "run",
+            lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("_resolve_desktop_dir must not invoke subprocess")),
+        )
+        resolved = setup_core._resolve_desktop_dir()
+    assert resolved == redirected
 
 
 
