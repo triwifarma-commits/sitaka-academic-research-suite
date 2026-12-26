@@ -883,6 +883,14 @@ def find_mendeley_auth() -> Optional[Path]:
     return next((p for p in (isolated, Path.home() / ".local" / "bin" / isolated.name) if p.is_file()), None)
 
 
+def _relative_to_home_posix(path: Path) -> Optional[str]:
+    """Return a POSIX relative path when `path` lives inside the user's home directory."""
+    try:
+        return path.resolve().relative_to(Path.home().resolve()).as_posix()
+    except ValueError:
+        return None
+
+
 def mendeley_login_command(auth_bin: Optional[Path] = None) -> str:
     """Return the copy-ready login command for the user's shell (PowerShell needs the call operator)."""
     quoted = f'"{auth_bin or find_mendeley_auth() or mendeley_mcp_paths()[1]}" login'
@@ -985,13 +993,20 @@ def cancel_mendeley_login() -> dict[str, Any]:
 
 def run_mendeley_login_action(action: Any, client_id: Any = "", client_secret: Any = "") -> dict[str, Any]:
     """Dispatch the wizard's Mendeley login action (shared by the GUI and the MCP App)."""
+    if action == "install":
+        try:
+            if find_mendeley_auth() is None:
+                install_mendeley_mcp(quiet=True)
+        except (OSError, RuntimeError) as exc:
+            return _mendeley_login_failed(f"Could not install mendeley-mcp: {redact_secrets(str(exc))}")
+        return {"ok": True, "status": "installed", "message": "mendeley-mcp installed."}
     if action == "start" and isinstance(client_id, str) and isinstance(client_secret, str):
         return start_mendeley_login(client_id, client_secret)
     if action == "status":
         return mendeley_login_status()
     if action == "cancel":
         return cancel_mendeley_login()
-    return _mendeley_login_failed("Parameter 'action' must be start, status, or cancel.")
+    return _mendeley_login_failed("Parameter 'action' must be install, start, status, or cancel.")
 
 
 def check_mendeley_auth_status() -> bool:
@@ -2089,6 +2104,8 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
     oa_bridge_auth = check_openalex_bridge_auth_status()
     skills_status = get_skills_install_status()
     skills_installed_hosts = [h for h, installed in skills_status.items() if installed]
+    mendeley_auth_found = find_mendeley_auth()
+    mendeley_auth_target = mendeley_auth_found or mendeley_mcp_paths()[1]
 
     return {
         "env_path": str(target_env),
@@ -2117,7 +2134,10 @@ def get_wizard_state(env_path: Optional[Path] = None) -> dict[str, Any]:
         },
         "mcp_prereqs": prereqs,
         "mendeley_login_command": mendeley_login_command(),
-        "mendeley_auth_tool": find_mendeley_auth() is not None,
+        "mendeley_auth_path": str(mendeley_auth_target),
+        "mendeley_auth_rel_home": _relative_to_home_posix(mendeley_auth_target),
+        "mendeley_auth_tool": mendeley_auth_found is not None,
+        "host_os": "windows" if os.name == "nt" else "posix",
         "mendeley_duplicates": find_mendeley_duplicates(list(VALID_HOSTS)),
         "global_cli_available": shutil.which("sitaka-research") is not None,
         "detected_hosts": detect_installed_hosts(),

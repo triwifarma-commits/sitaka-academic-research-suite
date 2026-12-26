@@ -1885,3 +1885,46 @@ def test_stage4_cli_dry_run_shows_openalex_bridge_for_antigravity_and_ui_synced(
     ).read_text(encoding="utf-8")
     assert "sitaka-research openalex-bridge login" in ui_html
     assert "legacy direct OpenAlex URL" in ui_html
+
+
+def test_mendeley_wizard_state_install_action_and_terminal_ui(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    env_file = tmp_path / ".env"
+    env_file.write_text("", encoding="utf-8")
+
+    state = setup_core.get_wizard_state(env_file)
+    assert state["host_os"] == ("windows" if os.name == "nt" else "posix")
+    assert state["mendeley_auth_path"] == str(setup_core.mendeley_mcp_paths()[1])
+    assert state["mendeley_auth_rel_home"] is not None
+    assert state["mendeley_auth_rel_home"].startswith(".sitaka/mcp-servers/mendeley-mcp/.venv/")
+    assert state["mendeley_auth_tool"] is False
+
+    installed_calls: list[bool] = []
+
+    def _fake_install(*, quiet: bool = False):
+        installed_calls.append(quiet)
+        server_bin, auth_bin = setup_core.mendeley_mcp_paths()
+        auth_bin.parent.mkdir(parents=True, exist_ok=True)
+        server_bin.write_text("", encoding="utf-8")
+        auth_bin.write_text("", encoding="utf-8")
+        return server_bin, auth_bin
+
+    monkeypatch.setattr(setup_core, "install_mendeley_mcp", _fake_install)
+    res = setup_core.run_mendeley_login_action("install")
+    assert res == {"ok": True, "status": "installed", "message": "mendeley-mcp installed."}
+    assert installed_calls == [True]
+
+    state_after = setup_core.get_wizard_state(env_file)
+    assert state_after["mendeley_auth_tool"] is True
+
+    ui_html = (
+        Path(__file__).resolve().parents[1] / "src" / "sitaka_research" / "ui" / "setup_wizard.html"
+    ).read_text(encoding="utf-8")
+    assert "mendeley-cmd-code" in ui_html
+    assert "btn-mendeley-install" in ui_html
+    assert "btn-mendeley-check" in ui_html
+    assert "data-mendeley-shell" in ui_html
+    assert "%USERPROFILE%" in ui_html
+    assert "$env:USERPROFILE" in ui_html
+    assert "$HOME/" in ui_html
+    assert "btn-mendeley-login" not in ui_html

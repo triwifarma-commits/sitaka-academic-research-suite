@@ -751,15 +751,15 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "name": "setup_wizard_mendeley_login",
         "title": "Setup Wizard: Mendeley Login",
         "description": (
-            "App-only: start, check, or cancel the Mendeley browser login with the user's own app Client ID and Secret. "
-            "Installs mendeley-mcp in its isolated environment if missing. Never returns or logs the secret."
+            "App-only: install mendeley-mcp or manage Mendeley login helper actions. "
+            "Never returns or logs the secret."
         ),
         "annotations": {**_WRITE_LOCAL, "openWorldHint": True},
         "_meta": _APP_ONLY_META,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["start", "status", "cancel"]},
+                "action": {"type": "string", "enum": ["install", "start", "status", "cancel"]},
                 "client_id": {"type": "string"},
                 "client_secret": {"type": "string"},
             },

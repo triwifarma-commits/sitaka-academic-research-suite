@@ -53,7 +53,7 @@ interface UninstallResult {
 
 interface MendeleyLogin {
   ok?: boolean;
-  status?: "idle" | "waiting" | "success" | "failed";
+  status?: "idle" | "installed" | "waiting" | "success" | "failed";
   message?: string;
   auth_url?: string;
   error?: string;
@@ -89,7 +89,10 @@ interface WizardState {
   };
   mcp_prereqs: Record<string, boolean>;
   mendeley_login_command?: string;
+  mendeley_auth_path?: string;
+  mendeley_auth_rel_home?: string | null;
   mendeley_auth_tool?: boolean;
+  host_os?: "windows" | "posix";
   global_cli_available?: boolean;
   detected_hosts?: string[];
   current_version?: string;
@@ -296,8 +299,9 @@ let wizardClosed = false;
 const revealedVars = new Set<string>();
 const openDetails = new Set<string>();
 const mendeleyDraft = { id: "", secret: "" };
-let mendeleyLogin: MendeleyLogin = { status: "idle" };
-let mendeleyStarting = false;
+let mendeleyShell: "cmd" | "powershell" = "cmd";
+let mendeleyInstalling = false;
+let mendeleyNotice: { kind: "ok" | "warn" | "err"; text: string } | null = null;
 const uninstallMcps = new Set<string>();
 const uninstallSkipHosts = new Set<string>();
 let uninstallRemoveVenv = false;
@@ -1210,22 +1214,73 @@ const copyRow = (cmd: string, label: string): string =>
 
 const MENDELEY_REDIRECT = "http://localhost:8585/callback";
 
-function renderMendeleyLoginForm(): string {
-  if (mendeleyLogin.status === "waiting") {
-    return `
-      <div class="banner warn" role="status">${esc(mendeleyLogin.message || "")} Sign in to Mendeley there and approve. This page updates by itself.</div>
-      <div class="row mt-2">
-        ${mendeleyLogin.auth_url && canOpenLinks ? `<button type="button" class="btn" data-open-url="${esc(mendeleyLogin.auth_url)}">Open Sign-in Page Again</button>` : ""}
-        <button type="button" class="btn ghost" id="btn-mendeley-cancel" ${busy ? "disabled" : ""}>Cancel</button>
-      </div>`;
+function isWindowsHost(): boolean {
+  if (state?.host_os) return state.host_os === "windows";
+  return /^[A-Za-z]:\\/.test(state?.mendeley_auth_path || state?.mendeley_login_command || "");
+}
+
+function buildMendeleyCommand(): { cmd: string; ready: boolean; validationErr: string } {
+  const id = mendeleyDraft.id.trim();
+  const secret = mendeleyDraft.secret.trim();
+  const idValid = /^[0-9]{1,20}$/.test(id);
+  const secretValid = /^[!-~]{1,256}$/.test(secret);
+  let validationErr = "";
+  if (id && !idValid) {
+    validationErr = "Client ID must be the number shown on the Mendeley My Apps page, not your email.";
+  } else if (secret && !secretValid) {
+    validationErr = "Client Secret cannot contain spaces or non-ASCII characters. Copy it again from the My Apps page.";
   }
-  const label = mendeleyStarting ? "Starting..." : state?.mendeley_auth_tool ? "Log In to Mendeley" : "Install and Log In";
+  const ready = idValid && secretValid;
+  const displayId = id || "<CLIENT_ID>";
+  const displaySecret = secret || "<CLIENT_SECRET>";
+  const relHome = (state?.mendeley_auth_rel_home || "").trim();
+  const fallbackPath = (state?.mendeley_auth_path || "mendeley-auth").replace(/"/g, '\\"');
+  if (isWindowsHost()) {
+    const winRel = relHome.replace(/\//g, "\\");
+    if (mendeleyShell === "powershell") {
+      const psExe = relHome ? `$env:USERPROFILE\\${winRel}` : fallbackPath;
+      const psSecret = `'${displaySecret.replace(/'/g, "''")}'`;
+      return {
+        cmd: `& "${psExe}" login --client-id ${displayId} --client-secret ${psSecret}`,
+        ready,
+        validationErr,
+      };
+    }
+    const cmdExe = relHome ? `%USERPROFILE%\\${winRel}` : fallbackPath;
+    const cmdSecret = `"${displaySecret.replace(/"/g, '\\"')}"`;
+    return {
+      cmd: `"${cmdExe}" login --client-id ${displayId} --client-secret ${cmdSecret}`,
+      ready,
+      validationErr,
+    };
+  }
+  const shExe = relHome ? `$HOME/${relHome}` : fallbackPath;
+  const shSecret = `'${displaySecret.replace(/'/g, "'\\''")}'`;
+  return {
+    cmd: `"${shExe}" login --client-id ${displayId} --client-secret ${shSecret}`,
+    ready,
+    validationErr,
+  };
+}
+
+function renderMendeleyLoginForm(): string {
+  const win = isWindowsHost();
+  const hasTool = Boolean(state?.mendeley_auth_tool);
+  const { cmd, ready, validationErr } = buildMendeleyCommand();
+  const installLabel = mendeleyInstalling ? "Installing mendeley-mcp..." : "Install mendeley-mcp";
+  const shellToggleHtml = win
+    ? `<div class="row mt-2" role="group" aria-label="Windows shell format">
+        <span class="muted">Shell:</span>
+        <button type="button" class="btn ${mendeleyShell === "cmd" ? "primary" : "ghost"}" data-mendeley-shell="cmd" ${busy ? "disabled" : ""}>CMD</button>
+        <button type="button" class="btn ${mendeleyShell === "powershell" ? "primary" : "ghost"}" data-mendeley-shell="powershell" ${busy ? "disabled" : ""}>PowerShell</button>
+      </div>`
+    : "";
   return `
     <ol class="tech-list">
       <li>Open the Mendeley My Apps page and sign in.${canOpenLinks ? ` <button type="button" class="link" data-open-url="https://dev.mendeley.com/myapps.html">Open My Apps</button>` : " Address: dev.mendeley.com/myapps.html"}</li>
       <li>Register a new app. Name and description are up to you. Set the redirect URL to exactly this, and choose <strong>Authorization code</strong> as the flow:
         ${copyRow(MENDELEY_REDIRECT, "Redirect URL")}</li>
-      <li>Generate the secret, submit, then copy the app's ID and secret into this form:</li>
+      <li>Generate the secret, submit, then paste the app's ID and secret below to build your one-line terminal command:</li>
     </ol>
     <div class="grid-2 mt-2">
       <div class="field-group">
@@ -1237,19 +1292,25 @@ function renderMendeleyLoginForm(): string {
         <input id="mendeley-client-secret" type="password" autocomplete="off" value="${esc(mendeleyDraft.secret)}" ${busy ? "disabled" : ""} />
       </div>
     </div>
-    ${mendeleyLogin.status === "failed" ? `<div class="banner err" role="alert">${esc(mendeleyLogin.message || mendeleyLogin.error || "Login failed.")}</div>` : ""}
-    <div class="row mt-2">
-      <button type="button" class="btn primary" id="btn-mendeley-login" ${busy || !mendeleyDraft.id.trim() || !mendeleyDraft.secret.trim() ? "disabled" : ""}>${label}</button>
-      <span class="muted">Your browser opens so you can approve access.</span>
-    </div>
-    <p class="guide-note">The secret is passed to the Mendeley login helper, which keeps it in your system credential manager when one is available. Sitaka does not save it. Use a trusted network: the helper listens on port 8585 until you approve.</p>
-    ${disclosure(
-      "mendeley-terminal",
-      "Use a terminal instead",
-      state?.mendeley_auth_tool
-        ? `<p>Run this command. It asks for the Client ID and the Client Secret.</p>${copyRow(state.mendeley_login_command || "", "Mendeley login command")}`
-        : `<p>The command appears here after mendeley-mcp is installed.</p>`,
-    )}`;
+    <div id="mendeley-validation-err" class="banner err mt-2" role="alert" ${validationErr ? "" : "hidden"}>${esc(validationErr)}</div>
+    ${
+      hasTool
+        ? `${shellToggleHtml}
+           <div class="cmd-row mt-2">
+             <code id="mendeley-cmd-code">${esc(cmd)}</code>
+             <button type="button" class="btn primary" id="btn-mendeley-copy" data-copy-text="${esc(cmd)}" data-copy-label="Mendeley login command" ${busy || !ready ? "disabled" : ""}>Copy</button>
+           </div>
+           <p class="guide-note">Run this command in your ${win ? (mendeleyShell === "cmd" ? "Command Prompt (CMD)" : "PowerShell") : "terminal"}. It opens your regular browser so Mendeley accepts the sign-in, then saves tokens in your system credential manager. Sitaka does not save your secret; note that terminal commands may be kept in your shell history.</p>
+           <div class="row mt-2">
+             <button type="button" class="btn" id="btn-mendeley-check" ${busy ? "disabled" : ""}>Check Login Status</button>
+             <span class="muted">After approving in your browser, click to refresh status.</span>
+           </div>`
+        : `<div class="row mt-2">
+             <button type="button" class="btn primary" id="btn-mendeley-install" ${busy ? "disabled" : ""}>${installLabel}</button>
+             <span class="muted">Install mendeley-mcp first to generate the ready-to-run login command.</span>
+           </div>`
+    }
+    ${mendeleyNotice ? `<div class="banner ${mendeleyNotice.kind} mt-2" role="status">${esc(mendeleyNotice.text)}</div>` : ""}`;
 }
 
 function renderMendeleyInline(): string {
@@ -1258,7 +1319,7 @@ function renderMendeleyInline(): string {
   const duplicates = Object.entries(state.mendeley_duplicates || {});
   const single = duplicates.filter(([, d]) => !d.both);
   const both = duplicates.filter(([, d]) => d.both);
-  const activeFlow = mendeleyLogin.status === "waiting" || mendeleyLogin.status === "failed" || mendeleyStarting;
+  const activeFlow = mendeleyInstalling || mendeleyNotice !== null;
   const summaryLabel = pre.mendeley_auth ? "Log in again or switch account" : "Log in to Mendeley";
   const formBody = `${pre.mendeley_auth ? "<p>A new login replaces the saved one.</p>" : ""}${renderMendeleyLoginForm()}`;
   return `
@@ -1888,65 +1949,78 @@ async function reloadState(): Promise<void> {
   if (payload.providers) state = payload as unknown as WizardState;
 }
 
-async function applyMendeleyLogin(res: MendeleyLogin): Promise<void> {
-  mendeleyLogin = res.status ? res : { status: "failed", message: res.error || "Login failed." };
-  if (mendeleyLogin.status === "success") {
-    mendeleyLogin = { status: "idle" };
-    mendeleyDraft.id = "";
-    mendeleyDraft.secret = "";
-    openDetails.delete("mendeley-guide");
+function syncMendeleyCommandPreview(): void {
+  const { cmd, ready, validationErr } = buildMendeleyCommand();
+  const codeEl = root.querySelector<HTMLElement>("#mendeley-cmd-code");
+  if (codeEl) codeEl.textContent = cmd;
+  const copyBtn = root.querySelector<HTMLButtonElement>("#btn-mendeley-copy");
+  if (copyBtn) {
+    copyBtn.dataset.copyText = cmd;
+    copyBtn.disabled = busy || !ready;
+  }
+  const errEl = root.querySelector<HTMLElement>("#mendeley-validation-err");
+  if (errEl) {
+    errEl.textContent = validationErr;
+    errEl.hidden = !validationErr;
+  }
+}
+
+async function installMendeleyTool(): Promise<void> {
+  mendeleyInstalling = true;
+  mendeleyNotice = null;
+  banner = null;
+  const res = (await callAppTool("setup_wizard_mendeley_login", { action: "install" })) as MendeleyLogin;
+  mendeleyInstalling = false;
+  if (res.ok) {
     await reloadState();
-    banner = { kind: "ok", text: "Mendeley login saved. Restart your AI app to use it." };
+    mendeleyNotice = { kind: "ok", text: "mendeley-mcp installed. Paste your Client ID and Client Secret to copy the command." };
+  } else {
+    mendeleyNotice = { kind: "err", text: String(res.message || res.error || "Could not install mendeley-mcp.") };
   }
   render();
 }
 
-async function startMendeleyLogin(): Promise<void> {
-  mendeleyStarting = true;
+async function checkMendeleyStatus(): Promise<void> {
+  mendeleyNotice = null;
   banner = null;
-  const res = (await callAppTool("setup_wizard_mendeley_login", {
-    action: "start",
-    client_id: mendeleyDraft.id.trim(),
-    client_secret: mendeleyDraft.secret.trim(),
-  })) as MendeleyLogin;
-  mendeleyStarting = false;
-  // The login may have just installed the helper, so its button label and terminal command change.
-  if (!state?.mendeley_auth_tool) await reloadState();
-  await applyMendeleyLogin(res);
-  root.querySelector("#mendeley-login-card")?.scrollIntoView({ block: "nearest" });
-  while (mendeleyLogin.status === "waiting" && !wizardClosed) {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    if (mendeleyLogin.status !== "waiting" || wizardClosed) return;
-    let next: MendeleyLogin;
-    try {
-      next = (await transport.callTool("setup_wizard_mendeley_login", { action: "status" })) as MendeleyLogin;
-    } catch {
-      next = { status: "failed", message: "Lost contact with the setup wizard. Reopen it and try again." };
-    }
-    if (mendeleyLogin.status !== "waiting") return;
-    if (next.status !== "waiting" || next.auth_url !== mendeleyLogin.auth_url) await applyMendeleyLogin(next);
+  await reloadState();
+  if (state?.mcp_prereqs?.mendeley_auth) {
+    mendeleyDraft.id = "";
+    mendeleyDraft.secret = "";
+    openDetails.delete("mendeley-guide");
+    mendeleyNotice = null;
+    banner = { kind: "ok", text: "Mendeley login saved. Restart your AI app to use it." };
+  } else {
+    mendeleyNotice = {
+      kind: "warn",
+      text: "Not logged in yet. Run the command in your terminal, approve in your browser, then click Check Login Status again.",
+    };
   }
+  render();
 }
 
 function bindMendeleyLogin(): void {
-  const button = root.querySelector<HTMLButtonElement>("#btn-mendeley-login");
   const bindInput = (id: string, key: "id" | "secret"): void => {
     const input = root.querySelector<HTMLInputElement>(id);
     input?.addEventListener("input", () => {
       mendeleyDraft[key] = input.value;
-      if (button) button.disabled = busy || !mendeleyDraft.id.trim() || !mendeleyDraft.secret.trim();
-    });
-    input?.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") button?.click();
+      syncMendeleyCommandPreview();
     });
   };
   bindInput("#mendeley-client-id", "id");
   bindInput("#mendeley-client-secret", "secret");
-  button?.addEventListener("click", () => void startMendeleyLogin());
-  root.querySelector("#btn-mendeley-cancel")?.addEventListener("click", async () => {
-    mendeleyLogin = { status: "idle" };
-    await applyMendeleyLogin((await callAppTool("setup_wizard_mendeley_login", { action: "cancel" })) as MendeleyLogin);
+
+  root.querySelectorAll<HTMLButtonElement>("[data-mendeley-shell]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.mendeleyShell;
+      if (next === "cmd" || next === "powershell") {
+        mendeleyShell = next;
+        render();
+      }
+    });
   });
+  root.querySelector("#btn-mendeley-install")?.addEventListener("click", () => void installMendeleyTool());
+  root.querySelector("#btn-mendeley-check")?.addEventListener("click", () => void checkMendeleyStatus());
 }
 
 async function runUninstall(dryRun: boolean): Promise<void> {
