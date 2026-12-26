@@ -13,11 +13,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - **Setup Wizard update banner & version header:** Moved the GitHub release update banner to the shell level (visible on every tab) with explicit `Installed` and `Will install` version labels, and added a compact installed version tag (`vX.Y.Z`) next to the header title.
 - **Step 4 AI app & MCP layout:** Labeled auto-detected AI hosts as `Detected`, unified `openalex-mcp` and `mendeley-mcp` in a full-width 1-column `Needs Login / Auth` group with matching `.auth-inline` status and disclosure anatomy, and moved Mendeley Login inline inside the `mendeley-mcp` card (removing the detached bottom card and grid-jump expansion).
+- **Mendeley Setup Wizard login:** Replaced the automatic browser-launch login button with a live, copy-ready one-liner terminal command passing `MENDELEY_CLIENT_ID` and `MENDELEY_CLIENT_SECRET` via environment variables with portable home-directory paths (`$env:USERPROFILE` in PowerShell default on Windows, `%USERPROFILE%` in CMD toggle, `$HOME` on POSIX), plus one-click `Install mendeley-mcp` and `Check Login Status` actions.
 - **`/sitaka-cite` search order:** Searches `openalex` alone first, with specialist providers and `crossref` as fallbacks, runs `verify_doi` on every cited DOI, and adds a `FILTERED` row to the reconciliation funnel. Local SINTA ranks (`local_sinta`) now appear beside the quartile.
 
 ### Fixed
 - **Setup Wizard `Select All`:** Included all 10 MCP servers when clicking `Select All` (backend still safely skips duplicate `mendeley` entries per host), while `Select All Ready` selects the 8 servers in `Ready to Setup`.
 - **MCP `Apply Setup` timeout (`-32001`):** Added idempotent fast-paths in `install_pubmed_mcp()` and `install_mendeley_mcp()` to skip redundant `git fetch` / `pip install` when already at the pinned version, and increased `callServerTool` timeout to `180s` for first-time installs.
+- **OpenAlex multi-host status pills:** Split the Step 4 `openalex-mcp` status badge into `Antigravity bridge saved` and `Other apps: sign in` when Antigravity's bridge is authenticated alongside other selected hosts.
 
 ### Security
 - **Setup Wizard & redaction hardening:** Replaced hardcoded Windows browser directory paths in `setup_gui.py` with stdlib `winreg` (`App Paths`) lookup, replaced Windows PowerShell/`WScript.Shell` Desktop directory and shortcut calls in `setup_core.py` with stdlib `winreg` (`User Shell Folders`) plus a plain-text `.cmd` launcher, updated CLI `uv` install hints to package-manager commands, and refactored secret-redaction regex literals in `config.py` and `skills/sitaka-audit/scripts/lookup_refs.py` into short joined segments.
