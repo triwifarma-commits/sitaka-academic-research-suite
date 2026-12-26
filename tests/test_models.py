@@ -204,6 +204,43 @@ def test_paper_record_to_dict_compact_and_from_dict_roundtrip() -> None:
     from_legacy = PaperRecord.from_dict(legacy)
     assert from_legacy.sources == ["crossref"]
     assert from_legacy.pmid is None
+    assert from_legacy.issn is None
+
+
+def test_paper_record_issn_normalization_merge_and_provider_parsers() -> None:
+    from sitaka_research.models import normalize_issn
+    from sitaka_research.providers.general import parse_crossref_work, parse_openalex_work
+
+    assert normalize_issn(" 22279091 ") == "2227-9091"
+    assert normalize_issn("1234-567x") == "1234-567X"
+    assert normalize_issn("not-an-issn") is None
+
+    p1 = PaperRecord(title="Risks Paper", provider="openalex", issn="bad")
+    p2 = PaperRecord(title="Risks Paper", provider="crossref", issn="22279091")
+    merged = p1.merge_with(p2)
+    assert merged.normalized_issn() == "2227-9091"
+    assert merged.to_dict(compact=True)["issn"] == "2227-9091"
+    assert "issn" not in PaperRecord(title="Preprint", provider="arxiv").to_dict(compact=True)
+    assert PaperRecord.from_dict(merged.to_dict()).normalized_issn() == "2227-9091"
+
+    oa_with_issn_l = parse_openalex_work(
+        {
+            "display_name": "Risks Study",
+            "primary_location": {"source": {"display_name": "Risks", "issn_l": "2227-9091", "issn": ["9999-9999"]}},
+        }
+    )
+    assert oa_with_issn_l.normalized_issn() == "2227-9091"
+
+    oa_fallback_list = parse_openalex_work(
+        {
+            "display_name": "Fallback Study",
+            "primary_location": {"source": {"display_name": "Journal", "issn": ["bad", "00014273"]}},
+        }
+    )
+    assert oa_fallback_list.normalized_issn() == "0001-4273"
+
+    cr = parse_crossref_work({"title": ["CR Study"], "container-title": ["Risks"], "ISSN": ["22279091", "1111-1111"]})
+    assert cr.normalized_issn() == "2227-9091"
 
 
 def test_provider_spec_and_search_result_serialization() -> None:

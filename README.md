@@ -290,6 +290,7 @@ sitaka-academic-research-suite/
 │   ├── citations.py
 │   ├── resolver.py
 │   ├── supp_ai.py
+│   ├── journal_ranks.py      # Venue ranks: ABDC, CORE/ICORE, FNEGE, Scopus
 │   ├── shamela.py            # Maktabah al-Shamela remote MCP companion client
 │   ├── setup_core.py         # Shared 4-stage setup, skills stage-and-swap & MCP config core
 │   ├── setup_cli.py          # Interactive terminal 4-stage setup wizard CLI

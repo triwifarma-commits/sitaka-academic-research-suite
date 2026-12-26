@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from sitaka_research import cli, mcp_server
+from sitaka_research.mcp_prompts import get_prompt_messages
 from sitaka_research.models import PaperRecord, ProviderSearchResult
 
 
@@ -56,6 +57,7 @@ def test_mcp_initialize_tools_list_resources_and_logging() -> None:
         "list_providers",
         "doctor",
         "supp_ai_lookup",
+        "journal_rank_lookup",
         "shamela_search",
         "shamela_open",
         "open_setup_wizard",
@@ -1131,3 +1133,10 @@ def test_mcp_security_hardening_supp_ai_shamela_and_env_reload(tmp_path: Path, m
     assert "SITAKA_SETUP_APP_HTML" not in os.environ
     assert "NASA_ADS_BASE_URL" not in os.environ
     mcp_server._reset_env_reload_state()
+
+
+def test_cite_prompt_keeps_crossref_as_fallback() -> None:
+    text = str(get_prompt_messages("sitaka_cite", {"draft": "X"}))
+    assert 'providers=["openalex"]' in text
+    assert "`crossref` only as a fallback" in text
+    assert "`verify_doi` on every cited DOI" in text

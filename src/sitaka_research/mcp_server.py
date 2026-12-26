@@ -22,6 +22,7 @@ from .config import (
     load_env,
     redact_secrets,
 )
+from .journal_ranks import lookup_journal_rank
 from .mcp_prompts import PROMPT_DEFINITIONS, complete_argument, get_prompt_messages
 from .models import PaperRecord
 from .providers.registry import PROVIDERS, collect_doctor_status, list_provider_statuses, search_all
@@ -97,7 +98,7 @@ SERVER_INSTRUCTIONS = (
     "Sitaka Unified Academic Research MCP server: concurrent 25-provider literature search with "
     "Phase-2 DOI enrichment, exact DOI verification and retraction/mismatch checks, multi-identifier "
     "resolution (DOI/PMID/PMCID/arXiv), zero-hallucination APA 7th/Chicago 17th/BibTeX citation "
-    "formatting, SUPP.AI supplement-drug interaction lookup, and official Maktabah Shamela classical "
+    "formatting, SUPP.AI supplement-drug interaction lookup, venue ranks (ABDC, CORE/ICORE, FNEGE, Scopus metrics), and official Maktabah Shamela classical "
     "Arabic & Islamic text search/page verification."
 )
 
@@ -442,6 +443,38 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "mode": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "journal_rank_lookup",
+        "title": "Journal & Conference Rank Lookup",
+        "description": (
+            "Look up a journal or conference rank in the official ABDC Journal Quality List (business), "
+            "CORE journal ranks (computing, final 2020 edition), ICORE conference ranks, FNEGE (management), and "
+            "the user's local CSV lists, plus SJR, SNIP, and CiteScore from Scopus (SCOPUS_API_KEY). Matches only an "
+            "exact ISSN, title, or conference acronym; 'not_found' means unlisted, never a low rank. "
+            "Ranks describe the venue and are not evidence of a paper's quality."
+        ),
+        "annotations": _READ_ONLY_REMOTE,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "issn": {
+                    "type": "string",
+                    "description": "Print or online ISSN (e.g. '0001-4273'). Preferred for journals.",
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Full journal/conference title or conference acronym (e.g. 'ICSE').",
+                },
+            },
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "object"},
+                "results": {"type": "array", "items": {"type": "object"}},
             },
         },
     },
@@ -1243,6 +1276,17 @@ async def _call_tool_async(
             )
         if progress is not None:
             await progress(1.0, 1.0, f"SUPP.AI lookup complete (mode={payload.get('mode')}).")
+        return _tool_result(payload, is_error=bool(payload.get("error")))
+
+    if name == "journal_rank_lookup":
+        for key in ("name", "issn"):
+            if arguments.get(key) is not None and not isinstance(arguments[key], str):
+                return _tool_result({"error": f"Parameter '{key}' must be a string."}, is_error=True)
+        if progress is not None:
+            await progress(0.0, 1.0, "Checking ranking lists and Scopus...")
+        payload = await lookup_journal_rank(name=arguments.get("name"), issn=arguments.get("issn"))
+        if progress is not None:
+            await progress(1.0, 1.0, "Journal rank lookup complete.")
         return _tool_result(payload, is_error=bool(payload.get("error")))
 
     if name == "shamela_search":

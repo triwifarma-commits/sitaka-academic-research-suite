@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **`journal_rank_lookup` MCP tool:** Looks up journal and conference ranks in the official ABDC Journal Quality List, CORE journal ranks (2020), ICORE2026 conference ranks, and FNEGE 2025 (with a `SITAKA_FNEGE_MIN_ENTRIES=500` minimum-row guard) by exact ISSN, title, or acronym. It also returns SJR, SNIP, and CiteScore from Scopus (`SCOPUS_API_KEY`) with explicit `quartile_source: "CiteScore"` / `sjr_quartile: null` fields and reads user-supplied CSV lists. `/sitaka-cite` uses it to fill the `Quartile` column of its Markdown report. Official lists are cached for 30 days and Scopus lookups are cached per ISSN/title (30 days on hits, 7 days on misses, with stale fallback and `SITAKA_JOURNAL_RANK_CACHE=0` bypass).
+
 ### Changed
 - **Setup Wizard update banner & version header:** Moved the GitHub release update banner to the shell level (visible on every tab) with explicit `Installed` and `Will install` version labels, and added a compact installed version tag (`vX.Y.Z`) next to the header title.
 - **Step 4 AI app & MCP layout:** Labeled auto-detected AI hosts as `Detected`, unified `openalex-mcp` and `mendeley-mcp` in a full-width 1-column `Needs Login / Auth` group with matching `.auth-inline` status and disclosure anatomy, and moved Mendeley Login inline inside the `mendeley-mcp` card (removing the detached bottom card and grid-jump expansion).
+- **`/sitaka-cite` search order:** Searches `openalex` alone first, with specialist providers and `crossref` as fallbacks, runs `verify_doi` on every cited DOI, and adds a `FILTERED` row to the reconciliation funnel. Local SINTA ranks (`local_sinta`) now appear beside the quartile.
 
 ### Fixed
 - **Setup Wizard `Select All`:** Included all 10 MCP servers when clicking `Select All` (backend still safely skips duplicate `mendeley` entries per host), while `Select All Ready` selects the 8 servers in `Ready to Setup`.

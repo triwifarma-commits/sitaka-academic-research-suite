@@ -26,7 +26,7 @@ Audit claims inside a draft paragraph, match them to verified scholarly sources,
    - `GENERALIZATION` — broad normative or societal statement requiring literature grounding.
    - `DIRECT_QUOTE` — text wrapped in `"..."` or `“...”` attributed to a specific author/work. Must be verified verbatim against the primary source (or `shamela_open`). If unverifiable in retrieved sources, tag **`[UNVERIFIED_QUOTE]`** and do not present it as confirmed verbatim.
    - Flag absolute/causal claims lacking direct experimental proof as **`CLAIM TOO STRONG`** and prepare a hedged alternative.
-4. **Internal Pre-Search Routing Plan & `providers` Allowlist:** Before calling `search_papers`, classify each claim facet using the `D00`–`D15` Allowlist + Exclusion Guard matrix and `M01`–`M04` modifiers in `/sitaka-research`. Always pass the facet's explicit `providers` allowlist to `search_papers` — **never** broadcast raw queries blindly to all 25 providers. During search progress updates, keep chat to one short status sentence; record the full Routing Plan table (`Facet | Domain Code | Modifier | Query (adapted) | Providers Allowlist | Excluded | MCP`) inside the **Layer 2** Markdown report (§4), not in chat.
+4. **Internal Pre-Search Routing Plan & `providers` Allowlist:** Before calling `search_papers`, classify each claim facet using the `D00`–`D15` Allowlist + Exclusion Guard matrix and `M01`–`M04` modifiers in `/sitaka-research`. Always pass the facet's explicit `providers` allowlist to `search_papers` — **never** broadcast raw queries blindly to all 25 providers. **First-pass exception:** for every facet, call `search_papers` first with `providers=["openalex"]` and `limit=5`, even though `/sitaka-research` lists more providers. If fewer than 2 candidates score `0.70` or higher, rephrase the query and retry `openalex` once. Then fall back by cause: (a) still too few: the facet's specialist allowlist, then `crossref`; (b) an explicitly named author-year work is missing: `crossref`; (c) `openalex` fails or returns `429`: `crossref` plus the specialist allowlist. Shamela and `supp_ai_lookup` routing is unchanged. Record each fallback and its reason in the Routing Plan table. During search progress updates, keep chat to one short status sentence; record the full Routing Plan table (`Facet | Domain Code | Modifier | Query (adapted) | Providers Allowlist | Excluded | MCP`) inside the **Layer 2** Markdown report (§4), not in chat.
 5. **Author-Year & Canonical Primary Source Priority:** Look up explicitly named authors/works directly before broad keyword searches. For classical Arabic/Islamic texts, verify passages directly via `shamela-mcp` (`shamela_find` / `shamela_open`).
 
 ## 2. Semantic Screening, Relevance Scoring & Epistemic Tiering
@@ -79,6 +79,7 @@ Always write the complete 4-section Markdown report with:
    - **Option 6 — Original-Preserving:** Keeps the author's original wording intact, adding only grounded in-text citations.
 3. **§3 Verbatim Ground-Truth Evidence Table (`Bukti Teks Asli`):** Per-claim table:
    `Paper | Title & Citation | Quartile | Relevance | Evidence | Location | Verbatim Quote`
+   Fill `Quartile` with `sitaka-mcp` `journal_rank_lookup`, called once per distinct journal (by the record's `issn` if present, otherwise by exact journal name). Use the best quartile in the `scopus` result and label its source, year, and subject, e.g. `CiteScore 2025: Q1 (Strategy and Management)`; never call it an SJR quartile. Any other status, or a match without a quartile, is `[Q: N/A]`. If a `local_sinta` result is `found`, add its rank and edition after the quartile, e.g. `[Q: N/A]; SINTA 2 (<edition>)`. A SINTA rank never replaces a quartile.
    Include verbatim quotes strictly from retrieved abstracts, OA full text, or `shamela_open`. Never place paraphrased text inside quotation marks.
 4. **§4 Integrity Audit, Routing Plan & Funnel Reconciliation:**
    - Pre-Search Routing Plan table (`Facet | Domain Code | Modifier | Query | Providers Allowlist | Excluded | MCP`) and provider status notes (`ok`, `0-hit`, `HTTP 429` / errors).
@@ -87,12 +88,14 @@ Always write the complete 4-section Markdown report with:
      ```text
      HARVESTED        : N
      NORMALIZED       : N
+     FILTERED         : N
      DEDUPLICATED     : N
      UNIQUE           : N
      CLAIM-QUALIFIED  : N
      EVIDENCE-READY   : N
      RECONCILIATION   : PASS/FAIL
      ```
+     Count from the `search_papers` output: `HARVESTED` = sum of `provider_summary[].count`; `FILTERED` = sum of `total_before_filters - total_unique`; `DEDUPLICATED` = duplicates merged within a call plus duplicates across calls; `UNIQUE` = `NORMALIZED - FILTERED - DEDUPLICATED`. Filtered records are not duplicates.
    - **Optional Reference Export Appendix (Collapsible `<details>`):** Include ready-to-copy `bibtex` (`.bib`) and `ris` (`.ris` for Zotero/Mendeley) blocks inside collapsible `<details>` tags for the validated references (especially Option 1). Write separate `.bib`, `.ris`, or clean APA `.txt` files only when the user explicitly requests standalone exports.
 
 ## 4. Integrity Rules & Prestige Firewall
@@ -101,5 +104,5 @@ Always write the complete 4-section Markdown report with:
 - **Zero Hallucination:** Never fabricate citations, DOIs, quotes, statistics, or in-text page numbers.
 - **Anti-Distortion:** Revisions must preserve the author's core argument and must never misrepresent cited findings.
 - **Classical Arabic & Islamic Sources:** Never cite a classical book title or page number without verifying the passage via `shamela-mcp` / `shamela_open` and attaching its canonical `https://shamela.ws/book/{book_id}/{page_id}` link.
-- **Retraction Guard:** Never cite a retracted paper (`is_retracted = True`) as supporting evidence.
+- **Retraction Guard:** Run `verify_doi` on every cited DOI before writing the report. Never cite a retracted paper (`is_retracted = True`) as supporting evidence. Read `integrity.retraction_source` with it: only `is_retracted = False` with `crossref+openalex` counts as clear in both registries. For any other source or a null value, state in §4 which registry was checked; never write "not retracted".
 - **Append Safety:** When appending citations to an existing multi-chapter matrix, preserve all prior verified IDs untouched.

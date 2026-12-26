@@ -99,7 +99,7 @@ Sitaka does **not** broadcast raw queries blindly to all 25 providers. `/sitaka-
 
 `Facet | Domain Code | Modifier | Query (adapted) | Providers Allowlist | Excluded | MCP`
 
-- **Core Backbone (always active):** `openalex`, `crossref`, `semantic_scholar`, `google_scholar` (+ Phase-2 enrichers `unpaywall` for OA PDFs and `opencitations` for citation counts).
+- **Core Backbone (always active):** `openalex`, `crossref`, `semantic_scholar`, `google_scholar` (+ Phase-2 enrichers `unpaywall` for OA PDFs and `opencitations` for citation counts). `/sitaka-cite` searches `openalex` alone first, falls back to specialist providers or `crossref`, and runs `verify_doi` on every cited DOI.
 - **15 Canonical Domains (`D01`–`D15`):**
   - Humanities & Heritage: `D01` Philosophy/Ethics, `D02` Humanities/History/Literature, `D03` Islamic Studies & Classical Arabic, `D04` Linguistics & Translation.
   - Law, Business & Social: `D05` Law/Governance/Policy, `D06` Economics/Business/Finance, `D07` Social Sciences/Media/Culture, `D08` Psychology/Behavioral Science/Education.
@@ -131,7 +131,7 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
   3. Export standalone `.bib` / `.ris` / `.txt` files for Zotero/Mendeley
   4. Polish prose into a final draft with `/sitaka-polish`
 - **Layer 2 (`./sitaka_output/cite/YYYY-MM-DD_<slug>.md`):** Full audit archive with reproducibility header (`Mode`, `Timestamp`, 8-char `Hash Draf`), **§1** atomic claims (7 types including `DIRECT_QUOTE`), **§2** 6 substantively distinct paragraph variations (*Primary Classic & Direct*, *Multi-Source Convergent*, *Evidence-First*, *Critical Hedging*, *Contemporary & Empirical*, *Original-Preserving*), **§3** verbatim ground-truth evidence table, **§4** `Pre-Search Routing Plan`, provider status, reconciliation funnel, and collapsible `<details>` **`.bib` / `.ris`** export blocks.
-- **Prestige Firewall:** Quartiles and `[Klasik Otoritatif]` tags never appear inside chat bibliographies or core APA 7th strings. Inside Layer 2, missing quartile metadata is labeled `[Q: N/A]` (never guessed as `Non-Q`).
+- **Prestige Firewall:** Quartiles and `[Klasik Otoritatif]` tags never appear inside chat bibliographies or core APA 7th strings. Inside Layer 2, quartiles are CiteScore quartiles from `journal_rank_lookup`, labeled with year and subject; missing quartile metadata is labeled `[Q: N/A]` (never guessed as `Non-Q`).
 
 ### Mode D (`/sitaka-gap`): Two-Layer Output, Light-Touch Reuse & Non-Destructive Audit
 
@@ -168,7 +168,7 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
 
 ### Mode G (`/sitaka-publish`): 3-Gate Lifecycle & Per-Venue Packaging
 
-- **Gate 1 — Target & Guideline Lock (Hard Stop):** Halts before revising or packaging until a target journal (SINTA/OJS or Scopus/WoS) and its official Author Guidelines / template are locked. Verifies active ISSN status and OA model (`Diamond OA` vs. `Hybrid` / `Gold OA` / `Toll-Access`).
+- **Gate 1 — Target & Guideline Lock (Hard Stop):** Halts before revising or packaging until a target journal (SINTA/OJS or Scopus/WoS) and its official Author Guidelines / template are locked. Verifies active ISSN status and OA model (`Diamond OA` vs. `Hybrid` / `Gold OA` / `Toll-Access`), and looks up ABDC, CORE/ICORE, and FNEGE ranks plus Scopus SJR/CiteScore with `journal_rank_lookup`. SINTA and WoS still need a manual check.
 - **Gate 2 — Compliance, Pre-Flight Hygiene & Mock Review:** Runs stdlib `scripts/manuscript_stats.py` for dual word/character counts, `[^N]` footnote parity, prose em/en dashes, reference recency & heuristic flags, and blinding leaks, followed by mock desk-reject and double-blind peer review (`references/peer_review_rubric.md`).
 - **Gate 3 — Venue-Specific Submission Pack (+ Optional Rebuttal):** Places the living report at `sitaka_publish_report.md` and builds a sibling submission folder `<manuscript_dir>/<journal_slug>/` (`*_blinded.md/.docx`, optional named copy, `submission_pack.md`, and required official forms) — intentionally adjacent to the manuscript rather than under `./sitaka_output/`.
 

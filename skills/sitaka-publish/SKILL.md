@@ -26,6 +26,7 @@ Manage the **post-draft to accepted** lifecycle in English or Indonesian without
   1. Already have a target journal → supply journal name + **official Author Guidelines URL/PDF and template** (`.docx`/LaTeX), or
   2. Need candidates → specify **region/language**, **required index** (e.g., Scopus Q1–Q4 / SINTA 1–6 / WoS), **OA model** (`Diamond OA` / `Hybrid OK` / `Gold OA`), and **max APC**.
 - When scouting 2–3+ candidates, run **anti-predatory screening** (board, review policy, archive, active indexation, clear fees) and flag **Scope Fit** (`fieldwork` vs `synthetic/theoretical/literature`).
+- Get ABDC, CORE/ICORE, and FNEGE ranks plus Scopus SJR/CiteScore from `sitaka-mcp` (`journal_rank_lookup`, ISSN preferred) and cite the edition or year. `not_found` means unlisted, not low-ranked. Its quartiles are CiteScore quartiles; never report them as SJR quartiles. WoS is not covered. SINTA is covered only when the user supplies a local list (`local_sinta`); otherwise check the SINTA portal.
 - **Compliance Control Table** (extracted from official pages, dual units):
   `Venue | Index/ISSN Check | OA Model & Current Access | APC | Scope Fit | Length (Words AND Chars w/ Spaces, excl./incl. Notes & Refs) | Abstract (Words + Chars) | Keywords | Tables/Figs & Max Width (cm) | Citation Style & Spelling | Initial Upload (Named vs Blinded) | Required Forms/Templates`
 

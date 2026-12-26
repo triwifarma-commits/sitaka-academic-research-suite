@@ -15,7 +15,7 @@ _SITAKA_INVARIANTS = (
     "abstracts, or page numbers; flag RETRACTED, BLOCKED, and [NEEDS_LITERATURE: ...] transparently.\n"
     "2. Planning Lock: Clarify scope and deliverables before running broad searches or multi-file edits.\n"
     "3. Empirical Validation: Ground every bibliographic claim in tool output from sitaka-mcp "
-    "(search_papers, verify_doi, resolve_identifier, format_citations, supp_ai_lookup, shamela_search, shamela_open)."
+    "(search_papers, verify_doi, resolve_identifier, format_citations, supp_ai_lookup, journal_rank_lookup, shamela_search, shamela_open)."
 )
 
 PROMPT_DEFINITIONS: list[dict[str, Any]] = [
@@ -261,7 +261,8 @@ def _render_prompt_body(name: str, args: dict[str, Any]) -> str:
             f"Draft to ground:\n{draft}\n\n"
             "Workflow:\n"
             "1. Extract each factual or theoretical claim requiring scholarly support.\n"
-            "2. Call `search_papers` and `verify_doi` / `resolve_identifier` via sitaka-mcp to locate authoritative sources.\n"
+            "2. Call `search_papers` with `providers=[\"openalex\"]` first; use specialist providers or `crossref` only as a fallback. "
+            "Run `verify_doi` on every cited DOI, and `resolve_identifier` for sources without one.\n"
             "3. Score claim-level relevance, tier page verification, and flag unsupported claims as [NEEDS_LITERATURE: ...].\n"
             "4. Format citations with `format_citations` and return paste-ready cited prose plus a 4-section citation analysis.\n\n"
             f"{_SITAKA_INVARIANTS}"
@@ -342,7 +343,8 @@ def _render_prompt_body(name: str, args: dict[str, Any]) -> str:
             f"[venue_tier={venue_tier}, stage={stage}].\n\n"
             f"Manuscript / Reviewer Input:\n{summary}\n\n"
             "Workflow:\n"
-            "1. For 'targeting': recommend verified scope-aligned journals without inventing impact factors or SINTA ranks.\n"
+            "1. For 'targeting': recommend verified scope-aligned journals without inventing impact factors or SINTA ranks; "
+            "check ABDC, CORE/ICORE, FNEGE, and Scopus metrics with `journal_rank_lookup`.\n"
             "2. For 'mock_review': simulate desk-reject screening and double-blind peer review with actionable criteria.\n"
             "3. For 'submission_pack': prepare cover letter, blinding checklist, CRediT/COI/ethics statements.\n"
             "4. For 'rebuttal': build a point-by-point reviewer response matrix with exact manuscript revisions.\n\n"

@@ -55,7 +55,7 @@ flowchart LR
 
 ## 2. Unified Backend: 25 Providers, SUPP.AI, Shamela & 10 MCP Servers
 
-- **Unified-First Priority:** Prefer `sitaka-mcp` (`search_papers`, `supp_ai_lookup`, `shamela_search`, `shamela_open`, `list_providers`, `doctor`) or CLI (`sitaka-research search "<query>" --json`, `sitaka-research supp-ai "<agent>" --with "<partner>" --json`, `sitaka-research shamela "<phrase>" --json`, `sitaka-research doctor`) for broad multi-provider discovery & DOI deduplication. Escalate to specialized MCPs for full-text PDF/LaTeX downloads, batch PMC XML, direct Shamela scoped reading (`shamela-mcp`), or native endpoints.
+- **Unified-First Priority:** Prefer `sitaka-mcp` (`search_papers`, `supp_ai_lookup`, `journal_rank_lookup`, `shamela_search`, `shamela_open`, `list_providers`, `doctor`) or CLI (`sitaka-research search "<query>" --json`, `sitaka-research supp-ai "<agent>" --with "<partner>" --json`, `sitaka-research shamela "<phrase>" --json`, `sitaka-research doctor`) for broad multi-provider discovery & DOI deduplication. Escalate to specialized MCPs for full-text PDF/LaTeX downloads, batch PMC XML, direct Shamela scoped reading (`shamela-mcp`), or native endpoints.
 - **Canonical Domain Routing (`D00`–`D15` + `M01`–`M04`):** Whenever any mode executes provider discovery or lookup, inherit the Allowlist + Exclusion Guard matrix and `D00` Safe Fallback protocol from `/sitaka-research` (`skills/sitaka-research/SKILL.md`).
 - **25 Providers & Companion Modules Covered:**
   - *Free / Polite / Public (18):* OpenAlex, Crossref, arXiv, Unpaywall, Europe PMC, DOAJ, DBLP, OpenAIRE, ERIC, HAL Open Science, Zenodo, bioRxiv/medRxiv, PubMed/NCBI, Semantic Scholar, DataCite, PLOS, PubMed Central (PMC OA), OpenCitations.

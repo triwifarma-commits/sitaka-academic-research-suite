@@ -8,7 +8,7 @@ from urllib.parse import quote
 import httpx
 
 from ..config import get_env, get_mode, get_tier_mode
-from ..models import PaperRecord
+from ..models import PaperRecord, normalize_issn
 from .base import BaseProvider, ProviderBlockedError
 from .http import build_user_agent
 from .parsing import clamp_limit, clean_html, format_page_range, safe_count, safe_year
@@ -42,6 +42,18 @@ def build_openalex_params(extra: dict[str, Any] | None = None) -> dict[str, Any]
     return params
 
 
+def _first_issn(*values: Any) -> str | None:
+    """Return the first valid normalized ISSN from string or list values."""
+    for value in values:
+        candidates = value if isinstance(value, list) else [value]
+        for candidate in candidates:
+            if isinstance(candidate, str):
+                normalized = normalize_issn(candidate)
+                if normalized:
+                    return normalized
+    return None
+
+
 def parse_openalex_work(item: dict[str, Any], provider_id: str = "openalex") -> PaperRecord:
     """Normalize one OpenAlex work JSON object into a PaperRecord."""
     authors = [
@@ -64,6 +76,7 @@ def parse_openalex_work(item: dict[str, Any], provider_id: str = "openalex") -> 
         year=safe_year(item.get("publication_year")),
         doi=item.get("doi"),
         venue=src.get("display_name") if isinstance(src, dict) else None,
+        issn=_first_issn(src.get("issn_l"), src.get("issn")) if isinstance(src, dict) else None,
         abstract=abstract,
         url=item.get("id"),
         pdf_url=oa.get("oa_url"),
@@ -178,6 +191,7 @@ def parse_crossref_work(item: dict[str, Any], provider_id: str = "crossref") -> 
         year=safe_year(issued),
         doi=item.get("DOI"),
         venue=str(containers[0]) if containers else None,
+        issn=_first_issn(item.get("ISSN")),
         abstract=clean_html(item.get("abstract")),
         url=item.get("URL"),
         citations=item.get("is-referenced-by-count"),

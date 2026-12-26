@@ -109,7 +109,7 @@ def test_third_party_notices_and_architecture_sync() -> None:
         "mcp_prompts.py",
         "ui://sitaka/setup-wizard.html",
         "mcp/antigravity-plugin/",
-        "10 model-visible tools",
+        "11 model-visible tools",
         "8 app-only Setup Wizard tools",
         "12 Sitaka command skills",
         "12-skill + GSD",

@@ -209,6 +209,18 @@ class ProviderSpec:
         }
 
 
+_ISSN_RE = re.compile(r"(?<![0-9])([0-9]{4})-?([0-9]{3}[0-9Xx])(?![0-9])")
+
+
+def normalize_issn(issn: Optional[str]) -> Optional[str]:
+    """Normalize an ISSN to canonical NNNN-NNNX form, or None if invalid."""
+    cleaned = _clean_opt_str(issn)
+    if not cleaned:
+        return None
+    match = _ISSN_RE.fullmatch(cleaned)
+    return f"{match.group(1)}-{match.group(2).upper()}" if match else None
+
+
 @dataclass
 class PaperRecord:
     """Normalized scholarly publication record with cross-provider provenance."""
@@ -219,6 +231,7 @@ class PaperRecord:
     year: Optional[int] = None
     doi: Optional[str] = None
     venue: Optional[str] = None
+    issn: Optional[str] = None
     abstract: Optional[str] = None
     url: Optional[str] = None
     pdf_url: Optional[str] = None
@@ -241,6 +254,7 @@ class PaperRecord:
         self.authors = [str(a).strip() for a in (self.authors or []) if str(a).strip()]
         self.doi = _clean_opt_str(self.doi)
         self.venue = _clean_opt_str(self.venue)
+        self.issn = _clean_opt_str(self.issn)
         self.abstract = _clean_opt_str(self.abstract)
         self.url = _clean_opt_str(self.url)
         self.pdf_url = _clean_opt_str(self.pdf_url)
@@ -270,6 +284,9 @@ class PaperRecord:
 
     def normalized_doi(self) -> Optional[str]:
         return normalize_doi(self.doi)
+
+    def normalized_issn(self) -> Optional[str]:
+        return normalize_issn(self.issn)
 
     def normalized_pmid(self) -> Optional[str]:
         return normalize_pmid(self.pmid)
@@ -329,6 +346,7 @@ class PaperRecord:
             year=self.year if self.year is not None else other.year,
             doi=self.doi if self.normalized_doi() else (other.doi if other.normalized_doi() else (self.doi or other.doi)),
             venue=self.venue or other.venue,
+            issn=self.issn if self.normalized_issn() else (other.issn if other.normalized_issn() else (self.issn or other.issn)),
             abstract=merged_abstract,
             url=self.url or other.url,
             pdf_url=self.pdf_url or other.pdf_url,
@@ -366,6 +384,7 @@ class PaperRecord:
             "sources": list(self.sources),
         }
         extended: dict[str, Any] = {
+            "issn": self.normalized_issn(),
             "pmid": self.normalized_pmid(),
             "pmcid": self.normalized_pmcid(),
             "arxiv_id": self.normalized_arxiv_id(),
@@ -398,6 +417,7 @@ class PaperRecord:
             year=_safe_optional_int(data.get("year")),
             doi=_clean_opt_str(data.get("doi")),
             venue=_clean_opt_str(data.get("venue")),
+            issn=_clean_opt_str(data.get("issn")),
             abstract=_clean_opt_str(data.get("abstract")),
             url=_clean_opt_str(data.get("url")),
             pdf_url=_clean_opt_str(data.get("pdf_url")),

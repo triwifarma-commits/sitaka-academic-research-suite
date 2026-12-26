@@ -34,7 +34,7 @@ Invoke the central router `/sitaka` ([skills/sitaka/SKILL.md](skills/sitaka/SKIL
 ## 2. Unified Engine: 25 Providers, SUPP.AI, Shamela & 10 MCP Servers
 
 ### Tool-Selection Priority (Unified-First)
-1. **Default broad discovery & DOI dedup:** Call `sitaka-mcp` (`search_papers`, `supp_ai_lookup`, `shamela_search`, `shamela_open`, `list_providers`, `doctor`) if connected, or fall back to CLI (`sitaka-research search "<query>" --json`, `sitaka-research supp-ai "<agent>" --with "<partner>" --json`, `sitaka-research shamela "<phrase>" --json`, `sitaka-research doctor`).
+1. **Default broad discovery & DOI dedup:** Call `sitaka-mcp` (`search_papers`, `supp_ai_lookup`, `journal_rank_lookup`, `shamela_search`, `shamela_open`, `list_providers`, `doctor`) if connected, or fall back to CLI (`sitaka-research search "<query>" --json`, `sitaka-research supp-ai "<agent>" --with "<partner>" --json`, `sitaka-research shamela "<phrase>" --json`, `sitaka-research doctor`).
 2. **Deep provider-specific actions:** Use the specialized MCP server when you need full-text PDF/LaTeX downloads, batch PMC XML, native provider endpoints, or direct Shamela scoped/multi-page reading (`shamela-mcp`).
 
 ### All 25 Academic Providers + Companion Modules

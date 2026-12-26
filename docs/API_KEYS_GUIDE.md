@@ -24,7 +24,7 @@ Adding **1 shared email** in Stage 1 of the wizard brings **all 18/25 Tier 1 pro
 ## 2. Free API Key (Personal Email Allowed — 3 Providers)
 1. **CORE (`CORE_API_KEY` + `CORE_API_ENDPOINT`):** Limited unauthenticated access exists, while a **free personal key** at https://core.ac.uk/services/api provides **1,000 tokens/day + full-text access** (with paid institutional/VIP tiers). Branches: `works` (default) / `outputs`.
 2. **NASA ADS / SciX (`NASA_ADS_API_KEY` + optional `NASA_ADS_BASE_URL`):** Register free at https://scixplorer.org/scixhelp/api-scix/ (**5,000 req/day** quota via `api.scixplorer.org`, or set `NASA_ADS_BASE_URL=adsabs` for the legacy mirror; do not confuse with `api.nasa.gov`).
-3. **Scopus / Elsevier (`SCOPUS_API_KEY`):** A **Free Developer Key** at https://dev.elsevier.com/ grants `STANDARD` metadata search (20k req/7 days, max 25/req); full abstracts and ScienceDirect full-text require an institutional subscription/IP or `SCOPUS_INSTTOKEN`.
+3. **Scopus / Elsevier (`SCOPUS_API_KEY`):** A **Free Developer Key** at https://dev.elsevier.com/ grants `STANDARD` metadata search (20k req/7 days, max 25/req); full abstracts and ScienceDirect full-text require an institutional subscription/IP or `SCOPUS_INSTTOKEN`. The same key gives `journal_rank_lookup` its SJR, SNIP, and CiteScore values.
 
 ---
 
@@ -47,6 +47,7 @@ Adding **1 shared email** in Stage 1 of the wizard brings **all 18/25 Tier 1 pro
 ---
 
 ## 6. Companion Modules & MCP Server Integration
+- **Journal ranks (`journal_rank_lookup`):** ABDC, CORE/ICORE, and FNEGE need no key; Scopus metrics use `SCOPUS_API_KEY`. Set `SITAKA_JOURNAL_RANK_CACHE=0` to skip the local cache. `SITAKA_FNEGE_MIN_ENTRIES` (default `500`, `0` disables) rejects an incomplete FNEGE page.
 - **SUPP.AI (`sitaka-research supp-ai`):** Free without a key via `https://supp.ai/api` (CC BY-NC 4.0 license), or set `SUPP_AI_DATA_DIR` in `.env` when using a local dataset snapshot (`20211020_01`).
 - **Maktabah al-Shamela (`sitaka-research shamela`):** Free keyless access to 8,000+ classical Arabic & Islamic texts via the official read-only remote MCP (`https://mcp.shamela.ws`, override via optional `SHAMELA_MCP_URL`, template `mcp/shamela-mcp.json`).
 - **MCP Servers:** **10 verified templates** are available in `mcp/`: `sitaka-mcp.json` (built-in unified 25-provider + SUPP.AI + Shamela + Setup Wizard MCP App stdio server via `sitaka-research mcp`), `pubmed-mcp.json` (`aeghnnsw/pubmed-mcp`), `arxiv-mcp.json` (`arxiv-mcp-server`), `paper-search-mcp.json` (`paper-search-mcp`), `serpapi-mcp.json` (`serpapi-mcp` Remote HTTP), `openalex-mcp.json` (`https://mcp.openalex.org/mcp` Remote HTTP + OAuth 2.1), `hal-mcp.json` (`https://api.archives-ouvertes.fr/mcp` official keyless CCSD Remote HTTP), `scix-mcp.json` (`npx scix-mcp` official ADS/SciX), `shamela-mcp.json` (`https://mcp.shamela.ws` official keyless Maktabah Shamela Remote HTTP), and `mendeley-mcp.json` (personal Mendeley library; log in once with `mendeley-auth login` using a free app from https://dev.mendeley.com/myapps.html, credentials stay in the system keyring and never in `.env`). For Antigravity users, a ready-to-deploy plugin bundle is also available in `mcp/antigravity-plugin/`. See [mcp/README.md](../mcp/README.md).
