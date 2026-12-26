@@ -1926,5 +1926,6 @@ def test_mendeley_wizard_state_install_action_and_terminal_ui(tmp_path: Path, mo
     assert "data-mendeley-shell" in ui_html
     assert "%USERPROFILE%" in ui_html
     assert "$env:USERPROFILE" in ui_html
+    assert "MENDELEY_CLIENT_SECRET" in ui_html
     assert "$HOME/" in ui_html
     assert "btn-mendeley-login" not in ui_html

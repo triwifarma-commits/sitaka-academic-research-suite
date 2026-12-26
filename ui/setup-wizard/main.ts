@@ -299,7 +299,7 @@ let wizardClosed = false;
 const revealedVars = new Set<string>();
 const openDetails = new Set<string>();
 const mendeleyDraft = { id: "", secret: "" };
-let mendeleyShell: "cmd" | "powershell" = "cmd";
+let mendeleyShell: "cmd" | "powershell" = "powershell";
 let mendeleyInstalling = false;
 let mendeleyNotice: { kind: "ok" | "warn" | "err"; text: string } | null = null;
 const uninstallMcps = new Set<string>();
@@ -1241,15 +1241,14 @@ function buildMendeleyCommand(): { cmd: string; ready: boolean; validationErr: s
       const psExe = relHome ? `$env:USERPROFILE\\${winRel}` : fallbackPath;
       const psSecret = `'${displaySecret.replace(/'/g, "''")}'`;
       return {
-        cmd: `& "${psExe}" login --client-id ${displayId} --client-secret ${psSecret}`,
+        cmd: `$env:MENDELEY_CLIENT_ID='${displayId}'; $env:MENDELEY_CLIENT_SECRET=${psSecret}; & "${psExe}" login`,
         ready,
         validationErr,
       };
     }
     const cmdExe = relHome ? `%USERPROFILE%\\${winRel}` : fallbackPath;
-    const cmdSecret = `"${displaySecret.replace(/"/g, '\\"')}"`;
     return {
-      cmd: `"${cmdExe}" login --client-id ${displayId} --client-secret ${cmdSecret}`,
+      cmd: `set "MENDELEY_CLIENT_ID=${displayId}" && set "MENDELEY_CLIENT_SECRET=${displaySecret.replace(/"/g, "")}" && "${cmdExe}" login`,
       ready,
       validationErr,
     };
@@ -1257,7 +1256,7 @@ function buildMendeleyCommand(): { cmd: string; ready: boolean; validationErr: s
   const shExe = relHome ? `$HOME/${relHome}` : fallbackPath;
   const shSecret = `'${displaySecret.replace(/'/g, "'\\''")}'`;
   return {
-    cmd: `"${shExe}" login --client-id ${displayId} --client-secret ${shSecret}`,
+    cmd: `MENDELEY_CLIENT_ID='${displayId}' MENDELEY_CLIENT_SECRET=${shSecret} "${shExe}" login`,
     ready,
     validationErr,
   };
@@ -1271,8 +1270,8 @@ function renderMendeleyLoginForm(): string {
   const shellToggleHtml = win
     ? `<div class="row mt-2" role="group" aria-label="Windows shell format">
         <span class="muted">Shell:</span>
-        <button type="button" class="btn ${mendeleyShell === "cmd" ? "primary" : "ghost"}" data-mendeley-shell="cmd" ${busy ? "disabled" : ""}>CMD</button>
         <button type="button" class="btn ${mendeleyShell === "powershell" ? "primary" : "ghost"}" data-mendeley-shell="powershell" ${busy ? "disabled" : ""}>PowerShell</button>
+        <button type="button" class="btn ${mendeleyShell === "cmd" ? "primary" : "ghost"}" data-mendeley-shell="cmd" ${busy ? "disabled" : ""}>CMD</button>
       </div>`
     : "";
   return `
