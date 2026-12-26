@@ -1885,6 +1885,8 @@ def test_stage4_cli_dry_run_shows_openalex_bridge_for_antigravity_and_ui_synced(
     ).read_text(encoding="utf-8")
     assert "sitaka-research openalex-bridge login" in ui_html
     assert "legacy direct OpenAlex URL" in ui_html
+    assert "Antigravity bridge saved" in ui_html
+    assert "Other apps: sign in" in ui_html
 
 
 def test_mendeley_wizard_state_install_action_and_terminal_ui(tmp_path: Path, monkeypatch) -> None:

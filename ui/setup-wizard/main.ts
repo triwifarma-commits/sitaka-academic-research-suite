@@ -1161,13 +1161,16 @@ function renderMissing(m: McpInfo, need: McpInfo["missing"][number]): string {
 
 function renderOpenAlexInline(m: McpInfo): string {
   const hasDirectSelectedHost = [...selectedHosts].some((h) => h !== "antigravity");
+  const hasAntigravity = selectedHosts.has("antigravity") || m.installed_hosts.includes("antigravity");
   const isLegacyDirect = m.antigravity_transport === "direct";
-  const bridgeReady = Boolean(m.bridge_authenticated) && !isLegacyDirect && !hasDirectSelectedHost;
+  const bridgeAuth = Boolean(m.bridge_authenticated) && !isLegacyDirect;
   const statusPillHtml = isLegacyDirect
     ? `<span class="pill warn">Switch to bridge</span>`
-    : bridgeReady
+    : bridgeAuth && !hasDirectSelectedHost
       ? `<span class="pill ok">Bridge login saved</span>`
-      : `<span class="pill warn">Sign-in required</span>`;
+      : bridgeAuth && hasAntigravity && hasDirectSelectedHost
+        ? `<span class="pill ok">Antigravity bridge saved</span> <span class="pill warn">Other apps: sign in</span>`
+        : `<span class="pill warn">Sign-in required</span>`;
   const noteHtml = isLegacyDirect
     ? `<p class="guide-note">Antigravity uses the legacy direct OpenAlex URL. Re-apply setup to switch to the local bridge.</p>`
     : "";
