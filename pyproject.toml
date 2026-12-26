@@ -73,7 +73,7 @@ sitaka-research = "sitaka_research.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sitaka_research = ["py.typed", "ui/*.html"]
+sitaka_research = ["py.typed", "ui/*.html", "data/*.csv"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

@@ -56,6 +56,7 @@ def _isolated_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SITAKA_JOURNAL_RANK_CACHE", raising=False)
     monkeypatch.delenv("SITAKA_FNEGE_MIN_ENTRIES", raising=False)
     monkeypatch.setattr(journal_ranks, "LOCAL_LISTS_DIR", tmp_path / "lists")
+    monkeypatch.setattr(journal_ranks, "BUNDLED_LISTS_DIR", tmp_path / "bundled")
     monkeypatch.setattr(journal_ranks, "FNEGE_MIN_ENTRIES", 1)
 
 
@@ -448,6 +449,32 @@ async def test_local_lists(tmp_path: Path) -> None:
         lists = _by_list(await lookup_journal_rank(issn="7777777x", client=client, cache_dir=tmp_path))
     assert (lists["local_ajg"]["edition"], lists["local_ajg"]["matches"][0]["rank"]) == ("AJG 2024", "4*")
     assert lists["local_broken"]["status"] == "unavailable" and "edition, issn" in lists["local_broken"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_user_list_replaces_bundled_list(tmp_path: Path) -> None:
+    header = "title,issn,rank,edition,decree,valid_until\n"
+    for folder, rank in (("bundled", "SINTA 3"), ("lists", "SINTA 2")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "sinta.csv").write_text(f"{header}J,6666-6666,{rank},E,1/2026,2029\n", encoding="utf-8")
+        async with _client([]) as client:
+            result = _by_list(await lookup_journal_rank(issn="6666-6666", client=client, cache_dir=tmp_path))["local_sinta"]
+        match = result["matches"][0]
+        assert (match["rank"], match["decree"], match["valid_until"]) == (rank, "1/2026", "2029")
+        assert ("note" in result) == (folder == "bundled")
+
+
+def test_bundled_sinta_list_is_clean() -> None:
+    path = Path(journal_ranks.__file__).parent / "data" / "sinta.csv"
+    entries = read_local_list(path)["entries"]
+    issns = [issn for entry in entries for issn in entry["issns"]]
+    assert len(entries) > 10_000 and len(issns) == len(set(issns)) == len(entries)
+    assert {entry["rank"] for entry in entries} == {f"SINTA {n}" for n in range(1, 7)}
+    assert all(entry["title"] and entry["decree"] and int(entry["valid_until"]) >= 2026 for entry in entries)
+    for issn in issns:
+        digits = issn.replace("-", "")
+        total = sum((8 - i) * (10 if c == "X" else int(c)) for i, c in enumerate(digits))
+        assert total % 11 == 0, issn
 
 
 @pytest.mark.parametrize("row", ["Lost Zeros,14273,A,2024", "No Rank,1234-5678,,2024", ""])

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **`journal_rank_lookup` MCP tool:** Looks up journal and conference ranks in the official ABDC Journal Quality List, CORE journal ranks (2020), ICORE2026 conference ranks, and FNEGE 2025 (with a `SITAKA_FNEGE_MIN_ENTRIES=500` minimum-row guard) by exact ISSN, title, or acronym. It also returns SJR, SNIP, and CiteScore from Scopus (`SCOPUS_API_KEY`) with explicit `quartile_source: "CiteScore"` / `sjr_quartile: null` fields and reads user-supplied CSV lists. `/sitaka-cite` uses it to fill the `Quartile` column of its Markdown report. Official lists are cached for 30 days and Scopus lookups are cached per ISSN/title (30 days on hits, 7 days on misses, with stale fallback and `SITAKA_JOURNAL_RANK_CACHE=0` bypass).
+- **Bundled SINTA ranks (`local_sinta`):** `journal_rank_lookup` now returns SINTA 1–6 ranks for 13,464 Indonesian journals, compiled from 14 accreditation decrees (2021–2025), with the decree number and expiry year per journal. A user's own `sinta.csv` replaces the bundled list.
 
 ### Changed
 - **Setup Wizard update banner & version header:** Moved the GitHub release update banner to the shell level (visible on every tab) with explicit `Installed` and `Will install` version labels, and added a compact installed version tag (`vX.Y.Z`) next to the header title.

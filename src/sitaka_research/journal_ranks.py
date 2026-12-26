@@ -27,6 +27,11 @@ FNEGE_PAGE_URL = "https://fnege.org/classement-des-revues-scientifiques-en-scien
 FNEGE_MIN_ENTRIES = 500
 SCOPUS_SERIAL_URL = "https://api.elsevier.com/content/serial/title"
 SCOPUS_TITLE_PAGE_SIZE = 25
+BUNDLED_LISTS_DIR = Path(__file__).parent / "data"
+_BUNDLED_NOTE = (
+    "Compiled from SINTA accreditation decrees, not from the SINTA portal. The list has online ISSNs and ranks valid in "
+    "2026 or later, so not_found can also mean a print ISSN or an expired rank. The portal is authoritative."
+)
 LOCAL_LISTS_DIR = Path.home() / ".config" / "sitaka-research" / "journal_ranks"
 # shortcut: CORE editions are pinned, update both names when CORE publishes a new round.
 CORE_JOURNAL_EDITION = "CORE2020"
@@ -181,7 +186,10 @@ def parse_fnege_page(page: str) -> tuple[str, list[dict[str, Any]]]:
 
 
 def read_local_list(path: Path) -> dict[str, Any]:
-    """Read a user-supplied CSV with the columns title, issn, rank, edition (comma or semicolon separated)."""
+    """Read a CSV with the columns title, issn, rank, edition (comma or semicolon separated).
+
+    The optional columns decree and valid_until name the source and expiry of each row.
+    """
     text = path.read_text(encoding="utf-8-sig")
     header = text.partition("\n")[0]
     reader = csv.DictReader(io.StringIO(text), delimiter=";" if ";" in header else ",")
@@ -200,7 +208,8 @@ def read_local_list(path: Path) -> dict[str, Any]:
         if not rank or (issn and not issns):
             raise ValueError(f"Line {reader.line_num}: missing rank or invalid ISSN '{issn}'.")
         edition = edition or (row["edition"] or "").strip()
-        entries.append({"title": title, "rank": rank, "issns": issns})
+        extra = {key: value for key in ("decree", "valid_until") if (value := (row.get(key) or "").strip())}
+        entries.append({"title": title, "rank": rank, "issns": issns, **extra})
     if not entries:
         raise ValueError("The file has no entries.")
     return {"edition": edition, "source_file": str(path), "entries": entries}
@@ -208,11 +217,14 @@ def read_local_list(path: Path) -> dict[str, Any]:
 
 def _load_local_lists() -> dict[str, dict[str, Any]]:
     lists = {}
-    for path in sorted(LOCAL_LISTS_DIR.glob("*.csv")):
+    # A user's own file replaces the bundled list of the same name.
+    for path in [*sorted(BUNDLED_LISTS_DIR.glob("*.csv")), *sorted(LOCAL_LISTS_DIR.glob("*.csv"))]:
         try:
             data = read_local_list(path)
         except (OSError, ValueError, csv.Error) as exc:
             data = {"error": f"{path.name}: {exc}"}
+        if path.parent == BUNDLED_LISTS_DIR and "error" not in data:
+            data["note"] = _BUNDLED_NOTE
         lists[f"local_{path.stem.lower()}"] = data
     return lists
 
@@ -498,7 +510,7 @@ def _list_result(list_id: str, data: dict[str, Any], issn: Optional[str], name_k
         return {"list": list_id, "status": "unavailable", "message": data["error"], "matches": []}
     matches = _match(data["entries"], issn, name_key)
     result = {"list": list_id, "status": "found" if matches else "not_found", "matches": matches}
-    result.update({key: data[key] for key in ("edition", "source_url", "source_file", "stale_reason") if key in data})
+    result.update({key: data[key] for key in ("edition", "source_url", "source_file", "stale_reason", "note") if key in data})
     if "fetched_at" in data:
         result["fetched_on"] = time.strftime("%Y-%m-%d", time.gmtime(data["fetched_at"]))
     if list_id in _NOTES:

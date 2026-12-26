@@ -102,9 +102,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
+## Bundled Data: SINTA Accreditation Ranks
+
+`src/sitaka_research/data/sinta.csv` (compiled 2026-12-26) lists journal titles, online ISSNs, ranks, and expiry years extracted from the public accreditation decrees of the Indonesian ministry of higher education. It is not an official SINTA product, may contain extraction errors, and the SINTA portal (https://sinta.kemdiktisaintek.go.id) remains authoritative. Source decrees: [158/E/KPT/2021](https://drive.google.com/file/d/1D7qI1zyIwYQ69kKAwCSWgHZB4a0d2kGW/view), [164/E/KPT/2021](https://ejournal.undip.ac.id/public/fileAccrDecree/2021-II-164-E-KTP.pdf), [105/E/KPT/2022](https://drive.google.com/file/d/1wGxCi3kq9i_pOXIPS783uc8_xEdtRC7d/view), [204/E/KPT/2022](https://drive.google.com/file/d/1yLX_gBJW-obIXMpSLUVZBgbZ_Jtv6DQA/view), [225/E/KPT/2022](https://ejournal.undip.ac.id/public/fileAccrDecree/2022-III-Elektronik.pdf), [230/E/KPT/2022](https://ejournal.undip.ac.id/public/fileAccrDecree/2022-IV-Elektronik.pdf), [79/E/KPT/2023](https://drive.google.com/file/d/1vvn1tdDdzhavgSeHhyPmm0qz7k6vsAaB/view), [72/E/KPT/2024](https://ejournal.undip.ac.id/public/fileAccrDecree/2024-I-Elektronik.pdf), [177/E/KPT/2024](https://drive.google.com/file/d/1EJv_TJQW2LK-sQB2xHIuh1mrlz_f0IB7/view), [10/C/C3/DT.05.00/2025](https://drive.google.com/file/d/1AvmJpptnZz-91TrLKg97jZWKeOIPKLu-/view), [295/C/C3/KPT/2026](https://drive.google.com/file/d/1QFV1yX4jnOw6zRzUdaSqk8mqZhsP6eUd/view), [2/C/C3/KPT/2026](https://drive.google.com/file/d/1M4rs6htVmCdThuAQO7U82gf9f6BYEnow/view), [156/C/C3/KPT/2026](https://drive.google.com/file/d/1fO3UjyZcGg5yhE3xyuU7wzf5UA8wG1um/view), [355/DST/D.D1/HM.01.01/2026](https://ejournal.undip.ac.id/public/fileAccrDecree/pemberitahuan%20Hasil%20Akreditasi%20Sinta%20Periode%203%202025.pdf).
+
+---
+
 ## External Data & Service Attributions (Non-Vendored)
 
-This repository does **not** redistribute third-party scholarly datasets or external MCP server codebases; users query upstream services directly at runtime under their respective terms:
+Apart from the SINTA list above, this repository does **not** redistribute third-party scholarly datasets or external MCP server codebases; users query upstream services directly at runtime under their respective terms:
 
 - **SUPP.AI (Allen Institute for AI):** Supplement–drug interaction API (`https://supp.ai/api`) and optional user-supplied offline dataset snapshots (`SUPP_AI_DATA_DIR`) are provided by the Allen Institute for AI under the **CC BY-NC 4.0** license (`https://supp.ai/`).
 - **ABDC, CORE/ICORE, FNEGE & Scopus journal metrics:** `journal_rank_lookup` downloads the lists from the Australian Business Deans Council (`https://abdc.edu.au`), the CORE portal (`https://portal.core.edu.au`), and FNEGE (`https://fnege.org`) to a local cache on the user's machine. SJR, SNIP, and CiteScore come live from the Elsevier Serial Title API under the user's own key.
