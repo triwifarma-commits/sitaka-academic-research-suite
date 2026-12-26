@@ -122,7 +122,7 @@ def test_third_party_notices_and_architecture_sync() -> None:
     mcp_readme = _read_text(REPO_ROOT / "mcp" / "README.md")
     for required in (
         "11 prompts + completions + logging",
-        "10 Model-Visible + 8 App-Only Setup Wizard Tools",
+        "11 Model-Visible + 8 App-Only Setup Wizard Tools",
         "### Prompts (11 — Sitaka Modes A–K)",
         "`sitaka_word`",
         "`sitaka_mendeley`",

@@ -111,6 +111,7 @@ jobs:
           for req in (
               "src/sitaka_research/py.typed",
               "src/sitaka_research/ui/setup_wizard.html",
+              "src/sitaka_research/data/sinta.csv",
               "LICENSE",
               "THIRD_PARTY_NOTICES.md",
               ".env.example",
@@ -124,6 +125,7 @@ jobs:
           for req in (
               "sitaka_research/py.typed",
               "sitaka_research/ui/setup_wizard.html",
+              "sitaka_research/data/sinta.csv",
               "sitaka_research/_assets/SKILL.md",
               "sitaka_research/_assets/.env.example",
               "sitaka_research/_assets/skills/sitaka-research/SKILL.md",

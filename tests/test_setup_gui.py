@@ -653,7 +653,10 @@ def test_wizard_bundle_renders_mendeley_login_card() -> None:
     assert "—" not in source, "UI copy must not contain em dashes"
 
     bundle = (Path(setup_core.__file__).parent / "ui" / "setup_wizard.html").read_text(encoding="utf-8")
-    assert "mendeley-login-card" in bundle and "mendeley_login_command" in bundle
+    assert "mendeley-login-card" in bundle
+    assert "mendeley_auth_rel_home" in bundle
+    assert "MENDELEY_CLIENT_SECRET" in bundle
+    assert "btn-mendeley-check" in bundle
     for text in (source, bundle):
         assert "11 Sitaka command skills" not in text
         for marker in ("btn-mcp-select-ready", "btn-preview-uninstall", "btn-apply-uninstall", "Needs Login / Auth"):

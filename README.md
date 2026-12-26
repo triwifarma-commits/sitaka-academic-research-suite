@@ -290,15 +290,17 @@ sitaka-academic-research-suite/
 │   ├── citations.py
 │   ├── resolver.py
 │   ├── supp_ai.py
-│   ├── journal_ranks.py      # Venue ranks: ABDC, CORE/ICORE, FNEGE, Scopus
+│   ├── journal_ranks.py      # Venue ranks: ABDC, CORE/ICORE, FNEGE, Scopus, bundled SINTA
 │   ├── shamela.py            # Maktabah al-Shamela remote MCP companion client
-│   ├── setup_core.py         # Shared 4-stage setup, skills stage-and-swap & MCP config core
-│   ├── setup_cli.py          # Interactive terminal 4-stage setup wizard CLI
+│   ├── setup_core.py         # Shared setup wizard, skills stage-and-swap & MCP config core
+│   ├── setup_cli.py          # Interactive terminal setup wizard CLI
 │   ├── setup_gui.py          # Zero-dependency standalone window server (local HTTP + App Mode)
 │   ├── mcp_prompts.py        # Prompts & completions for Sitaka Modes A-K
 │   ├── mcp_server.py
 │   ├── update_check.py       # Cached GitHub Releases notifier (24h TTL, 2s timeout)
 │   ├── cli.py
+│   ├── data/
+│   │   └── sinta.csv         # Bundled SINTA 1-6 accreditation ranks (13,464 journals)
 │   ├── ui/
 │   │   └── setup_wizard.html # Bundled Setup Wizard MCP App HTML
 │   └── providers/

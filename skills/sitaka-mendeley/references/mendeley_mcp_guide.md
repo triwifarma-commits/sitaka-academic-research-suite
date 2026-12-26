@@ -11,7 +11,7 @@ If an AI app already has an MCP entry named `mendeley`, that entry is enough and
 1. Open `https://dev.mendeley.com/myapps.html` and register an app with the **Authorization code** flow.
 2. Set the redirect URL to `http://localhost:8585/callback`.
 3. Note the **Client ID** (a number, not an email) and the **Client Secret** (not your Mendeley password).
-4. In the Setup Wizard, open **Step 4 > Mendeley Login**, enter both values, select **Log In to Mendeley**, and approve access in the browser. The wizard passes the secret to the login helper and does not save it.
+4. In the Setup Wizard, open **Step 4 > Log in to Mendeley**, install `mendeley-mcp` if prompted, paste both values to generate the one-line terminal command (PowerShell default on Windows with CMD toggle, or POSIX on macOS/Linux), run it in your terminal, approve access in your regular browser, then click **Check Login Status**. The wizard does not save your secret.
 
 To use a terminal instead, accept the login prompt in `sitaka-research setup --cli`, or run:
 - Windows: `~\.sitaka\mcp-servers\mendeley-mcp\.venv\Scripts\mendeley-auth.exe login`
@@ -19,7 +19,7 @@ To use a terminal instead, accept the login prompt in `sitaka-research setup --c
 
 The user completes this step. An agent must not ask for the Client Secret in chat.
 
-**Keep the secret out of the command line.** Without flags, `mendeley-auth login` prompts for it with hidden input. It also reads `MENDELEY_CLIENT_ID` and `MENDELEY_CLIENT_SECRET` from the environment.
+**Keep the secret out of CLI flags.** The Setup Wizard command passes `MENDELEY_CLIENT_ID` and `MENDELEY_CLIENT_SECRET` via temporary environment variables; running `mendeley-auth login` without env vars prompts for both with hidden input. Note that terminal commands may be recorded in your shell history.
 
 **Use a trusted network.** In version 0.9.0 the login helper listens on all network interfaces and does not check the OAuth `state` value.
 
