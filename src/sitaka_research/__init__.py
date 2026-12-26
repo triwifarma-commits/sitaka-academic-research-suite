@@ -8,7 +8,7 @@ from .resolver import detect_identifier, resolve_identifier, verify_doi
 try:
     __version__ = version("sitaka-academic-research-suite")
 except PackageNotFoundError:  # pragma: no cover - uninstalled source checkout fallback
-    __version__ = "1.3.1"
+    __version__ = "1.4.0"
 
 __all__ = [
     "__version__",

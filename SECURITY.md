@@ -4,6 +4,7 @@
 
 | Version | Supported |
 | ------- | --------- |
+| `1.4.x` | Yes       |
 | `1.3.x` | Yes       |
 | `1.2.x` | Yes       |
 | `1.1.x` | Yes       |
@@ -36,14 +37,14 @@ We aim to acknowledge reports within 72 hours and coordinate a fix before public
 
 **Windows (PowerShell):**
 ```powershell
-Invoke-WebRequest -Uri https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.3.1.zip -OutFile sitaka-v1.3.1.zip
-Get-FileHash -Path .\sitaka-v1.3.1.zip -Algorithm SHA256
-uv tool install --force --python ">=3.10" .\sitaka-v1.3.1.zip
+Invoke-WebRequest -Uri https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.4.0.zip -OutFile sitaka-v1.4.0.zip
+Get-FileHash -Path .\sitaka-v1.4.0.zip -Algorithm SHA256
+uv tool install --force --python ">=3.10" .\sitaka-v1.4.0.zip
 ```
 
 **macOS / Linux:**
 ```bash
-curl -LsSf https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.3.1.zip -o sitaka-v1.3.1.zip
-sha256sum sitaka-v1.3.1.zip   # macOS: shasum -a 256 sitaka-v1.3.1.zip
-uv tool install --force --python ">=3.10" ./sitaka-v1.3.1.zip
+curl -LsSf https://github.com/triwifarma-commits/sitaka-academic-research-suite/archive/refs/tags/v1.4.0.zip -o sitaka-v1.4.0.zip
+sha256sum sitaka-v1.4.0.zip   # macOS: shasum -a 256 sitaka-v1.4.0.zip
+uv tool install --force --python ">=3.10" ./sitaka-v1.4.0.zip
 ```
