@@ -466,7 +466,9 @@ async def test_user_list_replaces_bundled_list(tmp_path: Path) -> None:
 
 def test_bundled_sinta_list_is_clean() -> None:
     path = Path(journal_ranks.__file__).parent / "data" / "sinta.csv"
-    entries = read_local_list(path)["entries"]
+    parsed = read_local_list(path)
+    entries = parsed["entries"]
+    assert "2021-2026" in parsed["edition"]
     issns = [issn for entry in entries for issn in entry["issns"]]
     assert len(entries) > 10_000 and len(issns) == len(set(issns)) == len(entries)
     assert {entry["rank"] for entry in entries} == {f"SINTA {n}" for n in range(1, 7)}
@@ -485,9 +487,34 @@ def test_local_list_rejects_bad_rows(tmp_path: Path, row: str) -> None:
         read_local_list(path)
 
 
+@pytest.mark.asyncio
+async def test_multi_issn_matches_online_eissn_without_relaxing_strict_guard(tmp_path: Path) -> None:
+    header = "title,issn,rank,edition,decree,valid_until\n"
+    (tmp_path / "bundled").mkdir()
+    (tmp_path / "bundled" / "sinta.csv").write_text(
+        f"{header}TARLIM,2621-847X,SINTA 4,SK Akreditasi 2021-2026,10/2025,2028\n",
+        encoding="utf-8",
+    )
+    async with _client([]) as client:
+        # Print ISSN alone must NOT match a different E-ISSN row by title (strict guard).
+        miss = _by_list(
+            await lookup_journal_rank(name="TARLIM", issn="2615-7225", client=client, cache_dir=tmp_path)
+        )["local_sinta"]
+        assert miss["status"] == "not_found"
+        # Passing both Print ISSN and Online E-ISSN via `issns` matches cleanly by ISSN.
+        hit = _by_list(
+            await lookup_journal_rank(
+                name="TARLIM", issns=["2615-7225", "2621-847X"], client=client, cache_dir=tmp_path
+            )
+        )["local_sinta"]
+        assert hit["status"] == "found"
+        assert hit["matches"][0]["rank"] == "SINTA 4"
+        assert hit["matches"][0]["matched_by"] == "issn"
+
+
 def test_mcp_tool_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_lookup(name=None, issn=None):
-        return {"query": {"name": name, "issn": issn}, "results": []}
+    async def fake_lookup(name=None, issn=None, issns=None):
+        return {"query": {"name": name, "issn": issn, "issns": issns or []}, "results": []}
 
     monkeypatch.setattr(mcp_server, "lookup_journal_rank", fake_lookup)
 
@@ -498,4 +525,9 @@ def test_mcp_tool_call(monkeypatch: pytest.MonkeyPatch) -> None:
         return response["result"]
 
     assert call({"issn": "0001-4273"})["structuredContent"]["query"]["issn"] == "0001-4273"
+    assert call({"issns": ["2615-7225", "2621-847X"]})["structuredContent"]["query"]["issns"] == [
+        "2615-7225",
+        "2621-847X",
+    ]
     assert call({"issn": 14273})["isError"] is True
+    assert call({"issns": "2621-847X"})["isError"] is True

@@ -230,6 +230,7 @@ def test_paper_record_issn_normalization_merge_and_provider_parsers() -> None:
         }
     )
     assert oa_with_issn_l.normalized_issn() == "2227-9091"
+    assert oa_with_issn_l.normalized_issns() == ["2227-9091", "9999-9999"]
 
     oa_fallback_list = parse_openalex_work(
         {
@@ -238,9 +239,16 @@ def test_paper_record_issn_normalization_merge_and_provider_parsers() -> None:
         }
     )
     assert oa_fallback_list.normalized_issn() == "0001-4273"
+    assert oa_fallback_list.normalized_issns() == ["0001-4273"]
 
     cr = parse_crossref_work({"title": ["CR Study"], "container-title": ["Risks"], "ISSN": ["22279091", "1111-1111"]})
     assert cr.normalized_issn() == "2227-9091"
+    assert cr.normalized_issns() == ["2227-9091", "1111-1111"]
+
+    merged = oa_fallback_list.merge_with(cr)
+    assert merged.normalized_issns() == ["0001-4273", "2227-9091", "1111-1111"]
+    roundtrip = PaperRecord.from_dict(merged.to_dict(compact=True))
+    assert roundtrip.normalized_issns() == ["0001-4273", "2227-9091", "1111-1111"]
 
 
 def test_provider_spec_and_search_result_serialization() -> None:

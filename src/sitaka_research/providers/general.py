@@ -42,16 +42,17 @@ def build_openalex_params(extra: dict[str, Any] | None = None) -> dict[str, Any]
     return params
 
 
-def _first_issn(*values: Any) -> str | None:
-    """Return the first valid normalized ISSN from string or list values."""
+def _extract_issns(*values: Any) -> list[str]:
+    """Return all deduplicated valid normalized ISSNs from string or list values."""
+    found: list[str] = []
     for value in values:
         candidates = value if isinstance(value, list) else [value]
         for candidate in candidates:
             if isinstance(candidate, str):
                 normalized = normalize_issn(candidate)
-                if normalized:
-                    return normalized
-    return None
+                if normalized and normalized not in found:
+                    found.append(normalized)
+    return found
 
 
 def parse_openalex_work(item: dict[str, Any], provider_id: str = "openalex") -> PaperRecord:
@@ -69,6 +70,7 @@ def parse_openalex_work(item: dict[str, Any], provider_id: str = "openalex") -> 
     pages = format_page_range(biblio.get("first_page"), biblio.get("last_page"))
     raw_retracted = item.get("is_retracted")
     abstract = _reconstruct_openalex_abstract(item.get("abstract_inverted_index"))
+    oa_issns = _extract_issns(src.get("issn_l"), src.get("issn")) if isinstance(src, dict) else []
     return PaperRecord(
         title=item.get("display_name") or item.get("title") or "",
         provider=provider_id,
@@ -76,7 +78,8 @@ def parse_openalex_work(item: dict[str, Any], provider_id: str = "openalex") -> 
         year=safe_year(item.get("publication_year")),
         doi=item.get("doi"),
         venue=src.get("display_name") if isinstance(src, dict) else None,
-        issn=_first_issn(src.get("issn_l"), src.get("issn")) if isinstance(src, dict) else None,
+        issn=oa_issns[0] if oa_issns else None,
+        issns=oa_issns,
         abstract=abstract,
         url=item.get("id"),
         pdf_url=oa.get("oa_url"),
@@ -184,6 +187,7 @@ def parse_crossref_work(item: dict[str, Any], provider_id: str = "crossref") -> 
     is_retracted: bool | None = (
         True if any(n.get("type") == "retraction" for n in notices) else None
     )
+    cr_issns = _extract_issns(item.get("ISSN"))
     return PaperRecord(
         title=str(titles[0]) if titles else "",
         provider=provider_id,
@@ -191,7 +195,8 @@ def parse_crossref_work(item: dict[str, Any], provider_id: str = "crossref") -> 
         year=safe_year(issued),
         doi=item.get("DOI"),
         venue=str(containers[0]) if containers else None,
-        issn=_first_issn(item.get("ISSN")),
+        issn=cr_issns[0] if cr_issns else None,
+        issns=cr_issns,
         abstract=clean_html(item.get("abstract")),
         url=item.get("URL"),
         citations=item.get("is-referenced-by-count"),

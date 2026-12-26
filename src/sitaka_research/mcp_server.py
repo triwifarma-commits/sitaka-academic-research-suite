@@ -464,6 +464,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": "Print or online ISSN (e.g. '0001-4273'). Preferred for journals.",
                 },
+                "issns": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "All known print and online ISSNs for the journal (e.g. from PaperRecord.issns).",
+                },
                 "name": {
                     "type": "string",
                     "description": "Full journal/conference title or conference acronym (e.g. 'ICSE').",
@@ -1282,9 +1287,18 @@ async def _call_tool_async(
         for key in ("name", "issn"):
             if arguments.get(key) is not None and not isinstance(arguments[key], str):
                 return _tool_result({"error": f"Parameter '{key}' must be a string."}, is_error=True)
+        raw_issns = arguments.get("issns")
+        if raw_issns is not None and (
+            not isinstance(raw_issns, list) or not all(isinstance(i, str) for i in raw_issns)
+        ):
+            return _tool_result({"error": "Parameter 'issns' must be a list of ISSN strings."}, is_error=True)
         if progress is not None:
             await progress(0.0, 1.0, "Checking ranking lists and Scopus...")
-        payload = await lookup_journal_rank(name=arguments.get("name"), issn=arguments.get("issn"))
+        payload = await lookup_journal_rank(
+            name=arguments.get("name"),
+            issn=arguments.get("issn"),
+            issns=raw_issns,
+        )
         if progress is not None:
             await progress(1.0, 1.0, "Journal rank lookup complete.")
         return _tool_result(payload, is_error=bool(payload.get("error")))

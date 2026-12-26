@@ -307,9 +307,9 @@ async def _load_list(list_id: str, client: httpx.AsyncClient, cache_dir: Path) -
     return data
 
 
-def _match(entries: list[dict[str, Any]], issn: Optional[str], name_key: str) -> list[dict[str, Any]]:
-    if issn:
-        by_issn = [{**entry, "matched_by": "issn"} for entry in entries if issn in entry["issns"]]
+def _match(entries: list[dict[str, Any]], issns: list[str], name_key: str) -> list[dict[str, Any]]:
+    if issns:
+        by_issn = [{**entry, "matched_by": "issn"} for entry in entries if any(i in entry["issns"] for i in issns)]
         if by_issn:
             return by_issn
     if not name_key:
@@ -317,7 +317,7 @@ def _match(entries: list[dict[str, Any]], issn: Optional[str], name_key: str) ->
     matches = []
     for entry in entries:
         # A row that lists other ISSNs is a different journal, even when the title is the same.
-        if issn and entry["issns"]:
+        if issns and entry["issns"]:
             continue
         if _name_key(entry["title"]) == name_key:
             matches.append({**entry, "matched_by": "title"})
@@ -421,15 +421,15 @@ def _scopus_issn_updates(matches: list[dict[str, Any]], now: float) -> dict[str,
 
 
 async def _lookup_scopus(
-    client: httpx.AsyncClient, name: str, issn: Optional[str], listed_issns: list[str], cache_dir: Path
+    client: httpx.AsyncClient, name: str, issns: list[str], listed_issns: list[str], cache_dir: Path
 ) -> dict[str, Any]:
     """Return Scopus metrics by ISSN (cached per ISSN), or by exact title when no ISSN is known."""
     result: dict[str, Any] = {"list": "scopus", "status": "not_found", "matches": []}
     if not get_env("SCOPUS_API_KEY"):
         return {**result, "status": "unavailable", "message": "SCOPUS_API_KEY is not configured."}
-    matched_by = "issn" if issn else "title"
+    matched_by = "issn" if issns else "title"
     # Scopus often knows only one ISSN of a journal, so also try those from the ranking lists.
-    candidates = list(dict.fromkeys(([issn] if issn else []) + listed_issns))
+    candidates = list(dict.fromkeys([*issns, *listed_issns]))
     use_cache = _cache_enabled()
     cache_path = cache_dir / "journal_ranks_scopus.json"
     cache_entries: dict[str, dict[str, Any]] = dict((_read_cache(cache_path) or {}).get("entries") or {}) if use_cache else {}
@@ -496,19 +496,19 @@ async def _lookup_scopus(
 
 
 async def _load_and_query(
-    client: httpx.AsyncClient, list_ids: list[str], cache_dir: Path, name: str, issn: Optional[str]
+    client: httpx.AsyncClient, list_ids: list[str], cache_dir: Path, name: str, issns: list[str]
 ) -> list[dict[str, Any]]:
     loaded = dict(zip(list_ids, await asyncio.gather(*(_load_list(i, client, cache_dir) for i in list_ids))))
     loaded.update(_load_local_lists())
-    results = [_list_result(list_id, data, issn, _name_key(name)) for list_id, data in loaded.items()]
+    results = [_list_result(list_id, data, issns, _name_key(name)) for list_id, data in loaded.items()]
     listed_issns = [i for result in results for match in result["matches"] for i in match["issns"]]
-    return [*results, await _lookup_scopus(client, name, issn, listed_issns, cache_dir)]
+    return [*results, await _lookup_scopus(client, name, issns, listed_issns, cache_dir)]
 
 
-def _list_result(list_id: str, data: dict[str, Any], issn: Optional[str], name_key: str) -> dict[str, Any]:
+def _list_result(list_id: str, data: dict[str, Any], issns: list[str], name_key: str) -> dict[str, Any]:
     if "error" in data:
         return {"list": list_id, "status": "unavailable", "message": data["error"], "matches": []}
-    matches = _match(data["entries"], issn, name_key)
+    matches = _match(data["entries"], issns, name_key)
     result = {"list": list_id, "status": "found" if matches else "not_found", "matches": matches}
     result.update({key: data[key] for key in ("edition", "source_url", "source_file", "stale_reason", "note") if key in data})
     if "fetched_at" in data:
@@ -522,27 +522,40 @@ async def lookup_journal_rank(
     name: Optional[str] = None,
     issn: Optional[str] = None,
     *,
+    issns: Optional[list[str]] = None,
     client: Optional[httpx.AsyncClient] = None,
     cache_dir: Optional[Path] = None,
 ) -> dict[str, Any]:
-    """Look up a venue by ISSN and/or exact title or acronym. Never guesses: no exact match means 'not_found'."""
+    """Look up a venue by ISSN(s) and/or exact title or acronym. Never guesses: no exact match means 'not_found'."""
     name_key = _name_key(name or "")
-    clean_issn = normalize_issn(issn) if issn else None
-    if issn and clean_issn is None:
-        return {"error": f"Invalid ISSN '{issn}'. Expected format: 1234-567X."}
-    if not name_key and not clean_issn:
-        return {"error": "Provide 'issn' or 'name'."}
+    raw_issns: list[str] = []
+    if issn:
+        raw_issns.append(issn)
+    if issns:
+        raw_issns.extend(issns)
+    clean_issns: list[str] = []
+    for raw in raw_issns:
+        cleaned = normalize_issn(raw)
+        if cleaned is None:
+            return {"error": f"Invalid ISSN '{raw}'. Expected format: 1234-567X."}
+        if cleaned not in clean_issns:
+            clean_issns.append(cleaned)
+    if not name_key and not clean_issns:
+        return {"error": "Provide 'issn', 'issns', or 'name'."}
 
     # Conference rows carry no ISSN, so an ISSN-only query cannot match them.
     list_ids = [list_id for list_id in _FETCHERS if name_key or list_id != "core_conferences"]
     directory = cache_dir or Path.home() / ".cache" / "sitaka-research"
     if client is not None:
-        results = await _load_and_query(client, list_ids, directory, name or "", clean_issn)
+        results = await _load_and_query(client, list_ids, directory, name or "", clean_issns)
     else:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, follow_redirects=True) as own_client:
-            results = await _load_and_query(own_client, list_ids, directory, name or "", clean_issn)
+            results = await _load_and_query(own_client, list_ids, directory, name or "", clean_issns)
 
-    payload: dict[str, Any] = {"query": {"name": name, "issn": clean_issn}, "results": results}
+    payload: dict[str, Any] = {
+        "query": {"name": name, "issn": clean_issns[0] if clean_issns else None, "issns": clean_issns},
+        "results": results,
+    }
     if all(result["status"] == "unavailable" for result in results):
         payload["error"] = "No ranking source could be loaded."
     return payload

@@ -232,6 +232,7 @@ class PaperRecord:
     doi: Optional[str] = None
     venue: Optional[str] = None
     issn: Optional[str] = None
+    issns: list[str] = field(default_factory=list)
     abstract: Optional[str] = None
     url: Optional[str] = None
     pdf_url: Optional[str] = None
@@ -255,6 +256,14 @@ class PaperRecord:
         self.doi = _clean_opt_str(self.doi)
         self.venue = _clean_opt_str(self.venue)
         self.issn = _clean_opt_str(self.issn)
+        ordered_issns: list[str] = []
+        for raw in [self.issn, *(self.issns or [])]:
+            norm = normalize_issn(raw) if isinstance(raw, str) else None
+            if norm and norm not in ordered_issns:
+                ordered_issns.append(norm)
+        self.issns = ordered_issns
+        if self.issn is None and ordered_issns:
+            self.issn = ordered_issns[0]
         self.abstract = _clean_opt_str(self.abstract)
         self.url = _clean_opt_str(self.url)
         self.pdf_url = _clean_opt_str(self.pdf_url)
@@ -287,6 +296,14 @@ class PaperRecord:
 
     def normalized_issn(self) -> Optional[str]:
         return normalize_issn(self.issn)
+
+    def normalized_issns(self) -> list[str]:
+        ordered: list[str] = []
+        for raw in [self.issn, *(self.issns or [])]:
+            norm = normalize_issn(raw) if isinstance(raw, str) else None
+            if norm and norm not in ordered:
+                ordered.append(norm)
+        return ordered
 
     def normalized_pmid(self) -> Optional[str]:
         return normalize_pmid(self.pmid)
@@ -339,6 +356,7 @@ class PaperRecord:
             if src and src not in merged_sources:
                 merged_sources.append(src)
 
+        merged_issns = list(dict.fromkeys([*self.normalized_issns(), *other.normalized_issns()]))
         return PaperRecord(
             title=self.title or other.title,
             provider=self.provider or other.provider,
@@ -347,6 +365,7 @@ class PaperRecord:
             doi=self.doi if self.normalized_doi() else (other.doi if other.normalized_doi() else (self.doi or other.doi)),
             venue=self.venue or other.venue,
             issn=self.issn if self.normalized_issn() else (other.issn if other.normalized_issn() else (self.issn or other.issn)),
+            issns=merged_issns,
             abstract=merged_abstract,
             url=self.url or other.url,
             pdf_url=self.pdf_url or other.pdf_url,
@@ -385,6 +404,7 @@ class PaperRecord:
         }
         extended: dict[str, Any] = {
             "issn": self.normalized_issn(),
+            "issns": self.normalized_issns(),
             "pmid": self.normalized_pmid(),
             "pmcid": self.normalized_pmcid(),
             "arxiv_id": self.normalized_arxiv_id(),
@@ -397,7 +417,7 @@ class PaperRecord:
         }
         if compact:
             for key, value in extended.items():
-                if value is not None:
+                if value is not None and value != []:
                     payload[key] = value
         else:
             payload.update(extended)
@@ -410,6 +430,8 @@ class PaperRecord:
         authors = [str(a) for a in raw_authors] if isinstance(raw_authors, list) else []
         raw_sources = data.get("sources")
         sources = [str(s) for s in raw_sources] if isinstance(raw_sources, list) else []
+        raw_issns = data.get("issns")
+        issns = [str(i) for i in raw_issns] if isinstance(raw_issns, list) else []
         return cls(
             title=str(data.get("title") or ""),
             provider=str(data.get("provider") or ""),
@@ -418,6 +440,7 @@ class PaperRecord:
             doi=_clean_opt_str(data.get("doi")),
             venue=_clean_opt_str(data.get("venue")),
             issn=_clean_opt_str(data.get("issn")),
+            issns=issns,
             abstract=_clean_opt_str(data.get("abstract")),
             url=_clean_opt_str(data.get("url")),
             pdf_url=_clean_opt_str(data.get("pdf_url")),
