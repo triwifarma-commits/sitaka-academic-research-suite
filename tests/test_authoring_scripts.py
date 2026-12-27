@@ -463,3 +463,92 @@ def test_sitaka_word_uses_the_drafts_own_bibliography_including_arabic(tmp_path:
     assert not any(result["not_heading"].values()), result["not_heading"]
     assert {key: val for key, val in result["own"].items() if val != [0, [], 0, 1, True]} == {}
     assert result["scaffold"] and 1 in result["scaffold"].values(), "book presets still add the page to a draft without one"
+
+
+EXTRACT_SCRIPTS = REPO_ROOT / "skills" / "sitaka-extract" / "scripts"
+PPTX_FIXTURE = """# /// script
+# requires-python = ">=3.10"
+# dependencies = ["python-pptx"]
+# ///
+import sys
+from pptx import Presentation
+deck = Presentation()
+for title in ("Pendahuluan", "قال الشافعي في الرسالة"):
+    slide = deck.slides.add_slide(deck.slide_layouts[1])
+    slide.shapes.title.text = title
+    slide.placeholders[1].text = f"Isi {title}"
+deck.save(sys.argv[1])
+"""
+EPUB_FILES = {
+    "mimetype": "application/epub+zip",
+    "META-INF/container.xml": '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+    '<rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    "book.opf": '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+    "<metadata><dc:title>Kitab</dc:title></metadata>"
+    '<manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>'
+    '<spine><itemref idref="a"/></spine></package>',
+    "a.xhtml": "<html><body><h1>باب العلم</h1><p>Isi bab pertama buku ini.</p></body></html>",
+}
+
+
+def _uv_script(script: Path, *args: object) -> subprocess.CompletedProcess[str]:
+    if shutil.which("uv") is None:
+        pytest.skip("uv is required to run PEP 723 scripts")
+    res = subprocess.run(
+        ["uv", "run", "--script", str(script), *map(str, args)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    return res
+
+
+def test_extract_reads_pptx_epub_html_and_verifies_quotes(tmp_path: Path) -> None:
+    paper = tmp_path / "paper"
+    paper.mkdir()
+    fixture = tmp_path / "make_pptx.py"
+    fixture.write_text(PPTX_FIXTURE, encoding="utf-8")
+    _uv_script(fixture, paper / "slides.pptx")
+    with zipfile.ZipFile(paper / "book.epub", "w") as zf:
+        for name, content in EPUB_FILES.items():
+            zf.writestr(name, content)
+    (paper / "page.html").write_text("<html><body><h1>العلم</h1><p>Isi laman.</p></body></html>", encoding="utf-8")
+    (paper / "fake.pptx").write_bytes(b"bukan pptx")
+    with zipfile.ZipFile(paper / "wrong.pptx", "w") as zf:
+        zf.writestr("note.txt", "zip biasa")
+    with zipfile.ZipFile(paper / "bomb.epub", "w") as zf:
+        for idx in range(2001):
+            zf.writestr(f"f{idx}", "")
+    (paper / "main.pdf.html").write_text("<html><body>Please log in</body></html>", encoding="utf-8")
+    (paper / "audio.mp3").write_bytes(b"x")
+
+    _uv_script(EXTRACT_SCRIPTS / "process_paper.py", "--paper_dir", paper)
+
+    processed = paper / "processed"
+    manifest = json.loads((processed / "paper_manifest.json").read_text(encoding="utf-8"))
+    assert {Path(e["file_path"]).name for e in manifest["supplements"]} == {"slides.pptx", "book.epub", "page.html"}
+    skipped = {Path(e["file_path"]).name: e["skip_reason"] for e in manifest["skipped"]}
+    assert set(skipped) == {"fake.pptx", "wrong.pptx", "bomb.epub", "main.pdf.html", "audio.mp3"}
+    assert "maximum file count" in skipped["bomb.epub"] and "unsupported" in skipped["audio.mp3"]
+    assert "# باب العلم" in (processed / "book.epub.parsed.txt").read_text(encoding="utf-8")
+    assert "# العلم" in (processed / "page.html.parsed.txt").read_text(encoding="utf-8")
+
+    quotes = [
+        ("slides.pptx", "قال الشافعي في الرسالة"),
+        ("book.epub", "Isi bab pertama buku ini."),
+        ("page.html", "Isi laman."),
+        ("slides.pptx", "kutipan yang tidak pernah ada"),
+    ]
+    records = [
+        {"paper_id": "p", "n": n, "provenance": {"file_path": name, "target_text": quote}}
+        for n, (name, quote) in enumerate(quotes)
+    ]
+    (tmp_path / "in.json").write_text(json.dumps(records), encoding="utf-8")
+    out = tmp_path / "out.json"
+    _uv_script(EXTRACT_SCRIPTS / "verify_provenance.py", "-i", tmp_path / "in.json", "-o", out, "-p", paper)
+    verified = {rec["n"]: rec["provenance"] for rec in json.loads(out.read_text(encoding="utf-8"))}
+    assert set(verified) == {0, 1, 2}
+    assert verified[0]["page_number"] == 2

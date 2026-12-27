@@ -186,7 +186,7 @@ Full provider allowlists and exclusion guards live in [skills/sitaka-research/SK
 ### Mode J (`/sitaka-extract`): Lean On-Demand Extraction
 
 - **Prerequisite & Shortcut:** Auto-runs `/sitaka-research` if given only a topic without DOIs/IDs/PDFs; supports bibliography folders containing `daftar-pustaka.md` (extract DOIs → confirm scope → batch JSON via `--input_json_path`, never `--input_json`).
-- **3-Phase Pipeline:** Phase 1 downloads OA PDFs/XML/supplements (`get_papers.py --input_json_path`), Phase 2 decomposes PDFs (`process_paper.py`) and runs stdlib `scripts/academic_helper.py check` + `clean` (UTF-8-safe artifact stripping, paragraph reflow, YAML frontmatter), and Phase 3 runs on-demand quote lookup (`academic_helper.py find`) or schema curation (`verify_provenance.py`).
+- **3-Phase Pipeline:** Phase 1 downloads OA PDFs/XML/supplements (`get_papers.py --input_json_path`), Phase 2 decomposes PDFs and supplements, including `.pptx`, `.epub`, and `.html` (`process_paper.py`), and runs stdlib `scripts/academic_helper.py check` + `clean` (UTF-8-safe artifact stripping, paragraph reflow, YAML frontmatter), and Phase 3 runs on-demand quote lookup (`academic_helper.py find`) or schema curation (`verify_provenance.py`).
 - **Lean Defaults:** Delivers `artikel_bersih.md` by default, `matriks_kutipan.md` on request, and full JSON/CSV/XLSX datasets only when explicitly asked.
 
 ### Mode K (`/sitaka-mendeley`): Mendeley Library & CSL Rendering

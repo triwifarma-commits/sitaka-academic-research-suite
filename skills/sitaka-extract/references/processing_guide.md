@@ -2,8 +2,8 @@
 name: paper-processing
 description: >
   Use when decomposing downloaded academic paper directories, PDFs, or
-  supplementary files (.xlsx, .xls, .csv, .tsv, .docx, .doc, .zip) into
-  structured text segments, high-resolution figure images, tabular schemas, and
+  supplementary files (.xlsx, .xls, .csv, .tsv, .docx, .doc, .pptx,
+  .epub, .html, .zip) into structured text segments, high-resolution figure images, tabular schemas, and
   bounding-box coordinates for provenance tracking and sidecar highlighting. Do
   NOT use for searching literature databases or downloading papers from external
   URLs.
@@ -79,7 +79,15 @@ uv run <SKILL_DIR>/scripts/process_paper.py \
 -   **`<pdf_basename>_img<M>.png`**: 300 PPI cropped PNG for each embedded
     figure, paired with its exact normalized `[0, 1]` `box` on `page_number`.
 -   **`<supplement_name>.parsed.txt`**: Clean extracted text and tables for
-    `.docx`, `.doc`, `.xml`, and `.tex` supplements.
+    `.docx`, `.doc`, `.xml`, `.tex`, `.pptx`, `.epub`, and `.html` supplements.
+    -   `.pptx` slides use the same `--- PAGE <N> START ---` markers as PDF
+        pages, so `<N>` is the slide number.
+    -   `.epub` and `.html` have no pages. `verify_provenance.py` reports
+        `page_number: 1` for them; cite the chapter or heading instead.
+    -   `.html` text can include site navigation menus. Ignore them.
+-   **`skipped`** (in `paper_manifest.json`): Files that were not read, each
+    with a `skip_reason` (unsupported type, damaged file, archive over the size
+    limit, or a `.pdf.html` paywall page). Report these to the user.
 -   **`unpacked/`**: Automatically extracted contents of any `.zip`, `.tar`, or
     `.tar.gz` supplementary archives.
 
@@ -138,6 +146,9 @@ exact PDF region or spreadsheet cells:
     the normalized `[0, 1]` `box`
     (`{"x": ..., "y": ..., "width": ..., "height": ...}`) directly from
     `paper_manifest.json` or the `<IMAGE_M>` tag.
+-   **For `.pptx`, `.epub`, and `.html`:** Set `file_path` to the original file
+    and `target_text` to the exact substring from its `.parsed.txt`. There is no
+    bounding box to highlight.
 -   **For Tabular Supplements (`.xlsx`, `.csv`, `.tsv`):** Set `file_path` to
     the supplement path, `source_type: "supplement_table"`, and populate
     `table_locator` with `sheet_name` (`row["_sheet_name"]`), `row_index`

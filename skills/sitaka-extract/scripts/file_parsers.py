@@ -509,6 +509,50 @@ def parse_xlsx(content: bytes) -> str:
   return '\n'.join(text_data)
 
 
+_MARKITDOWN_CONVERTERS = {
+    'pptx': 'PptxConverter',
+    'epub': 'EpubConverter',
+    'html': 'HtmlConverter',
+    'htm': 'HtmlConverter',
+}
+_SLIDE_RE = re.compile(
+    r'<!-- Slide number: (\d+) -->(.*?)(?=<!-- Slide number: \d+ -->|\Z)',
+    re.DOTALL,
+)
+
+
+def is_markitdown_file(filename: str) -> bool:
+  """Checks whether `parse_with_markitdown` handles this file type."""
+  return filename.lower().rsplit('.', 1)[-1] in _MARKITDOWN_CONVERTERS
+
+
+def parse_with_markitdown(path: str) -> str:
+  """Converts a local PPTX, EPUB, or HTML file to Markdown.
+
+  PPTX slides are wrapped in the same `--- PAGE N START/END ---` markers as PDF
+  pages, so provenance checks can report the slide number.
+  """
+  # Imported here because verify_provenance.py loads this module without it.
+  import markitdown
+  from markitdown import converters
+
+  ext = path.lower().rsplit('.', 1)[-1]
+  # Only the matching converter is registered: with the built-ins enabled, a
+  # broken file falls back to being read as plain text instead of failing.
+  md = markitdown.MarkItDown(enable_builtins=False, enable_plugins=False)
+  md.register_converter(getattr(converters, _MARKITDOWN_CONVERTERS[ext])())
+  text = md.convert_local(path).text_content
+  if ext == 'pptx':
+    text = _SLIDE_RE.sub(
+        lambda m: (
+            f'--- PAGE {m[1]} START ---\n{m[2].strip()}\n'
+            f'--- PAGE {m[1]} END ---\n'
+        ),
+        text,
+    )
+  return text
+
+
 def extract_text(filename: str, content: bytes) -> str:
   """Extracts plain text from the given file content based on its extension."""
   ext = filename.lower().rsplit('.', 1)[-1] if '.' in filename else ''

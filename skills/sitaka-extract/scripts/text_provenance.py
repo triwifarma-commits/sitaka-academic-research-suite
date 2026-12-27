@@ -89,7 +89,7 @@ _QUOTE_SEGMENT_SEPARATOR_RE: Final[re.Pattern[str]] = re.compile(
 _PAGE_BLOCK_RE: Final[re.Pattern[str]] = re.compile(
     r"--- PAGE (\d+) START ---(.*?)--- PAGE \1 END ---", re.DOTALL
 )
-DOC_EXTENSIONS: Final[tuple[str, ...]] = (".docx", ".doc")
+DOC_EXTENSIONS: Final[tuple[str, ...]] = (".docx", ".doc", ".pptx", ".epub")
 _DOCUMENT_PARSE_ERRORS: Final[tuple[type[Exception], ...]] = (
     EOFError,
     OSError,

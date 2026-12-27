@@ -3,7 +3,7 @@ name: sitaka-extract
 description: >-
   Mode J — Full-Text Acquisition, PDF Decomposition & Dataset Curation
   (/sitaka-extract). Download academic papers and supplements (PDF, XML, TeX,
-  figures), decompose PDFs and supplementary files (.xlsx, .csv, .docx, .zip)
+  figures), decompose PDFs and supplementary files (.xlsx, .csv, .docx, .pptx, .epub, .html, .zip)
   into structured text/tables/bounding-box provenance, and curate verified
   structured datasets (JSON/CSV/Excel) from multi-paper collections.
 ---
@@ -31,10 +31,11 @@ Load the phase-specific reference guide before running scripts so exact CLI flag
      ```
    - Supports DOIs, arXiv IDs, PMCIDs, PMIDs, and OpenAlex IDs (backed by `arxiv.py`, `openalex.py`, `pmc.py`, `publisher.py`, `paper.py`, `common.py`). Route OA full-text acquisition by domain modifier from `/sitaka-research`: prioritize `pmc`/`europe_pmc` for `D09`–`D11`, `arxiv` for `D13`–`D14`, and `shamela-mcp` for `M02`.
 2. **Phase 2 — PDF & Supplement Decomposition** ([references/processing_guide.md](./references/processing_guide.md)):
-   - Decompose a downloaded paper folder or individual PDF / supplement (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.docx`, `.doc`, `.zip`) into text segments, layout-preserved tables, cropped figure PNGs, and `paper_manifest.json` with normalized `[0, 1]` bounding boxes:
+   - Decompose a downloaded paper folder or individual PDF / supplement (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.docx`, `.doc`, `.pptx`, `.epub`, `.html`, `.zip`) into text segments, layout-preserved tables, cropped figure PNGs, and `paper_manifest.json` with normalized `[0, 1]` bounding boxes:
      ```bash
      uv run <SKILL_DIR>/scripts/process_paper.py --paper_dir <dir>
      ```
+   - Check `skipped` in `paper_manifest.json` and tell the user which files were not read and why. `.epub` and `.html` have no page numbers: never cite the `page_number: 1` that the verifier reports for them.
    - **Completeness & Clean-Copy Step (Mandatory after Phase 2):**
      ```bash
      python <SKILL_DIR>/scripts/academic_helper.py check <downloads_dir>

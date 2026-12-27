@@ -20,13 +20,14 @@ files into:
    [0, 1] bounding boxes compatible with the Antigravity PDF viewer sidecar.
 2. 150 PPI full-page PNG renders and 300 PPI cropped raster figures.
 3. Unpacked archive contents and structured tabular inventories (with 1-based
-   row numbers and Excel cell coordinates) for .xlsx/.xls/.csv/.tsv/.docx files.
+   row numbers and Excel cell coordinates) for .xlsx/.xls/.csv/.tsv/.docx files,
+   plus plain text for .pptx/.epub/.html files.
 4. A unified `paper_manifest.json` indexing all segments and coordinates for
    deterministic provenance verification and sidecar navigation.
 """
 
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.10,<3.15"
 # dependencies = [
 #   "pdfplumber",
 #   "pypdfium2",
@@ -35,6 +36,7 @@ files into:
 #   "office-oxide",
 #   "striprtf",
 #   "xlrd>=2.0.2",
+#   "markitdown[pptx]==0.1.10",
 # ]
 # ///
 
@@ -337,6 +339,18 @@ def _validate_archive_members(
   return None
 
 
+def _zip_entries(z: zipfile.ZipFile) -> list[tuple[str, int, bool]]:
+  """Lists `(name, size, is_link)` for `_validate_archive_members`."""
+  return [
+      (
+          info.filename,
+          info.file_size,
+          ((info.external_attr >> 16) & 0o170000) == 0o120000,
+      )
+      for info in z.infolist()
+  ]
+
+
 def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
   """Unpacks .zip or .tar/.tgz archives in source_dir and returns file paths."""
   unpacked_files: list[str] = []
@@ -351,15 +365,7 @@ def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
         os.makedirs(dest, exist_ok=True)
         try:
           with zipfile.ZipFile(fpath, "r") as z:
-            entries = [
-                (
-                    info.filename,
-                    info.file_size,
-                    ((info.external_attr >> 16) & 0o170000) == 0o120000,
-                )
-                for info in z.infolist()
-            ]
-            reason = _validate_archive_members(entries, dest)
+            reason = _validate_archive_members(_zip_entries(z), dest)
             if reason:
               print(f"Warning: Skipping unsafe zip archive {fpath}: {reason}")
               continue
@@ -392,10 +398,16 @@ def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
   return unpacked_files
 
 
-def process_supplement_file(
-    fpath: str, output_dir: str
-) -> dict[str, Any] | None:
-  """Processes a single supplement file and returns its manifest entry."""
+def _skipped(fpath: str, reason: str) -> dict[str, Any]:
+  print(f"Skipping {fpath}: {reason}")
+  return {"file_path": os.path.abspath(fpath), "skip_reason": reason}
+
+
+def process_supplement_file(fpath: str, output_dir: str) -> dict[str, Any]:
+  """Processes a single supplement file and returns its manifest entry.
+
+  A file that yields no usable content returns an entry with `skip_reason`.
+  """
   fname = os.path.basename(fpath)
   ext = fname.lower().rsplit(".", 1)[-1] if "." in fname else ""
 
@@ -419,11 +431,26 @@ def process_supplement_file(
         "sheets": sheet_summaries,
     }
 
-  elif ext in ("docx", "doc", "xml", "tex"):
+  if fname.lower().endswith(".pdf.html"):
+    return _skipped(fpath, "HTML page downloaded in place of a PDF")
+
+  if ext in ("docx", "doc", "xml", "tex") or file_parsers.is_markitdown_file(
+      fname
+  ):
     try:
-      with open(fpath, "rb") as f:
-        raw_bytes = f.read()
-      extracted = file_parsers.extract_text(fname, raw_bytes)
+      if file_parsers.is_markitdown_file(fname):
+        if ext in ("pptx", "epub"):
+          with zipfile.ZipFile(fpath) as z:
+            reason = _validate_archive_members(_zip_entries(z), output_dir)
+          if reason:
+            return _skipped(fpath, reason)
+        extracted = file_parsers.parse_with_markitdown(fpath)
+        if not extracted.strip():
+          return _skipped(fpath, "no extractable text")
+      else:
+        with open(fpath, "rb") as f:
+          raw_bytes = f.read()
+        extracted = file_parsers.extract_text(fname, raw_bytes)
       out_txt = os.path.join(output_dir, f"{fname}.parsed.txt")
       with open(out_txt, "w", encoding="utf-8") as out_f:
         out_f.write(extracted)
@@ -435,10 +462,17 @@ def process_supplement_file(
           "char_length": len(extracted),
       }
     except Exception as e:
-      print(f"Error processing text supplement {fpath}: {e}")
-      return None
+      return _skipped(fpath, f"could not be parsed: {e}")
 
-  return None
+  return _skipped(fpath, f"unsupported file type: .{ext}")
+
+
+def _add_supplement(
+    manifest: dict[str, Any], fpath: str, output_dir: str
+) -> None:
+  entry = process_supplement_file(fpath, output_dir)
+  key = "skipped" if "skip_reason" in entry else "supplements"
+  manifest[key].append(entry)
 
 
 def process_directory_or_file(
@@ -454,15 +488,14 @@ def process_directory_or_file(
       "pdfs": [],
       "supplements": [],
       "standalone_figures": [],
+      "skipped": [],
   }
 
   if is_file:
     if input_path.lower().endswith(".pdf"):
       manifest["pdfs"].append(process_pdf_file(input_path, output_dir))
     else:
-      sup_entry = process_supplement_file(input_path, output_dir)
-      if sup_entry:
-        manifest["supplements"].append(sup_entry)
+      _add_supplement(manifest, input_path, output_dir)
   else:
     # Unpack any archives (.zip, .tar.gz) first
     unpack_root = os.path.join(output_dir, "unpacked")
@@ -492,10 +525,8 @@ def process_directory_or_file(
             "image_file": os.path.abspath(fpath),
             "filename": os.path.basename(fpath),
         })
-      else:
-        sup_entry = process_supplement_file(fpath, output_dir)
-        if sup_entry:
-          manifest["supplements"].append(sup_entry)
+      elif not lower.endswith((".zip", ".tar.gz", ".tgz", ".tar")):
+        _add_supplement(manifest, fpath, output_dir)
 
   manifest_path = os.path.join(output_dir, "paper_manifest.json")
   with open(manifest_path, "w", encoding="utf-8") as f:
