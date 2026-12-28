@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - **`/sitaka-extract` reads `.pptx`, `.epub`, and `.html`:** `process_paper.py` converts them to text with MarkItDown (`markitdown[pptx]==0.1.10`, loaded by `uv run` only), and `verify_provenance.py` checks quotes against them, reporting the slide number for `.pptx`. Files that cannot be read are now listed with a reason under `skipped` in `paper_manifest.json`.
 
+### Fixed
+- **`/sitaka-mendeley` hang:** `csl_cite.py` no longer hangs on an unclosed `[@key; ...]` citation group.
+- **Link labels in `/sitaka-audit`:** Links are labelled by URL host, so a link that only contains `?ref=arxiv.org` is no longer labelled as arXiv.
+
+### Security
+- **API key masking:** Setup now shows saved keys as `****wxyz` instead of `abcd...wxyz`, and hides keys under 16 characters completely.
+
 ## [1.4.0] - 2026-12-27
 
 ### Added
