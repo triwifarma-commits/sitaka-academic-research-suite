@@ -225,9 +225,13 @@ def test_security_hardening_in_audit_and_extract_scripts(
             zf.writestr(f"f_{idx}.txt", "x")
     unpack_root = tmp_path / "unpacked"
     unpack_root.mkdir()
-    unpacked = process_paper._unpack_archives(str(big_zip.parent), str(unpack_root))
+    (big_zip.parent / "rusak.zip").write_bytes(b"bukan zip")
+    (big_zip.parent / "rusak.tar").write_bytes(b"bukan tar")
+    skipped: list[dict] = []
+    unpacked = process_paper._unpack_archives(str(big_zip.parent), str(unpack_root), skipped)
     assert unpacked == []
-    assert "Skipping unsafe zip archive" in capsys.readouterr().out
+    assert {Path(e["file_path"]).name for e in skipped} == {"many.zip", "rusak.zip", "rusak.tar"}
+    assert "maximum file count" in capsys.readouterr().out
 
 
 MENDELEY_SCRIPTS = REPO_ROOT / "skills" / "sitaka-mendeley" / "scripts"
@@ -577,6 +581,10 @@ def test_extract_reads_pptx_epub_html_and_verifies_quotes(tmp_path: Path) -> Non
             zf.writestr(f"f{idx}", "")
     (paper / "main.pdf.html").write_text("<html><body>Please log in</body></html>", encoding="utf-8")
     (paper / "audio.mp3").write_bytes(b"x")
+    (paper / "rusak.xlsx").write_bytes(b"bukan xlsx")
+    (paper / "rusak.zip").write_bytes(b"bukan zip")
+    with zipfile.ZipFile(paper / "luar.zip", "w") as zf:
+        zf.writestr("dalam.zip", b"")
 
     _uv_script(EXTRACT_SCRIPTS / "process_paper.py", "--paper_dir", paper)
 
@@ -584,7 +592,9 @@ def test_extract_reads_pptx_epub_html_and_verifies_quotes(tmp_path: Path) -> Non
     manifest = json.loads((processed / "paper_manifest.json").read_text(encoding="utf-8"))
     assert {Path(e["file_path"]).name for e in manifest["supplements"]} == {"slides.pptx", "book.epub", "page.html"}
     skipped = {Path(e["file_path"]).name: e["skip_reason"] for e in manifest["skipped"]}
-    assert set(skipped) == {"fake.pptx", "wrong.pptx", "bomb.epub", "main.pdf.html", "audio.mp3"}
+    assert set(skipped) == {
+        "fake.pptx", "wrong.pptx", "bomb.epub", "main.pdf.html", "audio.mp3", "rusak.xlsx", "rusak.zip", "dalam.zip",
+    }  # fmt: skip
     assert "maximum file count" in skipped["bomb.epub"] and "unsupported" in skipped["audio.mp3"]
     assert "# باب العلم" in (processed / "book.epub.parsed.txt").read_text(encoding="utf-8")
     assert "# العلم" in (processed / "page.html.parsed.txt").read_text(encoding="utf-8")

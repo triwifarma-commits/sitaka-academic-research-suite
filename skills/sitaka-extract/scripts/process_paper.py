@@ -351,8 +351,13 @@ def _zip_entries(z: zipfile.ZipFile) -> list[tuple[str, int, bool]]:
   ]
 
 
-def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
-  """Unpacks .zip or .tar/.tgz archives in source_dir and returns file paths."""
+def _unpack_archives(
+    source_dir: str, unpack_root: str, skipped: list[dict[str, Any]]
+) -> list[str]:
+  """Unpacks .zip or .tar/.tgz archives in source_dir and returns file paths.
+
+  Archives that cannot be unpacked are added to `skipped` with a reason.
+  """
   unpacked_files: list[str] = []
   for root, _, files in os.walk(source_dir):
     if os.path.abspath(root).startswith(os.path.abspath(unpack_root)):
@@ -367,14 +372,14 @@ def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
           with zipfile.ZipFile(fpath, "r") as z:
             reason = _validate_archive_members(_zip_entries(z), dest)
             if reason:
-              print(f"Warning: Skipping unsafe zip archive {fpath}: {reason}")
+              skipped.append(_skipped(fpath, reason))
               continue
             z.extractall(dest)
           for u_root, _, u_files in os.walk(dest):
             for uf in u_files:
               unpacked_files.append(os.path.join(u_root, uf))
-        except zipfile.BadZipFile as e:
-          print(f"Warning: Bad zip archive {fpath}: {e}")
+        except (zipfile.BadZipFile, RuntimeError) as e:  # RuntimeError: encrypted
+          skipped.append(_skipped(fpath, f"could not be unpacked: {e}"))
       elif lower.endswith((".tar.gz", ".tgz", ".tar")):
         dest = os.path.join(unpack_root, os.path.splitext(fname)[0])
         os.makedirs(dest, exist_ok=True)
@@ -387,14 +392,14 @@ def _unpack_archives(source_dir: str, unpack_root: str) -> list[str]:
             ]
             reason = _validate_archive_members(entries, dest)
             if reason:
-              print(f"Warning: Skipping unsafe tar archive {fpath}: {reason}")
+              skipped.append(_skipped(fpath, reason))
               continue
             tar.extractall(path=dest, filter="data")
           for u_root, _, u_files in os.walk(dest):
             for uf in u_files:
               unpacked_files.append(os.path.join(u_root, uf))
         except tarfile.TarError as e:
-          print(f"Warning: Bad tar archive {fpath}: {e}")
+          skipped.append(_skipped(fpath, f"could not be unpacked: {e}"))
   return unpacked_files
 
 
@@ -413,6 +418,8 @@ def process_supplement_file(fpath: str, output_dir: str) -> dict[str, Any]:
 
   if file_parsers.is_tabular_file(fname):
     sheets = file_parsers.read_tabular_file(fpath, filename=fname)
+    if not sheets:
+      return _skipped(fpath, "no readable tables")
     sheet_summaries = []
     for s in sheets:
       sheet_summaries.append({
@@ -499,7 +506,7 @@ def process_directory_or_file(
   else:
     # Unpack any archives (.zip, .tar.gz) first
     unpack_root = os.path.join(output_dir, "unpacked")
-    _unpack_archives(input_path, unpack_root)
+    _unpack_archives(input_path, unpack_root, manifest["skipped"])
 
     # Scan all files in input_path (and unpacked archives)
     candidate_files: list[str] = []
@@ -527,6 +534,10 @@ def process_directory_or_file(
         })
       elif not lower.endswith((".zip", ".tar.gz", ".tgz", ".tar")):
         _add_supplement(manifest, fpath, output_dir)
+      elif os.path.abspath(fpath).startswith(os.path.abspath(unpack_root)):
+        manifest["skipped"].append(
+            _skipped(fpath, "archive inside an archive is not unpacked")
+        )
 
   manifest_path = os.path.join(output_dir, "paper_manifest.json")
   with open(manifest_path, "w", encoding="utf-8") as f:

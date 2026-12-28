@@ -87,7 +87,7 @@ uv run <SKILL_DIR>/scripts/process_paper.py \
     -   `.html` text can include site navigation menus. Ignore them.
 -   **`skipped`** (in `paper_manifest.json`): Files that were not read, each
     with a `skip_reason` (unsupported type, damaged file, archive over the size
-    limit, or a `.pdf.html` paywall page). Report these to the user.
+    limit, archive inside another archive, or a `.pdf.html` paywall page). Report these to the user.
 -   **`unpacked/`**: Automatically extracted contents of any `.zip`, `.tar`, or
     `.tar.gz` supplementary archives.
 
