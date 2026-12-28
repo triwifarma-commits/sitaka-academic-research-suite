@@ -55,11 +55,11 @@ DEFAULT_STYLE = (
     Path(__file__).resolve().parent.parent / "resources" / "csl" / "chicago-note-id.csl"
 )
 
-CITE_GROUP_RE = re.compile(r"\[((?:@[\w:\-\.]+[^;\]]*)(?:;\s*@[\w:\-\.]+[^;\]]*)*)\]")
+CITE_GROUP_RE = re.compile(r"\[((?:@[\w:\-\.][^;\]]*)(?:;\s*@[\w:\-\.][^;\]]*)*)\]")
 CITE_ITEM_RE = re.compile(
     r"@([\w:\-\.]+)(?:,\s*(?:p\.|pp\.|hlm\.|h\.|vol\.|bab|ch\.)?\s*([^;\]]+?))?$"
 )
-CITE = r"\[@[\w:\-\.]+[^;\]]*(?:;\s*@[\w:\-\.]+[^;\]]*)*\]"
+CITE = r"\[@[\w:\-\.][^;\]]*(?:;\s*@[\w:\-\.][^;\]]*)*\]"
 CLOSING_QUOTES = "[”\"’'»]"
 UNPARSED_RE = re.compile(r"\[[^\[\]\n]*(?<![\w.])@\w[^\[\]\n]*\]")
 CODE_RE = re.compile(r"^[ \t]*(?P<f>`{3,}|~{3,})[^\n]*\n.*?^[ \t]*(?P=f)[ \t]*$|(?<!`)(?P<i>`+)(?!`)[^\n]+?(?<!`)(?P=i)(?!`)", re.M | re.S)

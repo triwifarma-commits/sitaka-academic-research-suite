@@ -942,8 +942,8 @@ def test_stage4_dry_run_is_non_mutating_and_masks_secrets(tmp_path: Path, monkey
     assert "[DRY-RUN]" in out
     assert "super_secret_serp_9876" not in out
     assert "super_secret_ads_5432" not in out
-    assert "supe...9876" in out
-    assert "supe...5432" in out
+    assert "****9876" in out
+    assert "****5432" in out
     assert not (tmp_path / ".sitaka").exists()
     assert not (tmp_path / ".gemini").exists()
     assert not (tmp_path / ".claude.json").exists()
@@ -1931,3 +1931,10 @@ def test_mendeley_wizard_state_install_action_and_terminal_ui(tmp_path: Path, mo
     assert "MENDELEY_CLIENT_SECRET" in ui_html
     assert "$HOME/" in ui_html
     assert "btn-mendeley-login" not in ui_html
+
+
+def test_mask_secret_never_reveals_short_secrets() -> None:
+    assert setup_core.mask_secret("  ") == ""
+    assert setup_core.mask_secret("abcdefghi") == "****"
+    assert setup_core.mask_secret("abcdefghijklmno") == "****"
+    assert setup_core.mask_secret(" abcdefghijklmnop ") == "****mnop"

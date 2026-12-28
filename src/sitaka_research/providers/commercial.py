@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -237,7 +238,7 @@ class NASAADSProvider(BaseProvider):
         docs = (resp.json().get("response") or {}).get("docs") or []
         web_host = (
             "https://ui.adsabs.harvard.edu"
-            if "adsabs.harvard.edu" in base_url
+            if f".{urlparse(base_url).hostname}".endswith(".adsabs.harvard.edu")
             else "https://scixplorer.org"
         )
         for doc in docs:

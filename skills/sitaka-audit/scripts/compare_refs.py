@@ -69,6 +69,9 @@ VERDICT_TO_STATUS = {
 
 _AUTHOR_MISMATCH_THRESHOLD = 0.1
 _HTTP_URL_PAT = re.compile(r'(https?://)(\S+)', re.IGNORECASE)
+_OPENALEX_URL_PAT = re.compile(
+    r'(?:https?://)?(?:[\w-]+\.)*openalex\.org/', re.IGNORECASE
+)
 
 _COMPARISON_FIELDS = (
     'title',
@@ -1061,7 +1064,7 @@ def generate_json_report(
       source_urls = []
       if found:
         fid = str(found.get('id') or '')
-        if 'openalex.org' in fid:
+        if _OPENALEX_URL_PAT.match(fid):
           openalex_id = fid.rstrip('/').split('/')[-1]
         elif matched_source == 'openalex' and fid:
           openalex_id = fid

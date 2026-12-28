@@ -848,7 +848,7 @@ def test_mcp_setup_wizard_app_resource_metadata_and_tools(tmp_path, monkeypatch)
     assert launch_resp is not None and launch_resp["result"]["isError"] is False
     serialized = json.dumps(launch_resp)
     assert "super_secret_serp_9999" not in serialized
-    assert "supe...9999" in serialized
+    assert "****9999" in serialized
 
     # Save email via app-only tool
     email_resp = mcp_server.handle_jsonrpc_message(

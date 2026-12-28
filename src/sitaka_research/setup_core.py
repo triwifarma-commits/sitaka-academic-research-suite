@@ -238,13 +238,11 @@ def default_env_path() -> Path:
 
 
 def mask_secret(value: str) -> str:
-    """Mask an existing secret value as abcd...wxyz."""
+    """Mask a secret as ****wxyz, or fully when it is under 16 characters."""
     cleaned = value.strip()
-    if len(cleaned) > 8:
-        return f"{cleaned[:4]}...{cleaned[-4:]}"
     if not cleaned:
         return ""
-    return "****"
+    return f"****{cleaned[-4:]}" if len(cleaned) >= 16 else "****"
 
 
 def format_env_value(value: str) -> str:

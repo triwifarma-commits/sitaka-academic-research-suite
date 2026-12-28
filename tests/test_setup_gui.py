@@ -289,7 +289,7 @@ def test_standalone_api_tool_full_4_stage_roundtrip(
         )
         assert st_code == 200
         assert env_res["ok"] is True
-        assert env_res["state"]["vars"]["CORE_API_KEY"]["display"] == "core...7654"
+        assert env_res["state"]["vars"]["CORE_API_KEY"]["display"] == "****7654"
 
         # 4. Live test saved key + OpenAIRE Basic pair
         st_code, ping_core = call_tool("setup_wizard_test_key", {"var": "CORE_API_KEY", "use_saved": True})
@@ -461,7 +461,7 @@ def test_wizard_state_exposes_env_configured_when_key_comes_from_process_env(
     assert core_row["status"] == "READY"
     assert core_var["configured"] is False
     assert core_var["env_configured"] is True
-    assert core_var["env_display"] == "env_...8877"
+    assert core_var["env_display"] == "****8877"
 
 
 def test_default_env_path_ignores_unrelated_cwd_dotenv(

@@ -36,6 +36,7 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 from collections.abc import Sequence
 from typing import Any
 
@@ -79,6 +80,15 @@ _BIB_PUNCT_OR_YEAR_PAT = re.compile(
 )
 
 
+def _is_on_domain(uri: str, domain: str) -> bool:
+  """Returns True if the URI host is the domain or one of its subdomains."""
+  try:
+    host = urllib.parse.urlparse(uri).hostname or ''
+  except ValueError:  # malformed links occur in real PDFs
+    return False
+  return host == domain or host.endswith(f'.{domain}')
+
+
 def _should_skip_uri(uri: str) -> bool:
   """Returns True if a PDF URI annotation should be omitted from Markdown."""
   cleaned = uri.strip()
@@ -87,17 +97,16 @@ def _should_skip_uri(uri: str) -> bool:
   lowered = cleaned.lower()
   if not lowered.startswith(('http://', 'https://', 'ftp://', 'doi:')):
     return True
-  return 'orcid.org' in lowered
+  return _is_on_domain(cleaned, 'orcid.org')
 
 
 def _format_uri_markdown_link(uri: str) -> str:
   """Formats a PDF URI annotation as a compact Markdown link."""
-  lowered = uri.lower()
-  if 'doi.org/' in lowered or lowered.startswith('doi:'):
+  if uri.lower().startswith('doi:') or _is_on_domain(uri, 'doi.org'):
     return f'[DOI]({uri})'
-  if 'adsabs.harvard.edu' in lowered:
+  if _is_on_domain(uri, 'adsabs.harvard.edu'):
     return f'[ADS]({uri})'
-  if 'arxiv.org' in lowered:
+  if _is_on_domain(uri, 'arxiv.org'):
     return f'[arXiv]({uri})'
   return f'[link]({uri})'
 

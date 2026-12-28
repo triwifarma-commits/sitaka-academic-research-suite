@@ -312,6 +312,59 @@ def test_csl_cite_intext_punctuation_and_strict_gate(tmp_path: Path) -> None:
     assert "[MISSING_REF: ghost1999]" in out.read_text(encoding="utf-8")
 
 
+def test_audit_url_checks_match_host_not_substring(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    for name in ("pypdfium2", "pypdfium2.raw", "anyascii", "jsonschema"):
+        if name.startswith("pypdfium2") or importlib.util.find_spec(name) is None:
+            monkeypatch.setitem(sys.modules, name, MagicMock())
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "skills" / "sitaka-audit" / "scripts"))
+    # Drop the modules afterwards so the stubs do not leak into other tests.
+    for name in ("pdf_to_markdown", "compare_refs", "verify_refs_utils", "text_utils", "env_utils"):
+        monkeypatch.setitem(sys.modules, name, None)
+        del sys.modules[name]
+    pdf_to_markdown = importlib.import_module("pdf_to_markdown")
+    compare_refs = importlib.import_module("compare_refs")
+
+    for uri, label in {
+        "https://arxiv.org/abs/2401.00001": "arXiv",
+        "https://export.arxiv.org/abs/2401.00001": "arXiv",
+        "https://DOI.org/10.1000/x": "DOI",
+        "https://dx.doi.org/10.1000/x": "DOI",
+        "doi:10.1000/x": "DOI",
+        "https://ui.adsabs.harvard.edu/abs/2025ApJ": "ADS",
+        "https://situs.com/?ref=arxiv.org": "link",
+        "https://arxiv.org.situs.com/abs/1": "link",
+        "https://notarxiv.org/abs/1": "link",
+        "https://situs.com/doi.org/10.1000/x": "link",
+        "http://[broken": "link",
+    }.items():
+        assert pdf_to_markdown._format_uri_markdown_link(uri) == f"[{label}]({uri})"
+    assert pdf_to_markdown._should_skip_uri("https://orcid.org/0000-0001")
+    assert not pdf_to_markdown._should_skip_uri("https://situs.com/?ref=orcid.org")
+
+    for fid, expected in {
+        "https://openalex.org/W1": True,
+        "https://api.openalex.org/works/W1": True,
+        "openalex.org/W1": True,
+        "https://situs.com/?ref=openalex.org/W1": False,
+        "https://notopenalex.org/W1": False,
+    }.items():
+        assert bool(compare_refs._OPENALEX_URL_PAT.match(fid)) is expected
+
+
+def test_csl_cite_unclosed_citation_group_does_not_hang() -> None:
+    source = (MENDELEY_SCRIPTS / "csl_cite.py").read_text(encoding="utf-8")
+    patterns = re.findall(r'^(?:CITE_GROUP_RE = re\.compile\(|CITE = )r"(.+?)"\)?$', source, re.M)
+    assert len(patterns) == 2
+    group = "[@smith2020" + "; @jones2021, p. 5" * 30
+    code = "import re, sys; sys.exit(re.search(sys.argv[1], sys.argv[2]) is not None)"
+    for pattern in patterns:
+        # A child process, because a backtracking regex cannot be interrupted in-process.
+        assert subprocess.run([sys.executable, "-c", code, pattern, group], timeout=20, check=False).returncode == 0
+        assert re.search(pattern, f"x {group}] y").group(0) == f"{group}]"
+
+
 def test_csl_cite_docx_only_preserves_input_and_existing_footnotes(tmp_path: Path) -> None:
     args = _mendeley_inputs(tmp_path, "Plain [@smith2024].\n")
     noted = tmp_path / "noted.docx"
